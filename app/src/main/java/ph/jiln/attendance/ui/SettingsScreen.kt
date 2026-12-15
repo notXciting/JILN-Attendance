@@ -1,0 +1,475 @@
+package ph.jiln.attendance.ui
+
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Backup
+import androidx.compose.material.icons.filled.FolderOpen
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Restore
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import ph.jiln.attendance.R
+import ph.jiln.attendance.data.BackupFileInfo
+import ph.jiln.attendance.data.BackupFrequency
+import ph.jiln.attendance.data.BackupSummary
+import ph.jiln.attendance.data.DateUtils
+import java.time.Instant
+import java.time.YearMonth
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+
+@Composable
+fun SettingsScreen(viewModel: AppViewModel, onChooseFolder: () -> Unit) {
+    val members by viewModel.members.collectAsState()
+    val attendance by viewModel.attendance.collectAsState()
+    val settingsOrNull by viewModel.settings.collectAsState()
+    val settings = settingsOrNull ?: ph.jiln.attendance.data.AppSettings()
+    val busy by viewModel.busy.collectAsState()
+
+    var backups by remember { mutableStateOf<List<BackupFileInfo>>(emptyList()) }
+    var pendingRestoreUri by remember { mutableStateOf<Uri?>(null) }
+    var pendingSummary by remember { mutableStateOf<BackupSummary?>(null) }
+    var restoreName by remember { mutableStateOf("") }
+    var showRestoreConfirm by remember { mutableStateOf(false) }
+    var refreshTick by remember { mutableStateOf(0) }
+
+    val restoreLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            pendingRestoreUri = uri
+            restoreName = uri.lastPathSegment?.substringAfterLast('/') ?: "Selected backup"
+            // Load summary asynchronously through the ViewModel surface.
+            viewModel.summarizePendingRestore(uri) { summary ->
+                pendingSummary = summary
+                showRestoreConfirm = true
+            }
+        }
+    }
+
+    LaunchedEffect(settings.folderUriString, settings.lastBackupAt, settings.keepBackups, refreshTick) {
+        val uri = settings.folderUriString
+        backups = if (uri == null) emptyList() else viewModel.listBackups(uri)
+    }
+
+    val distinctSundays = remember(attendance) { attendance.map { it.dateEpochDay }.toSet().size }
+    val activeCount = members.count { !it.isArchived }
+
+    Column(
+        Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp)
+    ) {
+        Column {
+            Text("Settings", style = MaterialTheme.typography.headlineMedium, color = JilnColors.Navy)
+            Text(
+                "Backup folder, restore, and app information.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = JilnColors.MutedText
+            )
+        }
+
+        // Backup folder card
+        SettingsCard {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                CardIcon(Icons.Filled.FolderOpen)
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    Text("Backup & export folder", style = MaterialTheme.typography.titleMedium, color = JilnColors.NavyDark)
+                    Text(
+                        settings.folderName ?: "No folder selected",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = if (settings.folderName == null) MaterialTheme.colorScheme.error else JilnColors.MutedText
+                    )
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+            if (settings.folderName != null) {
+                Text(
+                    "Backups: ${settings.folderName}/Backups",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = JilnColors.MutedText
+                )
+                Text(
+                    "Exports: ${settings.folderName}/Exports",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = JilnColors.MutedText
+                )
+            } else {
+                Text(
+                    "Backups and exports are kept in separate Backups and Exports subfolders inside the folder you choose.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = JilnColors.MutedText
+                )
+            }
+            Spacer(Modifier.height(6.dp))
+            Text(
+                backupStatusText(
+                    settings.lastBackupAt, settings.lastBackupFileName, settings.hasFolder,
+                    settings.autoBackupFrequency.label, settings.autoBackup
+                ),
+                style = MaterialTheme.typography.bodySmall,
+                color = JilnColors.MutedText
+            )
+            Spacer(Modifier.height(14.dp))
+            Button(
+                onClick = onChooseFolder,
+                modifier = Modifier.fillMaxWidth().height(50.dp),
+                shape = RoundedCornerShape(14.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = JilnColors.Navy)
+            ) {
+                Icon(Icons.Filled.FolderOpen, contentDescription = null)
+                Spacer(Modifier.width(8.dp))
+                Text(if (settings.hasFolder) "Change folder" else "Choose folder", fontWeight = FontWeight.Bold)
+            }
+            Spacer(Modifier.height(10.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Auto-backup", style = MaterialTheme.typography.titleMedium, color = JilnColors.NavyDark)
+                    Text(
+                        if (settings.autoBackup) frequencyHelpText(settings.autoBackupFrequency)
+                        else "Automatic backups are off. You can still tap Back up now any time.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = JilnColors.MutedText
+                    )
+                }
+                Switch(
+                    checked = settings.autoBackup,
+                    onCheckedChange = { viewModel.setAutoBackup(it) },
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = Color.White,
+                        checkedTrackColor = JilnColors.Navy
+                    )
+                )
+            }
+            Spacer(Modifier.height(12.dp))
+            Text("Frequency", style = MaterialTheme.typography.labelLarge, color = JilnColors.Navy)
+            Spacer(Modifier.height(6.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                for (frequency in BackupFrequency.entries) {
+                    FilterChip(
+                        selected = settings.autoBackupFrequency == frequency,
+                        onClick = { viewModel.setAutoBackupFrequency(frequency) },
+                        enabled = settings.autoBackup,
+                        label = { Text(frequency.label) },
+                        shape = RoundedCornerShape(12.dp)
+                    )
+                }
+            }
+            Spacer(Modifier.height(14.dp))
+            Text("Keep recent backups", style = MaterialTheme.typography.labelLarge, color = JilnColors.Navy)
+            Spacer(Modifier.height(6.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                for (count in listOf(3, 5, 10, 20)) {
+                    FilterChip(
+                        selected = settings.keepBackups == count,
+                        onClick = { if (settings.keepBackups != count) viewModel.setKeepBackups(count) },
+                        label = { Text(count.toString()) },
+                        shape = RoundedCornerShape(12.dp)
+                    )
+                }
+            }
+            Spacer(Modifier.height(6.dp))
+            Text(
+                "Older backup files in the Backups folder are deleted automatically. Exported sheets are never deleted.",
+                style = MaterialTheme.typography.bodySmall,
+                color = JilnColors.MutedText
+            )
+            Spacer(Modifier.height(12.dp))
+            OutlinedButton(
+                onClick = { viewModel.backupNow { refreshTick++ } },
+                enabled = !busy && settings.hasFolder,
+                modifier = Modifier.fillMaxWidth().height(50.dp),
+                shape = RoundedCornerShape(14.dp)
+            ) {
+                if (busy) {
+                    CircularProgressIndicator(Modifier.size(20.dp), color = JilnColors.Navy, strokeWidth = 2.dp)
+                    Spacer(Modifier.width(8.dp))
+                    Text("Backing up…", fontWeight = FontWeight.Bold)
+                } else {
+                    Icon(Icons.Filled.Backup, contentDescription = null)
+                    Spacer(Modifier.width(8.dp))
+                    Text("Back up now", fontWeight = FontWeight.Bold)
+                }
+            }
+            if (!settings.hasFolder) {
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    "Auto-backup and export need a folder first. Your data stays safely on this device until then.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = JilnColors.MutedText
+                )
+            }
+        }
+
+        // Restore card
+        SettingsCard {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                CardIcon(Icons.Filled.Restore)
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    Text("Restore", style = MaterialTheme.typography.titleMedium, color = JilnColors.NavyDark)
+                    Text(
+                        "Replace all current data from a backup file.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = JilnColors.MutedText
+                    )
+                }
+            }
+            Spacer(Modifier.height(12.dp))
+            OutlinedButton(
+                onClick = {
+                    restoreLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
+                },
+                modifier = Modifier.fillMaxWidth().height(50.dp),
+                shape = RoundedCornerShape(14.dp)
+            ) {
+                Icon(Icons.Filled.Restore, contentDescription = null)
+                Spacer(Modifier.width(8.dp))
+                Text("Restore from a backup file…", fontWeight = FontWeight.Bold)
+            }
+            Spacer(Modifier.height(14.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Recent backups", style = MaterialTheme.typography.titleMedium, color = JilnColors.NavyDark, modifier = Modifier.weight(1f))
+                IconButton(onClick = { refreshTick++ }) {
+                    Icon(Icons.Filled.Refresh, contentDescription = "Refresh backup list", tint = JilnColors.Navy)
+                }
+            }
+            if (!settings.hasFolder) {
+                Text(
+                    "Choose a backup folder to see recent backups here. You can still restore from any file using the button above.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = JilnColors.MutedText
+                )
+            } else if (backups.isEmpty()) {
+                Text("No backups yet in this folder.", style = MaterialTheme.typography.bodyMedium, color = JilnColors.MutedText)
+            } else {
+                for (backup in backups.take(8)) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .clickable {
+                                pendingRestoreUri = backup.uri
+                                restoreName = backup.name
+                                viewModel.summarizePendingRestore(backup.uri) { summary ->
+                                    pendingSummary = summary
+                                    showRestoreConfirm = true
+                                }
+                            }
+                            .padding(vertical = 8.dp, horizontal = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(Icons.Filled.Backup, contentDescription = null, tint = JilnColors.Navy, modifier = Modifier.size(20.dp))
+                        Spacer(Modifier.width(10.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(backup.name, style = MaterialTheme.typography.bodyMedium, color = JilnColors.NavyDark, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                            Text(
+                                "${formatMillis(backup.lastModified)} · ${formatSize(backup.size)}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = JilnColors.MutedText
+                            )
+                        }
+                        Text("Restore", style = MaterialTheme.typography.labelLarge, color = JilnColors.Navy, fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+        }
+
+        // Data summary
+        SettingsCard {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                CardIcon(Icons.Filled.Info)
+                Spacer(Modifier.width(12.dp))
+                Text("Your data on this device", style = MaterialTheme.typography.titleMedium, color = JilnColors.NavyDark)
+            }
+            Spacer(Modifier.height(10.dp))
+            InfoRow("Members", "${members.size} total · $activeCount active · ${members.size - activeCount} archived")
+            InfoRow("Attendance records", attendance.size.toString())
+            InfoRow("Sundays covered", distinctSundays.toString())
+            InfoRow("Current month", DateUtils.formatMonthYear(YearMonth.now()))
+            val nextSunday = run {
+                var d = java.time.LocalDate.now()
+                while (d.dayOfWeek != java.time.DayOfWeek.SUNDAY) d = d.plusDays(1)
+                d
+            }
+            InfoRow("Next Sunday", DateUtils.formatDisplay(nextSunday))
+        }
+
+        // Privacy
+        SettingsCard {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                CardIcon(Icons.Filled.Lock)
+                Spacer(Modifier.width(12.dp))
+                Text("Private & offline", style = MaterialTheme.typography.titleMedium, color = JilnColors.NavyDark)
+            }
+            Spacer(Modifier.height(10.dp))
+            Text(
+                "JILN Attendance works completely offline. It has no internet permission, no accounts, no ads and no tracking. " +
+                    "Member data is stored only on this device, plus the plain-text JSON backups and exported DOCX files in the folder you choose. " +
+                    "Backup files are not encrypted — keep your chosen folder in a safe place.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = JilnColors.MutedText
+            )
+        }
+
+        // About
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(22.dp))
+                .background(Color.White)
+                .border(1.dp, JilnColors.BorderBlue.copy(alpha = 0.55f), RoundedCornerShape(22.dp))
+                .padding(20.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Image(
+                painter = painterResource(R.drawable.logo_header),
+                contentDescription = "Jesus Is Lord Church Nabua",
+                modifier = Modifier.fillMaxWidth().height(52.dp),
+                contentScale = ContentScale.Fit
+            )
+            Spacer(Modifier.height(10.dp))
+            Text("JILN Attendance", style = MaterialTheme.typography.titleMedium, color = JilnColors.Navy)
+            Text("Version 1.1.1", style = MaterialTheme.typography.bodySmall, color = JilnColors.MutedText)
+            Text(
+                "Jesus Is Lord Church · Nabua\nSunday service attendance, 100% offline.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = JilnColors.MutedText,
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center
+            )
+        }
+    }
+
+    if (showRestoreConfirm) {
+        val summary = pendingSummary
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { showRestoreConfirm = false },
+            title = { Text("Restore this backup?", color = JilnColors.Navy) },
+            text = {
+                Column {
+                    Text(restoreName, fontWeight = FontWeight.Bold, color = JilnColors.NavyDark)
+                    Spacer(Modifier.height(8.dp))
+                    if (summary != null) {
+                        Text("Members: ${summary.memberCount} (${summary.archivedCount} archived)")
+                        Text("Attendance records: ${summary.attendanceCount}")
+                        if (summary.exportedAtMillis > 0) {
+                            Text("Saved: ${formatMillis(summary.exportedAtMillis)}")
+                        }
+                        Spacer(Modifier.height(8.dp))
+                    }
+                    Text("This replaces ALL current members and attendance on this device. A safety backup of your current data will be saved first when a folder is selected.")
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    showRestoreConfirm = false
+                    pendingRestoreUri?.let { uri ->
+                        viewModel.restoreFromUri(uri) { refreshTick++ }
+                    }
+                }) {
+                    Text("Restore", color = MaterialTheme.colorScheme.error, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showRestoreConfirm = false }) { Text("Cancel") }
+            }
+        )
+    }
+}
+
+@Composable
+private fun SettingsCard(content: @Composable () -> Unit) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(22.dp))
+            .background(Color.White)
+            .border(1.dp, JilnColors.BorderBlue.copy(alpha = 0.55f), RoundedCornerShape(22.dp))
+            .padding(18.dp)
+    ) {
+        content()
+    }
+}
+
+@Composable
+private fun CardIcon(icon: ImageVector) {
+    Box(
+        modifier = Modifier.size(46.dp).clip(RoundedCornerShape(14.dp)).background(JilnColors.SubHeaderBlue),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(icon, contentDescription = null, tint = JilnColors.Navy, modifier = Modifier.size(24.dp))
+    }
+}
+
+fun frequencyHelpText(frequency: BackupFrequency): String = when (frequency) {
+    BackupFrequency.EVERY_CHANGE ->
+        "Saves a backup a few seconds after every change, and when you leave the app."
+    BackupFrequency.DAILY ->
+        "Saves once a day, the first time you open the app each day (or when you leave it with changes)."
+    BackupFrequency.WEEKLY ->
+        "Saves once a week, the first time you open the app after 7 days since the last backup."
+}
+
+fun formatMillis(millis: Long): String {
+    if (millis <= 0) return "—"
+    val fmt = DateTimeFormatter.ofPattern("MMM d, yyyy · h:mm a", Locale.US)
+    return Instant.ofEpochMilli(millis).atZone(ZoneId.systemDefault()).format(fmt)
+}
+
+fun formatSize(bytes: Long): String = when {
+    bytes < 1024 -> "$bytes B"
+    bytes < 1024 * 1024 -> "${bytes / 1024} KB"
+    else -> String.format(Locale.US, "%.1f MB", bytes / (1024.0 * 1024.0))
+}

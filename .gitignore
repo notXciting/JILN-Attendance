@@ -1,0 +1,35 @@
+# Gradle / Android build output
+.gradle/
+.kotlin/
+build/
+captures/
+.externalNativeBuild/
+.cxx/
+
+# IDEs
+.idea/
+*.iml
+
+# Machine-local configuration and signing secrets — never commit
+local.properties
+keystore/
+*.jks
+*.keystore
+
+# Built APKs (the signed release APK is published as a GitHub Release asset,
+# not committed to the repository)
+*.apk
+
+# Locally generated sample exports
+sample_export/
+
+# The church's original source assets in the project root. The copies the app
+# actually needs are bundled under app/src/main/assets (export template and
+# embedded logo) and the generated launcher icons under app/src/main/res.
+/App_icon.jpeg
+/JILN LOGO_TBG_LS.png
+/JILN_Attendance_Sheet.docx
+
+# OS noise
+.DS_Store
+Thumbs.db
