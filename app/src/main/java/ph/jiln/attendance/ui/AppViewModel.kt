@@ -18,8 +18,8 @@ import ph.jiln.attendance.data.AttendanceRecord
 import ph.jiln.attendance.data.BackupFileInfo
 import ph.jiln.attendance.data.BackupSummary
 import ph.jiln.attendance.data.Member
+import ph.jiln.attendance.export.ExportPeriod
 import ph.jiln.attendance.export.SheetRow
-import java.time.YearMonth
 
 class AppViewModel(application: Application) : AndroidViewModel(application) {
 
@@ -217,13 +217,13 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     // ---------- Export ----------
 
-    suspend fun loadSheetRows(yearMonth: YearMonth): List<SheetRow> =
-        repository.buildSheetRows(yearMonth)
+    suspend fun loadSheetRows(period: ExportPeriod): List<SheetRow> =
+        repository.buildSheetRows(period)
 
-    fun exportMonth(yearMonth: YearMonth, onDone: ((String) -> Unit)? = null) {
+    fun export(period: ExportPeriod, onDone: ((String) -> Unit)? = null) {
         viewModelScope.launch {
             _busy.value = true
-            runCatching { repository.exportMonthDocx(yearMonth) }
+            runCatching { repository.exportDocx(period) }
                 .onSuccess { fileName ->
                     _busy.value = false
                     showMessage("Exported: $fileName")

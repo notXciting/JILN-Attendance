@@ -11,13 +11,13 @@ All data stays on the device, plus the backup and export files in the folder
 you choose.
 
 - Package: `ph.jiln.attendance`
-- Latest release: **v1.1.1** (see [Releases](https://github.com/notXciting/JILN-Attendance/releases))
+- Latest release: **v1.2.0** (see [Releases](https://github.com/notXciting/JILN-Attendance/releases))
 - Minimum Android: 8.0 (API 26)
 
 ## Download & install
 
-1. Download `JILN-Attendance-1.1.1.apk` from the
-   [v1.1.1 release](https://github.com/notXciting/JILN-Attendance/releases/tag/v1.1.1).
+1. Download `JILN-Attendance-1.2.0.apk` from the
+   [v1.2.0 release](https://github.com/notXciting/JILN-Attendance/releases/tag/v1.2.0).
 2. Copy it to the phone and tap it (allow installation from unknown sources
    if prompted). Updates install right over previous versions.
 3. On first launch, choose the folder where backups and exports will be
@@ -36,27 +36,38 @@ you choose.
 
 ### Attendance
 
+- Single scrollable list of members, grouped by profile, with a layout that
+  works well with large system fonts
 - Pick a month and Sunday (Week 1–5), tap to mark present
-- Grouped by profile, with search, **Mark all / Clear**, and quick-add for
-  first-timers and visitors
+- Search, **Mark all / Clear**, and quick-add for first-timers and visitors
 
 ### Export & sheet preview
 
-- **Landscape full-screen preview** of the monthly sheet exactly as it will
-  print: pinch to zoom (around your fingers), drag to pan while zoomed,
-  double-tap to zoom to 250% / back to fit, or use the **− / % / +** controls
-  in the header. Swipe pages at fit zoom; paging pauses while zoomed. The
-  header file name is never covered by the sheet.
+- **Monthly or weekly export**: choose monthly (all Sundays of a month) or
+  weekly (one Sunday picked from the month), then preview and export
+- **Landscape full-screen preview** of the monthly or weekly sheet exactly as
+  it will print: pinch to zoom (around your fingers), drag to pan while
+  zoomed, double-tap to zoom to 250% / back to fit, or use the **− / % / +**
+  controls in the header. Swipe pages at fit zoom; paging pauses while zoomed.
+  The header file name is never covered by the sheet.
+- The Export screen keeps the selected mode (Monthly or Weekly), month, and
+  Sunday after you open and close Preview.
 - Export a **DOCX** generated from the church's original
   `JILN_Attendance_Sheet.docx` template: same embedded logo, 13 × 8.5 in
-  landscape page, colors, WEEK/PROFILE columns, and NOTES footer
+  landscape page, colors, WEEK/ATTENDANCE and PROFILE columns, and NOTES
+  footer
+- Weekly sheets show the heading `For the Week of: <date>` and one merged
+  **ATTENDANCE** column for the selected Sunday; the file name is
+  `JILN_Attendance_<Month>_<Year>_Week_<N>.docx`
+- Only members with at least one attendance mark in the selected period are
+  included. A weekly sheet includes every member marked present on that
+  Sunday, even members added to the app after that Sunday
 - 24 members per page; additional members continue on page 2, 3, … with the
-  logo and month line repeated and numbering continuing
-- Sheet order: **M → W → YA → KKB → KIDS → FT → VISIT**, then alphabetical;
-  members active during the month are included even if archived later
+  logo and period line repeated and numbering continuing
+- Sheet order: **M → W → YA → KKB → KIDS → FT → VISIT**, then alphabetical
 - Wide NAME column (3.54 in), narrow PROFILE check boxes (0.55 in), and a
-  centred “For the Month of:” line. Preview and DOCX share one column-layout
-  definition so they can never drift apart
+  centred “For the Month of:” or “For the Week of:” line. Preview and DOCX
+  share one column-layout definition so they can never drift apart
 - ✓ in each attended WEEK column and in the member's PROFILE column. Check
   runs use **Segoe UI Symbol** (which contains U+2713) instead of the
   template's Arial — Arial has no ✓ glyph, so Word could show a
@@ -71,7 +82,8 @@ you choose.
 - Inside it, the app keeps two subfolders:
   `Backups/` for human-readable JSON backups
   (`JILN_Backup_YYYY-MM-DD_HHmmss.json`) and `Exports/` for exported sheets
-  (`JILN_Attendance_<Month>_<Year>.docx`)
+  (`JILN_Attendance_<Month>_<Year>.docx` for monthly and
+  `JILN_Attendance_<Month>_<Year>_Week_<N>.docx` for weekly)
 - **Auto-backup frequency** is configurable in Settings:
   **Every change** (a few seconds after any edit, and when you leave the app),
   **Daily** (first open of each day), or **Weekly** (after 7 days)
@@ -160,7 +172,8 @@ app/src/test/          Unit tests (see below)
 ## Tests
 
 `app/src/test` covers Sunday/week mapping, age calculation, profile
-suggestions, sheet ordering and active-member filtering, DOCX generation
+suggestions, sheet ordering and monthly/weekly member filtering (including
+members added after the selected Sunday), weekly and monthly DOCX generation
 (including multi-page continuation, XML well-formedness, the symbol-font
 check runs, and generated visual-check samples), the backup schedule rules
 (every change / daily / weekly), and the preview zoom/pan maths.

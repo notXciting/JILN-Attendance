@@ -79,6 +79,9 @@ class DateUtilsTest {
         assertEquals("12/06/2026", DateUtils.formatSheetBirthdate(LocalDate.of(2026, 12, 6)))
         assertEquals("December 2026", DateUtils.formatMonthYear(YearMonth.of(2026, 12)))
         assertEquals("December_2026", DateUtils.formatFileMonth(YearMonth.of(2026, 12)))
+        assertEquals("December 6, 2026", DateUtils.formatSheetWeek(LocalDate.of(2026, 12, 6)))
+        assertEquals("DEC 6", DateUtils.formatSheetWeekShort(LocalDate.of(2026, 12, 6)))
+        assertEquals("December_2026_Week_1", DateUtils.formatFileWeek(LocalDate.of(2026, 12, 6)))
         assertTrue(DateUtils.formatDisplay(LocalDate.of(2026, 12, 6)).startsWith("Sunday"))
     }
 }

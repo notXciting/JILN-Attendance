@@ -15,6 +15,8 @@ object DateUtils {
     private val sheetBirthFmt = DateTimeFormatter.ofPattern("MM/dd/yyyy", Locale.US)
     private val monthYearFmt = DateTimeFormatter.ofPattern("MMMM yyyy", Locale.US)
     private val fileMonthFmt = DateTimeFormatter.ofPattern("MMMM_yyyy", Locale.US)
+    private val sheetWeekFmt = DateTimeFormatter.ofPattern("MMMM d, yyyy", Locale.US)
+    private val sheetWeekShortFmt = DateTimeFormatter.ofPattern("MMM d", Locale.US)
 
     fun epochDay(date: LocalDate): Long = date.toEpochDay()
     fun fromEpochDay(epochDay: Long): LocalDate = LocalDate.ofEpochDay(epochDay)
@@ -24,6 +26,11 @@ object DateUtils {
     fun formatSheetBirthdate(date: LocalDate): String = date.format(sheetBirthFmt)
     fun formatMonthYear(yearMonth: YearMonth): String = yearMonth.format(monthYearFmt)
     fun formatFileMonth(yearMonth: YearMonth): String = yearMonth.format(fileMonthFmt)
+    fun formatSheetWeek(date: LocalDate): String = date.format(sheetWeekFmt)
+    fun formatSheetWeekShort(date: LocalDate): String =
+        date.format(sheetWeekShortFmt).uppercase(Locale.US)
+    fun formatFileWeek(date: LocalDate): String =
+        "${YearMonth.from(date).format(fileMonthFmt)}_Week_${weekColumn(date)}"
 
     /** All Sundays of the month, in order. */
     fun sundaysOf(yearMonth: YearMonth): List<LocalDate> {

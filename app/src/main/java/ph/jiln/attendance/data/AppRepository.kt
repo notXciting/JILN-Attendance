@@ -14,7 +14,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import ph.jiln.attendance.export.AttendanceSheetBuilder
 import ph.jiln.attendance.export.DocxWriter
-import java.time.YearMonth
+import ph.jiln.attendance.export.ExportPeriod
 import java.util.concurrent.atomic.AtomicBoolean
 
 class AppRepository(private val context: Context) {
@@ -202,7 +202,7 @@ class AppRepository(private val context: Context) {
 
     // ---------- Export ----------
 
-    suspend fun exportMonthDocx(yearMonth: YearMonth): String {
+    suspend fun exportDocx(period: ExportPeriod): String {
         val current = settingsRepository.settings.first()
         val folderUri = current.folderUriString
             ?: throw BackupException("No export folder selected yet. Choose a folder in Settings.")
@@ -211,15 +211,14 @@ class AppRepository(private val context: Context) {
 
         val membersOnce = database.memberDao().getAllOnce()
         val attendanceOnce = database.attendanceDao().getAllOnce()
-        val rows = AttendanceSheetBuilder.buildRows(membersOnce, attendanceOnce, yearMonth)
+        val rows = AttendanceSheetBuilder.buildRows(membersOnce, attendanceOnce, period)
         val pages = AttendanceSheetBuilder.chunkPages(rows)
-        val monthLabel = DateUtils.formatMonthYear(yearMonth)
 
         val templateBytes = context.assets.open("JILN_Attendance_Sheet.docx").use { it.readBytes() }
-        val docxBytes = DocxWriter.write(templateBytes, monthLabel, pages)
+        val docxBytes = DocxWriter.write(templateBytes, period, pages)
 
         val exportsDir = FolderAccess.childDirectory(context, tree, BackupManager.EXPORTS_DIR)
-        val fileName = "JILN_Attendance_${DateUtils.formatFileMonth(yearMonth)}.docx"
+        val fileName = period.fileName
         val uri = FolderAccess.createOrReplaceFile(
             context,
             exportsDir,
@@ -230,9 +229,9 @@ class AppRepository(private val context: Context) {
         return fileName
     }
 
-    suspend fun buildSheetRows(yearMonth: YearMonth): List<ph.jiln.attendance.export.SheetRow> {
+    suspend fun buildSheetRows(period: ExportPeriod): List<ph.jiln.attendance.export.SheetRow> {
         val membersOnce = database.memberDao().getAllOnce()
         val attendanceOnce = database.attendanceDao().getAllOnce()
-        return AttendanceSheetBuilder.buildRows(membersOnce, attendanceOnce, yearMonth)
+        return AttendanceSheetBuilder.buildRows(membersOnce, attendanceOnce, period)
     }
 }

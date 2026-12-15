@@ -9,6 +9,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.calculateCentroid
@@ -27,6 +28,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
@@ -87,20 +89,36 @@ import androidx.compose.ui.zIndex
 import ph.jiln.attendance.data.DateUtils
 import ph.jiln.attendance.data.Profile
 import ph.jiln.attendance.export.AttendanceSheetBuilder
+import ph.jiln.attendance.export.ExportPeriod
 import ph.jiln.attendance.export.SHEET_COLUMN_TWIPS
 import ph.jiln.attendance.export.SheetRow
 import kotlinx.coroutines.launch
+import java.time.LocalDate
 import java.time.YearMonth
 import kotlin.math.roundToInt
 
 // ---------------------------------------------------------------------------
-// Export (month picker + actions)
+// Export (period picker + actions)
 // ---------------------------------------------------------------------------
+
+enum class ExportMode(val label: String) {
+    MONTHLY("Monthly"),
+    WEEKLY("Weekly")
+}
+
+/** Export choice kept by AppRoot so it survives opening and closing Preview. */
+data class ExportSelection(
+    val mode: ExportMode = ExportMode.MONTHLY,
+    val month: YearMonth = YearMonth.now(),
+    val sunday: LocalDate? = DateUtils.defaultSunday(month)
+)
 
 @Composable
 fun ExportScreen(
     viewModel: AppViewModel,
-    onPreview: (YearMonth) -> Unit,
+    selection: ExportSelection,
+    onSelectionChange: (ExportSelection) -> Unit,
+    onPreview: (ExportPeriod) -> Unit,
     onChooseFolder: () -> Unit
 ) {
     val members by viewModel.members.collectAsState()
@@ -109,12 +127,31 @@ fun ExportScreen(
     val settings = settingsOrNull ?: ph.jiln.attendance.data.AppSettings()
     val busy by viewModel.busy.collectAsState()
 
-    var month by remember { mutableStateOf(YearMonth.now()) }
+    val mode = selection.mode
+    val month = selection.month
+    val selectedSunday = selection.sunday
     var rows by remember { mutableStateOf<List<SheetRow>>(emptyList()) }
     var lastExported by remember { mutableStateOf<String?>(null) }
 
-    LaunchedEffect(month, members.size, attendance.size) {
-        rows = viewModel.loadSheetRows(month)
+    val sundays = remember(month) { DateUtils.sundaysOf(month) }
+    val weekSunday = selectedSunday?.takeIf { YearMonth.from(it) == month } ?: sundays.first()
+    val period = if (mode == ExportMode.MONTHLY) {
+        ExportPeriod.Monthly(month)
+    } else {
+        ExportPeriod.Weekly(weekSunday)
+    }
+
+    fun selectMonth(newMonth: YearMonth) {
+        onSelectionChange(
+            selection.copy(
+                month = newMonth,
+                sunday = DateUtils.defaultSunday(newMonth)
+            )
+        )
+    }
+
+    LaunchedEffect(period, members.size, attendance.size) {
+        rows = viewModel.loadSheetRows(period)
     }
 
     val pages = AttendanceSheetBuilder.pageCount(rows.size)
@@ -134,10 +171,40 @@ fun ExportScreen(
         Column {
             Text("Export", style = MaterialTheme.typography.headlineMedium, color = JilnColors.Navy)
             Text(
-                "Preview the monthly sheet exactly as it will print, then export the DOCX.",
+                "Preview a monthly or weekly sheet exactly as it will print, then export the DOCX.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = JilnColors.MutedText
             )
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            for (option in ExportMode.entries) {
+                val selected = option == mode
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(if (selected) JilnColors.Navy else Color.White)
+                        .border(
+                            1.dp,
+                            if (selected) JilnColors.Navy else JilnColors.BorderBlue.copy(alpha = 0.6f),
+                            RoundedCornerShape(14.dp)
+                        )
+                        .clickable { onSelectionChange(selection.copy(mode = option)) }
+                        .padding(vertical = 12.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        option.label,
+                        style = MaterialTheme.typography.labelLarge,
+                        color = if (selected) Color.White else JilnColors.Navy,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
         }
 
         Column(
@@ -151,13 +218,53 @@ fun ExportScreen(
         ) {
             MonthSelector(
                 label = DateUtils.formatMonthYear(month),
-                onPrevious = { month = month.minusMonths(1) },
-                onNext = { month = month.plusMonths(1) }
+                onPrevious = { selectMonth(month.minusMonths(1)) },
+                onNext = { selectMonth(month.plusMonths(1)) }
             )
+            if (mode == ExportMode.WEEKLY) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    for (sunday in sundays) {
+                        val selected = sunday == weekSunday
+                        Column(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(16.dp))
+                                .background(if (selected) JilnColors.Navy else Color.White)
+                                .border(
+                                    1.dp,
+                                    if (selected) JilnColors.Navy else JilnColors.BorderBlue.copy(alpha = 0.6f),
+                                    RoundedCornerShape(16.dp)
+                                )
+                                .clickable { onSelectionChange(selection.copy(sunday = sunday)) }
+                                .padding(horizontal = 14.dp, vertical = 8.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            Text(
+                                "Week ${DateUtils.weekColumn(sunday)}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (selected) JilnColors.GoldLight else JilnColors.Gold,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                DateUtils.formatSheetWeekShort(sunday),
+                                style = MaterialTheme.typography.titleSmall,
+                                color = if (selected) Color.White else JilnColors.NavyDark,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                    }
+                }
+            }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 Text("${rows.size} members", style = MaterialTheme.typography.bodyLarge, color = JilnColors.NavyDark, fontWeight = FontWeight.SemiBold)
                 Text("$pages page${if (pages == 1) "" else "s"}", style = MaterialTheme.typography.bodyLarge, color = JilnColors.NavyDark, fontWeight = FontWeight.SemiBold)
-                Text("$checkCount Sunday marks", style = MaterialTheme.typography.bodyMedium, color = JilnColors.MutedText)
+                Text(
+                    if (mode == ExportMode.WEEKLY) "$checkCount present" else "$checkCount Sunday marks",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = JilnColors.MutedText
+                )
             }
             if (groupCounts.isNotEmpty()) {
                 Spacer(Modifier.height(2.dp))
@@ -176,7 +283,11 @@ fun ExportScreen(
                 }
             }
             Text(
-                "Order on the sheet: M, W, YA, KKB, KIDS, FT, VISIT, then alphabetical. 24 members per page; extra members continue on page 2 with the same logo and notes.",
+                if (mode == ExportMode.WEEKLY) {
+                    "Only members present on the selected Sunday are listed. Order on the sheet: M, W, YA, KKB, KIDS, FT, VISIT, then alphabetical. 24 members per page; extra members continue on page 2 with the same logo and notes."
+                } else {
+                    "Only members with at least one Sunday mark in the month are listed. Order on the sheet: M, W, YA, KKB, KIDS, FT, VISIT, then alphabetical. 24 members per page; extra members continue on page 2 with the same logo and notes."
+                },
                 style = MaterialTheme.typography.bodySmall,
                 color = JilnColors.MutedText
             )
@@ -234,7 +345,7 @@ fun ExportScreen(
         }
 
         OutlinedButton(
-            onClick = { onPreview(month) },
+            onClick = { onPreview(period) },
             modifier = Modifier.fillMaxWidth().height(56.dp),
             shape = RoundedCornerShape(18.dp)
         ) {
@@ -244,7 +355,7 @@ fun ExportScreen(
         }
 
         Button(
-            onClick = { viewModel.exportMonth(month) { fileName -> lastExported = fileName } },
+            onClick = { viewModel.export(period) { fileName -> lastExported = fileName } },
             enabled = !busy,
             modifier = Modifier.fillMaxWidth().height(58.dp),
             shape = RoundedCornerShape(18.dp),
@@ -285,7 +396,7 @@ fun ExportScreen(
         }
 
         Text(
-            "The exported file uses your original sheet: same logo, 13×8.5 inch landscape page, colors, WEEK and PROFILE columns, and NOTES footer.",
+            "The exported file uses your original sheet: same logo, 13×8.5 inch landscape page, colors, WEEK/ATTENDANCE and PROFILE columns, and NOTES footer.",
             style = MaterialTheme.typography.bodySmall,
             color = JilnColors.MutedText
         )
@@ -299,7 +410,7 @@ fun ExportScreen(
 @Composable
 fun ExportPreviewScreen(
     viewModel: AppViewModel,
-    yearMonth: YearMonth,
+    period: ExportPeriod,
     onBack: () -> Unit
 ) {
     val context = LocalContext.current
@@ -313,8 +424,8 @@ fun ExportPreviewScreen(
     }
 
     var rows by remember { mutableStateOf<List<SheetRow>>(emptyList()) }
-    LaunchedEffect(yearMonth) {
-        rows = viewModel.loadSheetRows(yearMonth)
+    LaunchedEffect(period) {
+        rows = viewModel.loadSheetRows(period)
     }
     val pages = remember(rows) { AttendanceSheetBuilder.chunkPages(rows) }
     val pagerState = rememberPagerState(pageCount = { pages.size })
@@ -367,7 +478,7 @@ fun ExportPreviewScreen(
                 Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = Color.White)
             }
             Text(
-                "JILN_Attendance_${DateUtils.formatFileMonth(yearMonth)}.docx",
+                period.fileName,
                 style = MaterialTheme.typography.titleMedium,
                 color = Color.White,
                 modifier = Modifier.weight(1f),
@@ -499,7 +610,7 @@ fun ExportPreviewScreen(
                     ) {
                         SheetCanvas(
                             rows = pageRows,
-                            monthLabel = DateUtils.formatMonthYear(yearMonth),
+                            period = period,
                             startNumber = startNumber,
                             logoBitmap = logoBitmap,
                             modifier = Modifier.fillMaxSize()
@@ -573,12 +684,14 @@ private val COLUMN_TWIPS = SHEET_COLUMN_TWIPS
 @Composable
 private fun SheetCanvas(
     rows: List<SheetRow>,
-    monthLabel: String,
+    period: ExportPeriod,
     startNumber: Int,
     logoBitmap: ImageBitmap?,
     modifier: Modifier = Modifier
 ) {
     Canvas(modifier = modifier) {
+        val isWeekly = period is ExportPeriod.Weekly
+        val weeklyPeriod = period as? ExportPeriod.Weekly
         val scale = size.width / 936f
         withTransform({ scale(scale, scale, Offset.Zero) }) {
             val canvas = drawContext.canvas.nativeCanvas
@@ -628,9 +741,9 @@ private fun SheetCanvas(
             // Gold rule under logo
             fillRect(34.56f, 77.18f, 866.98f, 1.44f, Color(0xFFD9BF6A))
 
-            // Month line
+            // Period line
             drawTextCentered(
-                "For the Month of: $monthLabel",
+                period.heading,
                 468f, 94f, 13f, true, Color(0xFF001F5B)
             )
 
@@ -663,7 +776,10 @@ private fun SheetCanvas(
             val navy = Color(0xFF0B1A3A)
             drawTextCentered("NO.", colCenter(0), header1Baseline, 8f, true, navy)
             drawTextCentered("NAME", colCenter(1), header1Baseline, 10f, true, navy)
-            drawTextCentered("WEEK", spanCenter(2, 6), header1Baseline - 1f, 8.5f, true, navy)
+            drawTextCentered(
+                if (isWeekly) "ATTENDANCE" else "WEEK",
+                spanCenter(2, 6), header1Baseline - 1f, 8.5f, true, navy
+            )
             drawTextCentered("CELLPHONE NO.", colCenter(7), header1Baseline, 8f, true, navy)
             drawTextCentered("BIRTHDATE", colCenter(8), header1Baseline, 8f, true, navy)
             drawTextCentered("AGE", colCenter(9), header1Baseline, 8f, true, navy)
@@ -672,9 +788,18 @@ private fun SheetCanvas(
             // Header row 2
             fillRect(36f, header2Top, tableRight - 36f, header2H, Color.White)
             val subBaseline = header2Top + header2H / 2f + 3.2f
-            for (i in 2..6) {
-                fillRect(colX[i], header2Top, COLUMN_TWIPS[i] / 20f, header2H, Color(0xFFE4EBF6))
-                drawTextCentered((i - 1).toString(), colCenter(i), subBaseline, 8f, true, navy)
+            val weekRight = colX[6] + COLUMN_TWIPS[6] / 20f
+            if (isWeekly) {
+                fillRect(colX[2], header2Top, weekRight - colX[2], header2H, Color(0xFFE4EBF6))
+                drawTextCentered(
+                    weeklyPeriod?.shortWeekLabel ?: "",
+                    spanCenter(2, 6), subBaseline, 8f, true, navy
+                )
+            } else {
+                for (i in 2..6) {
+                    fillRect(colX[i], header2Top, COLUMN_TWIPS[i] / 20f, header2H, Color(0xFFE4EBF6))
+                    drawTextCentered((i - 1).toString(), colCenter(i), subBaseline, 8f, true, navy)
+                }
             }
             val profileLabels = listOf("M", "W", "YA", "KKB", "KIDS", "FT", "VISIT")
             for (j in profileLabels.indices) {
@@ -684,7 +809,12 @@ private fun SheetCanvas(
                 drawTextCentered(profileLabels[j], colCenter(i), subBaseline, 8f, true, navy)
             }
             for (i in 0..16) {
-                strokeRect(colX[i], header2Top, COLUMN_TWIPS[i] / 20f, header2H)
+                if (isWeekly && i in 3..6) continue
+                if (isWeekly && i == 2) {
+                    strokeRect(colX[2], header2Top, weekRight - colX[2], header2H)
+                } else {
+                    strokeRect(colX[i], header2Top, COLUMN_TWIPS[i] / 20f, header2H)
+                }
             }
 
             // Data rows (always 24 slots)
@@ -695,8 +825,14 @@ private fun SheetCanvas(
                 val baseFill = if (globalIndex % 2 == 0) Color.White else Color(0xFFF7F9FC)
                 fillRect(36f, top, tableRight - 36f, dataRowH, baseFill)
                 fillRect(colX[0], top, COLUMN_TWIPS[0] / 20f, dataRowH, Color(0xFFEEF2F8))
+                val weekRight = colX[6] + COLUMN_TWIPS[6] / 20f
                 for (i in 0..16) {
-                    strokeRect(colX[i], top, COLUMN_TWIPS[i] / 20f, dataRowH)
+                    if (isWeekly && i in 3..6) continue
+                    if (isWeekly && i == 2) {
+                        strokeRect(colX[2], top, weekRight - colX[2], dataRowH)
+                    } else {
+                        strokeRect(colX[i], top, COLUMN_TWIPS[i] / 20f, dataRowH)
+                    }
                 }
                 drawTextCentered(
                     (globalIndex + 1).toString(), colCenter(0), baseline, 11f, true, navy
@@ -718,9 +854,13 @@ private fun SheetCanvas(
                 } else row.name
                 canvas.drawText(displayName, colX[1] + 5f, baseline, namePaint)
 
-                for (week in row.attendedWeeks) {
-                    if (week in 1..5) {
-                        drawTextCentered("✓", colCenter(1 + week), baseline, 12f, true, navy)
+                if (isWeekly) {
+                    drawTextCentered("✓", spanCenter(2, 6), baseline, 12f, true, navy)
+                } else {
+                    for (week in row.attendedWeeks) {
+                        if (week in 1..5) {
+                            drawTextCentered("✓", colCenter(1 + week), baseline, 12f, true, navy)
+                        }
                     }
                 }
                 if (row.phone.isNotEmpty()) {

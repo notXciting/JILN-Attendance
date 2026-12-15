@@ -5,6 +5,7 @@ import ph.jiln.attendance.data.DateUtils
 import ph.jiln.attendance.data.Member
 import ph.jiln.attendance.data.Profile
 import java.io.ByteArrayOutputStream
+import java.time.LocalDate
 import java.time.YearMonth
 import java.util.zip.ZipEntry
 import java.util.zip.ZipInputStream
@@ -20,6 +21,32 @@ val SHEET_COLUMN_TWIPS: List<Int> = listOf(
     480, 5100, 420, 420, 420, 420, 420, 1900, 1500, 600,
     800, 800, 800, 800, 800, 800, 800
 )
+
+/** Export range shared by the picker, preview, repository and sheet builder. */
+sealed interface ExportPeriod {
+    val yearMonth: YearMonth
+    val heading: String
+    val fileName: String
+    val isWeekly: Boolean
+
+    data class Monthly(override val yearMonth: YearMonth) : ExportPeriod {
+        override val heading: String
+            get() = "For the Month of: ${DateUtils.formatMonthYear(yearMonth)}"
+        override val fileName: String
+            get() = "JILN_Attendance_${DateUtils.formatFileMonth(yearMonth)}.docx"
+        override val isWeekly: Boolean get() = false
+    }
+
+    data class Weekly(val sunday: LocalDate) : ExportPeriod {
+        override val yearMonth: YearMonth get() = YearMonth.from(sunday)
+        override val heading: String
+            get() = "For the Week of: ${DateUtils.formatSheetWeek(sunday)}"
+        override val fileName: String
+            get() = "JILN_Attendance_${DateUtils.formatFileWeek(sunday)}.docx"
+        override val isWeekly: Boolean get() = true
+        val shortWeekLabel: String get() = DateUtils.formatSheetWeekShort(sunday)
+    }
+}
 
 /** One member row on the printed sheet (NO. is added when rendering). */
 data class SheetRow(
@@ -37,22 +64,28 @@ object AttendanceSheetBuilder {
     const val ROWS_PER_PAGE = 24
 
     /**
-     * Builds ordered sheet rows for a month:
-     * members active during that month, grouped M, W, YA, KKB, KIDS, FT, VISIT,
-     * alphabetical inside each group.
+     * Builds ordered sheet rows for a month or Sunday:
+     * members with at least one attendance mark in that period, grouped
+     * M, W, YA, KKB, KIDS, FT, VISIT, alphabetical inside each group.
      */
     fun buildRows(
+        members: List<Member>,
+        attendance: List<AttendanceRecord>,
+        period: ExportPeriod
+    ): List<SheetRow> = when (period) {
+        is ExportPeriod.Monthly -> buildMonthlyRows(members, attendance, period.yearMonth)
+        is ExportPeriod.Weekly -> buildWeeklyRows(members, attendance, period.sunday)
+    }
+
+    private fun buildMonthlyRows(
         members: List<Member>,
         attendance: List<AttendanceRecord>,
         yearMonth: YearMonth
     ): List<SheetRow> {
         val (monthStart, monthEnd) = DateUtils.monthRange(yearMonth)
-        val startMillis = monthStart.atStartOfDay(
-            java.time.ZoneId.systemDefault()
-        ).toInstant().toEpochMilli()
-        val endMillis = monthEnd.plusDays(1).atStartOfDay(
-            java.time.ZoneId.systemDefault()
-        ).toInstant().toEpochMilli() - 1
+        val zone = java.time.ZoneId.systemDefault()
+        val startMillis = monthStart.atStartOfDay(zone).toInstant().toEpochMilli()
+        val endMillis = monthEnd.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli() - 1
 
         val activeMembers = members.filter { member ->
             val createdBeforeMonthEnd = member.createdAt <= endMillis
@@ -71,10 +104,8 @@ object AttendanceSheetBuilder {
         }
 
         return activeMembers
-            .sortedWith(
-                compareBy<Member> { it.profileEnum.ordinal }
-                    .thenBy { it.name.lowercase() }
-            )
+            .filter { member -> weeksByMember[member.id].orEmpty().isNotEmpty() }
+            .sortedWith(sheetOrder())
             .map { member ->
                 SheetRow(
                     memberId = member.id,
@@ -90,6 +121,40 @@ object AttendanceSheetBuilder {
             }
     }
 
+    private fun buildWeeklyRows(
+        members: List<Member>,
+        attendance: List<AttendanceRecord>,
+        sunday: LocalDate
+    ): List<SheetRow> {
+        val presentIds = attendance
+            .asSequence()
+            .filter { it.dateEpochDay == sunday.toEpochDay() }
+            .map { it.memberId }
+            .toSet()
+        val weekColumn = DateUtils.weekColumn(sunday)
+
+        return members
+            .filter { member -> member.id in presentIds }
+            .sortedWith(sheetOrder())
+            .map { member ->
+                SheetRow(
+                    memberId = member.id,
+                    name = member.name,
+                    phone = member.phone,
+                    birthdateText = member.birthdateEpochDay?.let {
+                        DateUtils.formatSheetBirthdate(DateUtils.fromEpochDay(it))
+                    } ?: "",
+                    age = DateUtils.ageOf(member, sunday),
+                    attendedWeeks = setOf(weekColumn),
+                    profile = member.profileEnum
+                )
+            }
+    }
+
+    private fun sheetOrder(): Comparator<Member> =
+        compareBy<Member> { it.profileEnum.ordinal }
+            .thenBy { it.name.lowercase() }
+
     fun pageCount(rowCount: Int): Int =
         if (rowCount <= 0) 1 else (rowCount + ROWS_PER_PAGE - 1) / ROWS_PER_PAGE
 
@@ -102,8 +167,8 @@ object AttendanceSheetBuilder {
  * Writes a DOCX by injecting data into the church's original template
  * (JILN_Attendance_Sheet.docx). The original logo paragraph, table
  * formatting (fills, borders, merges, fonts) and NOTES block are kept
- * verbatim; only cell contents and the month line change.
- * Pure JVM logic so it can be unit-tested.
+ * verbatim; only cell contents, the heading line and the weekly table
+ * layout change. Pure JVM logic so it can be unit-tested.
  */
 object DocxWriter {
 
@@ -115,24 +180,25 @@ object DocxWriter {
      */
     const val CHECK_FONT = "Segoe UI Symbol"
     const val CHECK_MARK = "✓"
+    const val WEEKLY_ATTENDANCE_HEADER = "ATTENDANCE"
 
     fun write(
         templateBytes: ByteArray,
-        monthLabel: String,
+        period: ExportPeriod,
         pages: List<List<SheetRow>>
     ): ByteArray {
         val entries = unzip(templateBytes)
         val documentXml = entries["word/document.xml"]?.toString(Charsets.UTF_8)
             ?: throw IllegalArgumentException("Template is missing word/document.xml")
 
-        val newDocumentXml = buildDocument(documentXml, monthLabel, pages)
+        val newDocumentXml = buildDocument(documentXml, period, pages)
         entries["word/document.xml"] = newDocumentXml.toByteArray(Charsets.UTF_8)
         return zip(entries)
     }
 
     internal fun buildDocument(
         documentXml: String,
-        monthLabel: String,
+        period: ExportPeriod,
         pages: List<List<SheetRow>>
     ): String {
         val tableStart = Regex("<w:tbl[\\s>]").find(documentXml)?.range?.first
@@ -147,14 +213,14 @@ object DocxWriter {
         val tablePart = documentXml.substring(tableStart, tableEnd)
         val tailPart = documentXml.substring(tableEnd)
 
-        val monthHeader = replaceMonthLine(headerPart, monthLabel)
+        val headingPart = replaceHeadingLine(headerPart, period.heading)
         // Continuation pages must not repeat the XML declaration or the
         // <w:document>/<w:body> opening tags — that makes document.xml
         // invalid and Word refuses to open exports with more than 24
         // members. They reuse only the header content inside <w:body>.
-        val monthHeaderInner = Regex("<w:body[^>]*>").find(monthHeader)
-            ?.let { monthHeader.substring(it.range.last + 1) }
-            ?: monthHeader
+        val headingInner = Regex("<w:body[^>]*>").find(headingPart)
+            ?.let { headingPart.substring(it.range.last + 1) }
+            ?: headingPart
 
         val firstRowIndex = tablePart.indexOf("<w:tr")
         if (firstRowIndex < 0) throw IllegalArgumentException("Template rows not found")
@@ -165,10 +231,24 @@ object DocxWriter {
         if (templateRows.size < 4) {
             throw IllegalArgumentException("Template must contain header rows and data rows")
         }
-        val headerRow1 = templateRows[0]
-        val headerRow2 = templateRows[1]
-        val dataTemplateOdd = templateRows[2]   // white data row
-        val dataTemplateEven = templateRows[3]  // shaded data row
+        var headerRow1 = templateRows[0]
+        var headerRow2 = templateRows[1]
+        var dataTemplateOdd = templateRows[2]   // white data row
+        var dataTemplateEven = templateRows[3]  // shaded data row
+
+        if (period is ExportPeriod.Weekly) {
+            headerRow1 = setRowCellText(
+                headerRow1, 2, WEEKLY_ATTENDANCE_HEADER,
+                bold = true, center = true, halfPoints = 17
+            )
+            headerRow2 = collapseWeekCells(headerRow2)
+            headerRow2 = setRowCellText(
+                headerRow2, 2, period.shortWeekLabel,
+                bold = true, center = true, halfPoints = 16
+            )
+            dataTemplateOdd = collapseWeekCells(dataTemplateOdd)
+            dataTemplateEven = collapseWeekCells(dataTemplateEven)
+        }
 
         val pageBreak =
             "<w:p><w:r><w:br w:type=\"page\"/></w:r></w:p>"
@@ -182,17 +262,17 @@ object DocxWriter {
             for (slot in 0 until AttendanceSheetBuilder.ROWS_PER_PAGE) {
                 val template = if (globalIndex % 2 == 0) dataTemplateOdd else dataTemplateEven
                 val row = pageRows.getOrNull(slot)
-                rowsXml.append(fillDataRow(template, row, globalIndex + 1))
+                rowsXml.append(fillDataRow(template, row, globalIndex + 1, period.isWeekly))
                 globalIndex++
             }
-            val header = if (pageIndex == 0) monthHeader else monthHeaderInner
+            val header = if (pageIndex == 0) headingPart else headingInner
             pageBlocks += header + tablePrefix + rowsXml.toString() + tableEndTag
         }
 
         return pageBlocks.joinToString(pageBreak) + tailPart
     }
 
-    private fun replaceMonthLine(headerPart: String, monthLabel: String): String {
+    private fun replaceHeadingLine(headerPart: String, heading: String): String {
         var result = headerPart
         // Remove the tab run that drew the blank underscore line.
         val tabRun = Regex(
@@ -200,15 +280,15 @@ object DocxWriter {
             RegexOption.DOT_MATCHES_ALL
         )
         result = tabRun.replace(result, "")
-        // Centre the month line on the page: drop the original tab stop and
+        // Centre the heading line on the page: drop the original tab stop and
         // the 4600-twip left indent that pushed it off-centre, then set
         // centre alignment on that paragraph (jc goes last in pPr order).
         result = Regex("<w:tabs>.*?</w:tabs>", RegexOption.DOT_MATCHES_ALL)
             .replace(result, "")
         result = result.replace("<w:ind w:left=\"4600\"/>", "")
-        val monthIndex = result.indexOf("For the Month of:")
-        if (monthIndex > 0) {
-            val pPrEnd = result.substring(0, monthIndex).lastIndexOf("</w:pPr>")
+        val headingIndex = result.indexOf("For the Month of:")
+        if (headingIndex > 0) {
+            val pPrEnd = result.substring(0, headingIndex).lastIndexOf("</w:pPr>")
             if (pPrEnd >= 0) {
                 result = result.substring(0, pPrEnd) +
                     "<w:jc w:val=\"center\"/>" +
@@ -217,17 +297,76 @@ object DocxWriter {
         }
         result = result.replace(
             "For the Month of:",
-            "For the Month of: ${escapeXml(monthLabel)}"
+            escapeXml(heading)
         )
         return result
     }
 
-    internal fun fillDataRow(templateRow: String, row: SheetRow?, rowNumber: Int): String {
+    /**
+     * Replaces the five WEEK cells (2..6) with one merged cell. The total
+     * table width stays unchanged because the merged cell keeps the combined
+     * 2100 twips and spans the same five grid columns.
+     */
+    private fun collapseWeekCells(rowXml: String): String {
+        val cellRegex = Regex("<w:tc[\\s>].*?</w:tc>", RegexOption.DOT_MATCHES_ALL)
+        val matches = cellRegex.findAll(rowXml).toList()
+        if (matches.size != 17) {
+            throw IllegalArgumentException("Template row must contain 17 cells")
+        }
+        val weekWidth = SHEET_COLUMN_TWIPS.subList(2, 7).sum()
+        val widthRegex = Regex("<w:tcW w:w=\"\\d+\" w:type=\"dxa\"/>")
+        val baseCell = matches[2].value
+        if (!widthRegex.containsMatchIn(baseCell)) {
+            throw IllegalArgumentException("Template week cell has no width")
+        }
+        val mergedCell = baseCell.replaceFirst(
+            widthRegex,
+            "<w:tcW w:w=\"$weekWidth\" w:type=\"dxa\"/><w:gridSpan w:val=\"5\"/>"
+        )
+
+        val result = StringBuilder()
+        var cursor = 0
+        for (i in 2..6) {
+            val match = matches[i]
+            result.append(rowXml, cursor, match.range.first)
+            if (i == 2) result.append(mergedCell)
+            cursor = match.range.last + 1
+        }
+        result.append(rowXml, cursor, rowXml.length)
+        return result.toString()
+    }
+
+    private fun setRowCellText(
+        rowXml: String,
+        cellIndex: Int,
+        text: String,
+        bold: Boolean = false,
+        center: Boolean = false,
+        halfPoints: Int = 22,
+        fontFamily: String? = null
+    ): String {
+        val cellRegex = Regex("<w:tc[\\s>].*?</w:tc>", RegexOption.DOT_MATCHES_ALL)
+        val match = cellRegex.findAll(rowXml).elementAtOrNull(cellIndex) ?: return rowXml
+        val updatedCell = setCellText(
+            match.value, text, bold, center, halfPoints, fontFamily
+        )
+        return rowXml.substring(0, match.range.first) +
+            updatedCell +
+            rowXml.substring(match.range.last + 1)
+    }
+
+    internal fun fillDataRow(
+        templateRow: String,
+        row: SheetRow?,
+        rowNumber: Int,
+        weekly: Boolean = false
+    ): String {
         val cellRegex = Regex("<w:tc[\\s>].*?</w:tc>", RegexOption.DOT_MATCHES_ALL)
         val cells = cellRegex.findAll(templateRow).map { it.value }.toMutableList()
-        if (cells.size != 17) return templateRow
+        val expectedCells = if (weekly) 13 else 17
+        if (cells.size != expectedCells) return templateRow
 
-        val filled = BooleanArray(17)
+        val filled = BooleanArray(cells.size)
 
         fun setCell(
             index: Int,
@@ -237,7 +376,7 @@ object DocxWriter {
             halfPoints: Int = 22,
             fontFamily: String? = null
         ) {
-            if (index !in 0..16) return
+            if (index !in cells.indices) return
             val original = cells[index]
             val updated = setCellText(original, text, bold, center, halfPoints, fontFamily)
             // Replace the i-th cell occurrence.
@@ -251,24 +390,40 @@ object DocxWriter {
         if (row != null) {
             val (displayName, nameHalfPoints) = shrinkName(row.name)
             setCell(1, displayName, halfPoints = nameHalfPoints)
-            // WEEK 1..5 -> cells 2..6. Checks run in a symbol font at 12 pt
-            // so Word renders a real ✓ instead of Arial's missing-glyph box.
-            for (week in 1..5) {
-                if (week in row.attendedWeeks) {
-                    setCell(
-                        1 + week, CHECK_MARK, center = true,
-                        halfPoints = 24, fontFamily = CHECK_FONT
-                    )
+            if (weekly) {
+                // One merged ATTENDANCE column for the selected Sunday.
+                setCell(
+                    2, CHECK_MARK, center = true,
+                    halfPoints = 24, fontFamily = CHECK_FONT
+                )
+                setCell(3, row.phone)
+                setCell(4, row.birthdateText, center = row.birthdateText.isNotEmpty())
+                setCell(5, row.age?.toString() ?: "", center = row.age != null)
+                // PROFILE -> cells 6..12 in enum order M W YA KKB KIDS FT VISIT
+                setCell(
+                    6 + row.profile.ordinal, CHECK_MARK, center = true,
+                    halfPoints = 24, fontFamily = CHECK_FONT
+                )
+            } else {
+                // WEEK 1..5 -> cells 2..6. Checks run in a symbol font at 12 pt
+                // so Word renders a real ✓ instead of Arial's missing-glyph box.
+                for (week in 1..5) {
+                    if (week in row.attendedWeeks) {
+                        setCell(
+                            1 + week, CHECK_MARK, center = true,
+                            halfPoints = 24, fontFamily = CHECK_FONT
+                        )
+                    }
                 }
+                setCell(7, row.phone)
+                setCell(8, row.birthdateText, center = row.birthdateText.isNotEmpty())
+                setCell(9, row.age?.toString() ?: "", center = row.age != null)
+                // PROFILE -> cells 10..16 in enum order M W YA KKB KIDS FT VISIT
+                setCell(
+                    10 + row.profile.ordinal, CHECK_MARK, center = true,
+                    halfPoints = 24, fontFamily = CHECK_FONT
+                )
             }
-            setCell(7, row.phone)
-            setCell(8, row.birthdateText, center = row.birthdateText.isNotEmpty())
-            setCell(9, row.age?.toString() ?: "", center = row.age != null)
-            // PROFILE -> cells 10..16 in enum order M W YA KKB KIDS FT VISIT
-            setCell(
-                10 + row.profile.ordinal, CHECK_MARK, center = true,
-                halfPoints = 24, fontFamily = CHECK_FONT
-            )
         }
 
         // Rebuild the row by sequentially replacing each original cell.

@@ -60,7 +60,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import ph.jiln.attendance.R
 import ph.jiln.attendance.data.FolderAccess
-import java.time.YearMonth
+import ph.jiln.attendance.export.ExportPeriod
 
 enum class Tab(val label: String) {
     HOME("Home"),
@@ -75,7 +75,7 @@ sealed interface Route {
     data class AddMember(val presetProfile: String? = null, val presentDateEpochDay: Long? = null) : Route
     data class MemberDetail(val memberId: Long) : Route
     data class EditMember(val memberId: Long) : Route
-    data class ExportPreview(val yearMonth: YearMonth) : Route
+    data class ExportPreview(val period: ExportPeriod) : Route
 }
 
 @Composable
@@ -117,6 +117,7 @@ fun AppRoot(viewModel: AppViewModel) {
     val chooseFolder: () -> Unit = { folderLauncher.launch(null) }
 
     var tab by remember { mutableStateOf(Tab.HOME) }
+    var exportSelection by remember { mutableStateOf(ExportSelection()) }
     val backStack = remember { mutableStateListOf<Route>(Route.Main) }
     val currentRoute = backStack.last()
 
@@ -193,6 +194,8 @@ fun AppRoot(viewModel: AppViewModel) {
                         )
                         Tab.EXPORT -> ExportScreen(
                             viewModel = viewModel,
+                            selection = exportSelection,
+                            onSelectionChange = { exportSelection = it },
                             onPreview = { push(Route.ExportPreview(it)) },
                             onChooseFolder = chooseFolder
                         )
@@ -230,7 +233,7 @@ fun AppRoot(viewModel: AppViewModel) {
                 )
                 is Route.ExportPreview -> ExportPreviewScreen(
                     viewModel = viewModel,
-                    yearMonth = route.yearMonth,
+                    period = route.period,
                     onBack = { pop() }
                 )
             }

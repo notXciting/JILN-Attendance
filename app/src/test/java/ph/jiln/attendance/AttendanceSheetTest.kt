@@ -10,6 +10,7 @@ import ph.jiln.attendance.data.Member
 import ph.jiln.attendance.data.Profile
 import ph.jiln.attendance.export.AttendanceSheetBuilder
 import ph.jiln.attendance.export.DocxWriter
+import ph.jiln.attendance.export.ExportPeriod
 import ph.jiln.attendance.export.SHEET_COLUMN_TWIPS
 import java.io.File
 import java.time.LocalDate
@@ -50,7 +51,11 @@ class AttendanceSheetTest {
             member(4, "Young One", Profile.YA),
             member(5, "Kid One", Profile.KIDS)
         )
-        val rows = AttendanceSheetBuilder.buildRows(members, emptyList(), YearMonth.of(2026, 12))
+        val sunday = LocalDate.of(2026, 12, 6).toEpochDay()
+        val attendance = members.map { AttendanceRecord(memberId = it.id, dateEpochDay = sunday) }
+        val rows = AttendanceSheetBuilder.buildRows(
+            members, attendance, ExportPeriod.Monthly(YearMonth.of(2026, 12))
+        )
         assertEquals(
             listOf("Alpha Man", "Beta Man", "Young One", "Kid One", "Zeta Visitor"),
             rows.map { it.name }
@@ -78,7 +83,13 @@ class AttendanceSheetTest {
                 isArchived = true
             )
         )
-        val rows = AttendanceSheetBuilder.buildRows(members, emptyList(), YearMonth.of(2026, 12))
+        val sunday = LocalDate.of(2026, 12, 6).toEpochDay()
+        val attendance = listOf(1L, 3L, 4L).map {
+            AttendanceRecord(memberId = it, dateEpochDay = sunday)
+        }
+        val rows = AttendanceSheetBuilder.buildRows(
+            members, attendance, ExportPeriod.Monthly(YearMonth.of(2026, 12))
+        )
         assertEquals(listOf("Active", "Archived During"), rows.map { it.name })
     }
 
@@ -92,11 +103,111 @@ class AttendanceSheetTest {
             AttendanceRecord(memberId = 1, dateEpochDay = LocalDate.of(2026, 12, 20).toEpochDay()),
             AttendanceRecord(memberId = 1, dateEpochDay = LocalDate.of(2026, 11, 29).toEpochDay())
         )
-        val rows = AttendanceSheetBuilder.buildRows(members, attendance, YearMonth.of(2026, 12))
+        val rows = AttendanceSheetBuilder.buildRows(
+            members, attendance, ExportPeriod.Monthly(YearMonth.of(2026, 12))
+        )
         assertEquals(setOf(1, 3), rows[0].attendedWeeks)
         assertEquals(36, rows[0].age)
         assertEquals("06/15/1990", rows[0].birthdateText)
         assertEquals("0917 111 2222", rows[0].phone)
+    }
+
+    @Test
+    fun monthlyRowsExcludeMembersWithNoAttendance() {
+        val members = listOf(
+            member(1, "Present Member", Profile.M),
+            member(2, "Absent Member", Profile.W)
+        )
+        val attendance = listOf(
+            AttendanceRecord(memberId = 1, dateEpochDay = LocalDate.of(2026, 12, 6).toEpochDay())
+        )
+        val rows = AttendanceSheetBuilder.buildRows(
+            members, attendance, ExportPeriod.Monthly(YearMonth.of(2026, 12))
+        )
+        assertEquals(listOf("Present Member"), rows.map { it.name })
+    }
+
+    @Test
+    fun weeklyRowsIncludeOnlyMembersPresentOnSelectedSunday() {
+        val members = listOf(
+            member(1, "Present First Week", Profile.M, createdAt = 0L),
+            member(2, "Present Second Week", Profile.W, createdAt = 0L),
+            member(3, "Never Present", Profile.YA, createdAt = 0L)
+        )
+        val attendance = listOf(
+            AttendanceRecord(memberId = 1, dateEpochDay = LocalDate.of(2026, 12, 6).toEpochDay()),
+            AttendanceRecord(memberId = 2, dateEpochDay = LocalDate.of(2026, 12, 13).toEpochDay())
+        )
+        val firstWeek = AttendanceSheetBuilder.buildRows(
+            members, attendance, ExportPeriod.Weekly(LocalDate.of(2026, 12, 6))
+        )
+        assertEquals(listOf("Present First Week"), firstWeek.map { it.name })
+        assertEquals(setOf(1), firstWeek[0].attendedWeeks)
+
+        val secondWeek = AttendanceSheetBuilder.buildRows(
+            members, attendance, ExportPeriod.Weekly(LocalDate.of(2026, 12, 13))
+        )
+        assertEquals(listOf("Present Second Week"), secondWeek.map { it.name })
+        assertEquals(setOf(2), secondWeek[0].attendedWeeks)
+    }
+
+    @Test
+    fun weeklyRowsIncludeMemberAddedAfterSelectedSunday() {
+        fun millis(date: LocalDate): Long =
+            date.atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
+
+        val members = listOf(
+            member(
+                1, "Added Later", Profile.YA,
+                createdAt = millis(LocalDate.of(2026, 12, 15))
+            )
+        )
+        val attendance = listOf(
+            AttendanceRecord(memberId = 1, dateEpochDay = LocalDate.of(2026, 12, 13).toEpochDay())
+        )
+        val rows = AttendanceSheetBuilder.buildRows(
+            members, attendance, ExportPeriod.Weekly(LocalDate.of(2026, 12, 13))
+        )
+        assertEquals(listOf("Added Later"), rows.map { it.name })
+    }
+
+    @Test
+    fun weeklyExportUsesSingleAttendanceColumnAndOwnFile() {
+        val members = listOf(
+            member(1, "Maria Clara Santos", Profile.W, createdAt = 0L),
+            member(2, "Juan Dela Cruz", Profile.M, createdAt = 0L)
+        )
+        val attendance = listOf(
+            AttendanceRecord(memberId = 1, dateEpochDay = LocalDate.of(2026, 12, 6).toEpochDay()),
+            AttendanceRecord(memberId = 2, dateEpochDay = LocalDate.of(2026, 12, 13).toEpochDay())
+        )
+        val period = ExportPeriod.Weekly(LocalDate.of(2026, 12, 6))
+        assertEquals("JILN_Attendance_December_2026_Week_1.docx", period.fileName)
+        assertEquals("For the Week of: December 6, 2026", period.heading)
+        assertEquals(
+            "JILN_Attendance_December_2026.docx",
+            ExportPeriod.Monthly(YearMonth.of(2026, 12)).fileName
+        )
+
+        val rows = AttendanceSheetBuilder.buildRows(members, attendance, period)
+        assertEquals(listOf("Maria Clara Santos"), rows.map { it.name })
+        val docx = DocxWriter.write(templateBytes(), period, AttendanceSheetBuilder.chunkPages(rows))
+        val xml = readDocumentXml(docx)
+
+        assertTrue(xml.contains("For the Week of: December 6, 2026"))
+        assertFalse(xml.contains("For the Month of:"))
+        assertTrue(xml.contains(">ATTENDANCE<"))
+        assertTrue(xml.contains(">DEC 6<"))
+        assertFalse(xml.contains(">WEEK<"))
+        // Header 2 plus 24 data rows merge the five old week columns.
+        assertEquals(
+            AttendanceSheetBuilder.ROWS_PER_PAGE + 2,
+            Regex("<w:gridSpan w:val=\\\"5\\\"/>" ).findAll(xml).count()
+        )
+        assertEquals(2, Regex("✓").findAll(xml).count())
+        val factory = javax.xml.parsers.DocumentBuilderFactory.newInstance()
+        factory.isNamespaceAware = true
+        factory.newDocumentBuilder().parse(xml.byteInputStream())
     }
 
     @Test
@@ -149,8 +260,12 @@ class AttendanceSheetTest {
         val members = listOf(
             member(1, "Maria Clara Santos", Profile.W, createdAt = 0L)
         )
-        val rows = AttendanceSheetBuilder.buildRows(members, emptyList(), YearMonth.of(2026, 12))
-        val docx = DocxWriter.write(templateBytes(), "December 2026", AttendanceSheetBuilder.chunkPages(rows))
+        val attendance = listOf(
+            AttendanceRecord(memberId = 1, dateEpochDay = LocalDate.of(2026, 12, 6).toEpochDay())
+        )
+        val period = ExportPeriod.Monthly(YearMonth.of(2026, 12))
+        val rows = AttendanceSheetBuilder.buildRows(members, attendance, period)
+        val docx = DocxWriter.write(templateBytes(), period, AttendanceSheetBuilder.chunkPages(rows))
         val xml = readDocumentXml(docx)
 
         // The paragraph holding the month label is centre-aligned, with the
@@ -182,8 +297,9 @@ class AttendanceSheetTest {
             AttendanceRecord(memberId = 2, dateEpochDay = LocalDate.of(2026, 12, 13).toEpochDay()),
             AttendanceRecord(memberId = 3, dateEpochDay = LocalDate.of(2026, 12, 6).toEpochDay())
         )
-        val rows = AttendanceSheetBuilder.buildRows(members, attendance, YearMonth.of(2026, 12))
-        val docx = DocxWriter.write(templateBytes(), "December 2026", AttendanceSheetBuilder.chunkPages(rows))
+        val period = ExportPeriod.Monthly(YearMonth.of(2026, 12))
+        val rows = AttendanceSheetBuilder.buildRows(members, attendance, period)
+        val docx = DocxWriter.write(templateBytes(), period, AttendanceSheetBuilder.chunkPages(rows))
         val xml = readDocumentXml(docx)
 
         assertTrue(xml.contains("For the Month of: December 2026"))
@@ -213,8 +329,9 @@ class AttendanceSheetTest {
         val attendance = listOf(
             AttendanceRecord(memberId = 1, dateEpochDay = LocalDate.of(2026, 12, 6).toEpochDay())
         )
-        val rows = AttendanceSheetBuilder.buildRows(members, attendance, YearMonth.of(2026, 12))
-        val docx = DocxWriter.write(templateBytes(), "December 2026", AttendanceSheetBuilder.chunkPages(rows))
+        val period = ExportPeriod.Monthly(YearMonth.of(2026, 12))
+        val rows = AttendanceSheetBuilder.buildRows(members, attendance, period)
+        val docx = DocxWriter.write(templateBytes(), period, AttendanceSheetBuilder.chunkPages(rows))
         val xml = readDocumentXml(docx)
 
         val checkIndices = Regex("✓").findAll(xml).map { it.range.first }.toList()
@@ -245,18 +362,19 @@ class AttendanceSheetTest {
                 birthdate = LocalDate.of(1990, 1, i.coerceAtMost(28)), createdAt = 0L
             )
         }
-        val attendance = listOf(
-            AttendanceRecord(memberId = 25, dateEpochDay = LocalDate.of(2026, 12, 6).toEpochDay())
-        )
-        val rows = AttendanceSheetBuilder.buildRows(members, attendance, YearMonth.of(2026, 12))
+        val attendance = members.map {
+            AttendanceRecord(memberId = it.id, dateEpochDay = LocalDate.of(2026, 12, 6).toEpochDay())
+        }
+        val period = ExportPeriod.Monthly(YearMonth.of(2026, 12))
+        val rows = AttendanceSheetBuilder.buildRows(members, attendance, period)
         assertEquals(2, AttendanceSheetBuilder.pageCount(rows.size))
-        val docx = DocxWriter.write(templateBytes(), "December 2026", AttendanceSheetBuilder.chunkPages(rows))
+        val docx = DocxWriter.write(templateBytes(), period, AttendanceSheetBuilder.chunkPages(rows))
         val xml = readDocumentXml(docx)
         assertTrue("page break expected", xml.contains("<w:br w:type=\"page\"/>"))
         assertTrue("logo/header repeated", xml.split("For the Month of:").size - 1 >= 2)
         assertTrue(Regex("<w:t[^>]*>25</w:t>").containsMatchIn(xml))
-        // 25 profile checks (all M) + 1 week check for member 25
-        assertEquals(26, Regex("✓").findAll(xml).count())
+        // 25 profile checks (all M) + 25 week checks
+        assertEquals(50, Regex("✓").findAll(xml).count())
         // One XML document: continuation pages must not repeat the XML
         // declaration or <w:document>/<w:body> tags (Word refuses files
         // whose document.xml is not well-formed).
@@ -296,8 +414,9 @@ class AttendanceSheetTest {
                 }
             }
         }
-        val rows = AttendanceSheetBuilder.buildRows(members, attendance, YearMonth.of(2026, 12))
-        val docx = DocxWriter.write(templateBytes(), "December 2026", AttendanceSheetBuilder.chunkPages(rows))
+        val period = ExportPeriod.Monthly(YearMonth.of(2026, 12))
+        val rows = AttendanceSheetBuilder.buildRows(members, attendance, period)
+        val docx = DocxWriter.write(templateBytes(), period, AttendanceSheetBuilder.chunkPages(rows))
         val outDir = File("build/testSample").apply { mkdirs() }
         val out = File(outDir, "JILN_Attendance_December_2026.docx")
         out.writeBytes(docx)
@@ -379,12 +498,13 @@ class AttendanceSheetTest {
             )
         }
 
-        val rows = AttendanceSheetBuilder.buildRows(members, attendance, YearMonth.of(2026, 12))
+        val period = ExportPeriod.Monthly(YearMonth.of(2026, 12))
+        val rows = AttendanceSheetBuilder.buildRows(members, attendance, period)
         assertEquals(60, rows.size)
         assertEquals(3, AttendanceSheetBuilder.pageCount(rows.size))
 
         val docx = DocxWriter.write(
-            templateBytes(), "December 2026", AttendanceSheetBuilder.chunkPages(rows)
+            templateBytes(), period, AttendanceSheetBuilder.chunkPages(rows)
         )
         // Must stay a single well-formed XML document across all 3 pages.
         val xml = readDocumentXml(docx)
