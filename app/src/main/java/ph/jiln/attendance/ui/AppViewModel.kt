@@ -20,6 +20,10 @@ import ph.jiln.attendance.data.BackupSummary
 import ph.jiln.attendance.data.Member
 import ph.jiln.attendance.export.ExportPeriod
 import ph.jiln.attendance.export.SheetRow
+import ph.jiln.attendance.report.ReportDocument
+import ph.jiln.attendance.report.ReportFormat
+import ph.jiln.attendance.report.ReportSpec
+import java.io.File
 
 class AppViewModel(application: Application) : AndroidViewModel(application) {
 
@@ -77,12 +81,16 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun setAutoBackup(enabled: Boolean) {
-        viewModelScope.launch { repository.settingsRepository.setAutoBackup(enabled) }
+        viewModelScope.launch {
+            repository.settingsRepository.setAutoBackup(enabled)
+            repository.markSettingsChanged()
+        }
     }
 
     fun setAutoBackupFrequency(frequency: BackupFrequency) {
         viewModelScope.launch {
             repository.settingsRepository.setAutoBackupFrequency(frequency)
+            repository.markSettingsChanged()
             // Switching to Daily/Weekly may make a backup due right away.
             runCatching { repository.checkScheduledBackup() }
         }
@@ -91,6 +99,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     fun setKeepBackups(count: Int) {
         viewModelScope.launch {
             repository.settingsRepository.setKeepBackups(count)
+            repository.markSettingsChanged()
             withContext(Dispatchers.IO) { runCatching { repository.pruneToRetention() } }
             showMessage("Keeping the last $count backups.")
         }
@@ -98,6 +107,51 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     fun finishOnboarding() {
         viewModelScope.launch { repository.settingsRepository.setOnboardingDone(true) }
+    }
+
+    // ---------- Appearance ----------
+
+    fun setThemeMode(mode: ph.jiln.attendance.data.ThemeMode) {
+        viewModelScope.launch {
+            repository.settingsRepository.setThemeMode(mode)
+            repository.markSettingsChanged()
+        }
+    }
+
+    fun setAccent(accent: ph.jiln.attendance.data.AccentTheme) {
+        viewModelScope.launch {
+            repository.settingsRepository.setAccent(accent)
+            repository.markSettingsChanged()
+        }
+    }
+
+    fun setTextSize(option: ph.jiln.attendance.data.TextSizeOption) {
+        viewModelScope.launch {
+            repository.settingsRepository.setTextSize(option)
+            repository.markSettingsChanged()
+        }
+    }
+
+    fun setUiSize(option: ph.jiln.attendance.data.UiSizeOption) {
+        viewModelScope.launch {
+            repository.settingsRepository.setUiSize(option)
+            repository.markSettingsChanged()
+        }
+    }
+
+    fun setTabLabelMode(mode: ph.jiln.attendance.data.TabLabelMode) {
+        viewModelScope.launch {
+            repository.settingsRepository.setTabLabelMode(mode)
+            repository.markSettingsChanged()
+        }
+    }
+
+    fun resetAppearance() {
+        viewModelScope.launch {
+            repository.settingsRepository.resetAppearance()
+            repository.markSettingsChanged()
+            showMessage("Appearance reset to defaults.")
+        }
     }
 
     fun backupNow(onDone: ((String) -> Unit)? = null) {
@@ -233,6 +287,46 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                     _busy.value = false
                     showMessage(error.message ?: "Export failed.")
                 }
+        }
+    }
+
+    // ---------- Reports ----------
+
+    suspend fun loadReport(spec: ReportSpec): ReportDocument =
+        withContext(Dispatchers.IO) { repository.buildReport(spec) }
+
+    fun exportReport(spec: ReportSpec, format: ReportFormat, onDone: ((String) -> Unit)? = null) {
+        viewModelScope.launch {
+            _busy.value = true
+            runCatching {
+                withContext(Dispatchers.IO) { repository.exportReport(spec, format) }
+            }
+                .onSuccess { fileName ->
+                    _busy.value = false
+                    showMessage("Report saved: $fileName")
+                    onDone?.invoke(fileName)
+                }
+                .onFailure { error ->
+                    _busy.value = false
+                    showMessage(error.message ?: "Report export failed.")
+                }
+        }
+    }
+
+    /** Builds a temp report file for sharing; callback runs on main. */
+    fun prepareReportShare(
+        spec: ReportSpec,
+        format: ReportFormat,
+        callback: (File?, String?) -> Unit
+    ) {
+        viewModelScope.launch {
+            _busy.value = true
+            val result = runCatching {
+                withContext(Dispatchers.IO) { repository.writeReportTempFile(spec, format) }
+            }
+            _busy.value = false
+            result.onSuccess { file -> callback(file, null) }
+                .onFailure { error -> callback(null, error.message ?: "Could not prepare share file.") }
         }
     }
 }

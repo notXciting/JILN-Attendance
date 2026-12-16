@@ -11,17 +11,44 @@ All data stays on the device, plus the backup and export files in the folder
 you choose.
 
 - Package: `ph.jiln.attendance`
-- Latest release: **v1.2.0** (see [Releases](https://github.com/notXciting/JILN-Attendance/releases))
+- Latest release: **v2.0.0** (see [Releases](https://github.com/notXciting/JILN-Attendance/releases))
 - Minimum Android: 8.0 (API 26)
 
 ## Download & install
 
-1. Download `JILN-Attendance-1.2.0.apk` from the
-   [v1.2.0 release](https://github.com/notXciting/JILN-Attendance/releases/tag/v1.2.0).
+1. Download `JILN-Attendance-2.0.0.apk` from the
+   [v2.0.0 release](https://github.com/notXciting/JILN-Attendance/releases/tag/v2.0.0).
 2. Copy it to the phone and tap it (allow installation from unknown sources
    if prompted). Updates install right over previous versions.
 3. On first launch, choose the folder where backups and exports will be
    saved (or continue without one and choose later in Settings).
+
+## What's new in v2.0.0
+
+- **Reports** — new Report section in the Export tab: Monthly Attendance
+  Summary, Sunday Service Report, Member Roster, Attendance Trends, and
+  Follow-up/Absentee. A4 portrait preview exactly as printed; export PDF
+  (primary) or CSV, plus share and print. Files land in the existing
+  `Exports/` folder
+- **Appearance** — Light / Dark / Follow system, app text size
+  (System / Large / Largest), UI size (Compact / Standard / Large),
+  four accent colors, bottom-bar label styles (Auto / Always / Icons
+  only), a live preview card, and one-tap reset. Large-text clipping is
+  fixed across every screen, including the bottom bar at 2.0×
+- **Better report data** — a member counts from their creation date *or*
+  their first attended Sunday, whichever is earlier (attendance recorded
+  before `createdAt`, e.g. after a restore, still counts); a member
+  archived before a date is still excluded. Sundays with no attendance
+  recorded are skipped for averages/streaks, never counted as absences
+- **Preview in portrait** — the attendance sheet preview stays upright in
+  whatever orientation the phone is in; the exported DOCX remains the
+  original 13 × 8.5 in landscape page
+- **Settings in backups** — appearance and backup options travel inside
+  the backup JSON and are re-applied on restore (the chosen folder stays
+  out; older app versions simply ignore the block)
+- **Polish** — no repeated church name under the report logo, Back from
+  a report preview keeps your month/Sunday/options/format, larger
+  home-screen logo, About shows “Developed by Jee”
 
 ## Features
 
@@ -45,8 +72,9 @@ you choose.
 
 - **Monthly or weekly export**: choose monthly (all Sundays of a month) or
   weekly (one Sunday picked from the month), then preview and export
-- **Landscape full-screen preview** of the monthly or weekly sheet exactly as
-  it will print: pinch to zoom (around your fingers), drag to pan while
+- **Full-screen preview** of the monthly or weekly sheet exactly as it will
+  print, shown upright in whatever orientation the phone is in (the sheet
+  itself stays a landscape page): pinch to zoom (around your fingers), drag to pan while
   zoomed, double-tap to zoom to 250% / back to fit, or use the **− / % / +**
   controls in the header. Swipe pages at fit zoom; paging pauses while zoomed.
   The header file name is never covered by the sheet.
@@ -75,6 +103,54 @@ you choose.
 - Birthdate as `MM/dd/yyyy`; age computed as of the end of the exported
   month; long names shrink automatically to fit the fixed 24-row page
 
+### Reports
+
+- The Export tab has an **Attendance sheets | Reports** switch. Reports are
+  professional, read-only summaries drawn from the same data, with a
+  portrait A4 preview (pinch zoom, page swipe) exactly as they print:
+  - **Monthly Attendance Summary** — KPI tiles, Sunday-by-Sunday table
+    (present / absent / first-timers / visitors / rate), per-profile
+    breakdown and a present-per-Sunday chart
+  - **Sunday Service Report** — totals and rate for one Sunday, profile
+    breakdown, first-timers & visitors present, and an absentee list with
+    last-attended dates
+  - **Member Roster / Directory** — by profile (or one profile), with age,
+    gender, phone and status; archived members optional
+  - **Attendance Trends** — last 6 or 12 months: average per Sunday, unique
+    attendees, rate, best/lowest month and a trend chart
+  - **Follow-up / Absentee Report** — active members absent for at least
+    2–5 recorded Sundays in a row, with phone numbers (Sundays with no
+    attendance recorded are skipped, not counted as absences)
+- Export as **PDF** (built with Android's built-in renderer — what you see
+  in preview is what prints) or **CSV** (UTF-8 with BOM, opens cleanly in
+  Excel), saved as `JILN_Report_*.pdf/csv` in the same `Exports/` folder.
+  Reports can also be **shared** (system share sheet) or **printed**
+  directly from the preview
+- The setup is kept: pressing Back from a preview returns to
+  the exact same setup (month, Sunday, options, format) on every report
+  screen
+- Averages divide by Sundays with attendance recorded; attendance rates
+  use members active on the relevant date. “Active” means created on or
+  before that date *or* already having an attendance record then — so a
+  member whose attendance predates their `createdAt` (restores can do
+  that) counts from their first attended Sunday. A member archived
+  before a date never counts for it
+
+### Appearance & accessibility
+
+- **Theme:** Light, Dark, or Follow system (Settings → Appearance)
+- **App text size:** System / Large / Largest, layered on top of the phone's
+  own font-size setting (combined scale capped at 2.0×)
+- **UI size:** Compact / Standard / Large — grows spacing and controls
+  without changing text size
+- **Accent color:** Navy & Gold (default), Royal Blue, Forest Green or
+  Burgundy for buttons and highlights (printed sheets are unchanged)
+- **Bottom bar labels:** Auto (default) shrinks labels like “Attendance” to
+  fit on one line at large font scales instead of wrapping/clipping;
+  Always, or Icons only, are also available
+- A live preview card on the Appearance screen shows a sample row, button,
+  chip and bottom bar at the current settings, with one-tap reset
+
 ### Backup & restore
 
 - Choose any folder on the device with the Android system folder picker —
@@ -90,6 +166,11 @@ you choose.
 - **Retention** setting keeps the last **3, 5, 10, or 20** backups and
   deletes older ones automatically (exports are never deleted)
 - **Back up now** always writes immediately, whatever the schedule
+- Each backup also stores your **appearance and backup settings** (theme,
+  accent, text size, UI size, tab labels, auto-backup on/off and frequency,
+  keep-count) in an optional `settings` block; restoring applies them. The
+  chosen folder itself is not stored (Android folder permission is
+  device-specific), and older app versions simply ignore the block
 - Restore shows a summary first, saves a safety backup of current data
   before replacing anything, and still lists backups written by older
   versions directly in the chosen folder
@@ -163,8 +244,10 @@ app/src/main/java/ph/jiln/attendance/
 │             SAF folder access, JSON backup/restore, backup scheduling
 ├── export/   Sheet layout constants, row building, DOCX writer
 │             (injects data into the bundled template)
+├── report/   Report models, builder, painter, PDF + CSV writers
 └── ui/       Compose screens: home, members, attendance, export + preview,
-              settings, onboarding, theme and shared components
+              reports, appearance, settings, onboarding, theme and
+              shared components
 app/src/main/assets/   JILN_Attendance_Sheet.docx template + embedded logo
 app/src/test/          Unit tests (see below)
 ```
@@ -176,7 +259,10 @@ suggestions, sheet ordering and monthly/weekly member filtering (including
 members added after the selected Sunday), weekly and monthly DOCX generation
 (including multi-page continuation, XML well-formedness, the symbol-font
 check runs, and generated visual-check samples), the backup schedule rules
-(every change / daily / weekly), and the preview zoom/pan maths.
+(every change / daily / weekly), appearance scale and fitted tab-label
+maths, report building (monthly/sunday/roster/trends/follow-up, including
+members whose attendance predates their creation date), and the preview
+zoom/pan maths — 47 tests in total.
 
 Run them with `./gradlew testDebugUnitTest` (Windows: `.\gradlew.bat testDebugUnitTest`).
 
@@ -191,3 +277,4 @@ Run them with `./gradlew testDebugUnitTest` (Windows: `.\gradlew.bat testDebugUn
   folder again in Settings.
 - No license file is included: all rights reserved. The bundled church
   template/logo assets belong to Jesus Is Lord Church · Nabua.
+- Developed by Jee.

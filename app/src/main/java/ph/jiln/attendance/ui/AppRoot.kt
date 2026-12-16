@@ -15,6 +15,8 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -57,7 +59,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import ph.jiln.attendance.R
 import ph.jiln.attendance.data.FolderAccess
 import ph.jiln.attendance.export.ExportPeriod
@@ -76,6 +80,12 @@ sealed interface Route {
     data class MemberDetail(val memberId: Long) : Route
     data class EditMember(val memberId: Long) : Route
     data class ExportPreview(val period: ExportPeriod) : Route
+    data object Appearance : Route
+    data class ReportSetup(
+        val kind: ph.jiln.attendance.report.ReportKind,
+        val state: ph.jiln.attendance.report.ReportSetupState = ph.jiln.attendance.report.ReportSetupState()
+    ) : Route
+    data class ReportPreview(val spec: ph.jiln.attendance.report.ReportSpec) : Route
 }
 
 @Composable
@@ -87,7 +97,7 @@ fun AppRoot(viewModel: AppViewModel) {
         Box(
             Modifier
                 .fillMaxSize()
-                .background(JilnColors.Navy)
+                .background(MaterialTheme.colorScheme.primary)
         )
         return
     }
@@ -135,9 +145,12 @@ fun AppRoot(viewModel: AppViewModel) {
 
     BackHandler(enabled = backStack.size > 1) { pop() }
 
-    // Light status-bar icons on the dark onboarding/preview screens,
-    // dark icons on the light main screens.
-    val isDarkScreen = !settings.onboardingDone || currentRoute is Route.ExportPreview
+    // Light status-bar icons on dark screens (onboarding, previews, dark theme).
+    val effectiveDark = isDarkTheme(
+        settings.themeMode, androidx.compose.foundation.isSystemInDarkTheme()
+    )
+    val isDarkScreen = !settings.onboardingDone || effectiveDark ||
+        currentRoute is Route.ExportPreview || currentRoute is Route.ReportPreview
     SideEffect {
         val activity = context as? Activity
         if (activity != null) {
@@ -162,7 +175,11 @@ fun AppRoot(viewModel: AppViewModel) {
         snackbarHost = { SnackbarHost(snackbarHostState) },
         bottomBar = {
             if (currentRoute is Route.Main) {
-                BottomBar(tab = tab, onSelect = { goTab(it) })
+                BottomBar(
+                    tab = tab,
+                    onSelect = { goTab(it) },
+                    tabLabelMode = settings.tabLabelMode
+                )
             }
         },
         containerColor = MaterialTheme.colorScheme.background
@@ -197,11 +214,13 @@ fun AppRoot(viewModel: AppViewModel) {
                             selection = exportSelection,
                             onSelectionChange = { exportSelection = it },
                             onPreview = { push(Route.ExportPreview(it)) },
-                            onChooseFolder = chooseFolder
+                            onChooseFolder = chooseFolder,
+                            onOpenReport = { kind -> push(Route.ReportSetup(kind)) }
                         )
                         Tab.SETTINGS -> SettingsScreen(
                             viewModel = viewModel,
-                            onChooseFolder = chooseFolder
+                            onChooseFolder = chooseFolder,
+                            onOpenAppearance = { push(Route.Appearance) }
                         )
                     }
                 }
@@ -236,14 +255,40 @@ fun AppRoot(viewModel: AppViewModel) {
                     period = route.period,
                     onBack = { pop() }
                 )
+                is Route.Appearance -> AppearanceScreen(
+                    viewModel = viewModel,
+                    onBack = { pop() }
+                )
+                is Route.ReportSetup -> ReportSetupScreen(
+                    viewModel = viewModel,
+                    kind = route.kind,
+                    state = route.state,
+                    onStateChange = { newState ->
+                        backStack[backStack.lastIndex] = route.copy(state = newState)
+                    },
+                    onBack = { pop() },
+                    onPreview = { push(Route.ReportPreview(it)) }
+                )
+                is Route.ReportPreview -> ReportPreviewScreen(
+                    viewModel = viewModel,
+                    spec = route.spec,
+                    onBack = { pop() }
+                )
             }
         }
     }
 }
 
 @Composable
-private fun BottomBar(tab: Tab, onSelect: (Tab) -> Unit) {
-    NavigationBar(containerColor = Color.White) {
+private fun BottomBar(
+    tab: Tab,
+    onSelect: (Tab) -> Unit,
+    tabLabelMode: ph.jiln.attendance.data.TabLabelMode
+) {
+    NavigationBar(
+        containerColor = MaterialTheme.colorScheme.surface,
+        modifier = Modifier.heightIn(min = 80.dp)
+    ) {
         val items = listOf(
             Tab.HOME to Icons.Filled.Home,
             Tab.MEMBERS to Icons.Filled.People,
@@ -256,17 +301,72 @@ private fun BottomBar(tab: Tab, onSelect: (Tab) -> Unit) {
                 selected = tab == itemTab,
                 onClick = { onSelect(itemTab) },
                 icon = { Icon(icon, contentDescription = itemTab.label) },
-                label = { Text(itemTab.label) },
+                alwaysShowLabel = tabLabelMode != ph.jiln.attendance.data.TabLabelMode.ICONS_ONLY,
+                label = {
+                    if (tabLabelMode != ph.jiln.attendance.data.TabLabelMode.ICONS_ONLY) {
+                        FittedTabLabel(
+                            text = itemTab.label,
+                            autoFit = tabLabelMode == ph.jiln.attendance.data.TabLabelMode.AUTO
+                        )
+                    }
+                },
                 colors = NavigationBarItemDefaults.colors(
-                    selectedIconColor = JilnColors.Navy,
-                    selectedTextColor = JilnColors.Navy,
-                    indicatorColor = JilnColors.HeaderBlue,
-                    unselectedIconColor = JilnColors.MutedText,
-                    unselectedTextColor = JilnColors.MutedText
+                    selectedIconColor = MaterialTheme.colorScheme.primary,
+                    selectedTextColor = MaterialTheme.colorScheme.primary,
+                    indicatorColor = MaterialTheme.colorScheme.primaryContainer,
+                    unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                    unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             )
         }
     }
+}
+
+/**
+ * One-line tab label that never wraps or clips: in Auto mode its font size
+ * shrinks (floor 9 sp) until the measured text fits the item width — this
+ * is what keeps "Attendance" on one row at 2.0x system font scale.
+ */
+@Composable
+internal fun FittedTabLabel(
+    text: String,
+    autoFit: Boolean,
+    color: Color = Color.Unspecified
+) {
+    val baseStyle = MaterialTheme.typography.labelMedium
+    val measurer = rememberTextMeasurer()
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    // The label slot inside NavigationBarItem does not report its width
+    // reliably, so derive it from the screen: 5 tabs share the full width.
+    // 24dp safety margin covers the nav item's internal label padding,
+    // with an extra 5% shrink so adjacent labels never touch.
+    val slotWidthDp = (androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp / 5f - 24f) * 0.95f
+    val fontSize = if (autoFit) {
+        val availablePx = with(density) { slotWidthDp.dp.toPx() }
+        val measuredWidthPx = measurer.measure(
+            androidx.compose.ui.text.AnnotatedString(text), baseStyle
+        ).size.width.toFloat()
+        // The 9sp readability floor applies to the *rendered* size, so at a
+        // 2.0x font scale the pre-scale floor is 9 / 2.0 = 4.5sp.
+        val minRenderedSp = 9f
+        val minSp = (minRenderedSp / density.fontScale).coerceAtLeast(3f)
+        ph.jiln.attendance.data.AppearanceMath.fittedLabelSp(
+            baseSp = baseStyle.fontSize.value,
+            textWidthAtBasePx = measuredWidthPx,
+            availableWidthPx = availablePx,
+            minSp = minSp
+        ).sp
+    } else {
+        baseStyle.fontSize
+    }
+    Text(
+        text = text,
+        style = baseStyle.copy(fontSize = fontSize),
+        color = color,
+        maxLines = 1,
+        softWrap = false,
+        textAlign = TextAlign.Center
+    )
 }
 
 @Composable
@@ -305,27 +405,27 @@ private fun OnboardingScreen(onChooseFolder: () -> Unit, onContinueWithoutFolder
         )
         Spacer(Modifier.height(22.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Filled.CheckCircle, contentDescription = null, tint = JilnColors.GoldLight, modifier = Modifier.size(20.dp))
+            Icon(Icons.Filled.CheckCircle, contentDescription = null, tint = MaterialTheme.colorScheme.tertiary, modifier = Modifier.size(20.dp))
             Spacer(Modifier.width(8.dp))
             Text("Works 100% offline — no internet needed", color = Color.White, style = MaterialTheme.typography.bodyMedium)
         }
         Spacer(Modifier.height(10.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Filled.CheckCircle, contentDescription = null, tint = JilnColors.GoldLight, modifier = Modifier.size(20.dp))
+            Icon(Icons.Filled.CheckCircle, contentDescription = null, tint = MaterialTheme.colorScheme.tertiary, modifier = Modifier.size(20.dp))
             Spacer(Modifier.width(8.dp))
             Text("Backups are saved in a folder you choose", color = Color.White, style = MaterialTheme.typography.bodyMedium)
         }
         Spacer(Modifier.height(10.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Filled.CheckCircle, contentDescription = null, tint = JilnColors.GoldLight, modifier = Modifier.size(20.dp))
+            Icon(Icons.Filled.CheckCircle, contentDescription = null, tint = MaterialTheme.colorScheme.tertiary, modifier = Modifier.size(20.dp))
             Spacer(Modifier.width(8.dp))
             Text("Export a monthly sheet that matches your DOCX", color = Color.White, style = MaterialTheme.typography.bodyMedium)
         }
         Spacer(Modifier.height(32.dp))
         Button(
             onClick = onChooseFolder,
-            modifier = Modifier.fillMaxWidth().height(54.dp),
-            colors = ButtonDefaults.buttonColors(containerColor = JilnColors.Gold, contentColor = Color.White),
+            modifier = Modifier.fillMaxWidth().heightIn(min = 54.dp),
+            colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.secondary, contentColor = Color.White),
             shape = RoundedCornerShape(16.dp)
         ) {
             Icon(Icons.Filled.Folder, contentDescription = null)
@@ -342,7 +442,7 @@ private fun OnboardingScreen(onChooseFolder: () -> Unit, onContinueWithoutFolder
         Spacer(Modifier.height(18.dp))
         OutlinedButton(
             onClick = onContinueWithoutFolder,
-            modifier = Modifier.fillMaxWidth().height(50.dp),
+            modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp),
             shape = RoundedCornerShape(16.dp),
             colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White)
         ) {

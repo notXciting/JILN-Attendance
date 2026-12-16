@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -113,11 +114,11 @@ fun MembersScreen(
     Box(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
             Spacer(Modifier.height(14.dp))
-            Text("Members", style = MaterialTheme.typography.headlineMedium, color = JilnColors.Navy)
+            Text("Members", style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.primary)
             Text(
                 "$activeCount active · ${members.size - activeCount} archived",
                 style = MaterialTheme.typography.bodyMedium,
-                color = JilnColors.MutedText
+                color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             Spacer(Modifier.height(12.dp))
             OutlinedTextField(
@@ -136,10 +137,10 @@ fun MembersScreen(
                 singleLine = true,
                 shape = RoundedCornerShape(16.dp),
                 colors = OutlinedTextFieldDefaults.colors(
-                    focusedBorderColor = JilnColors.Navy,
-                    unfocusedBorderColor = JilnColors.BorderBlue,
-                    focusedContainerColor = Color.White,
-                    unfocusedContainerColor = Color.White
+                    focusedBorderColor = MaterialTheme.colorScheme.primary,
+                    unfocusedBorderColor = MaterialTheme.colorScheme.outline,
+                    focusedContainerColor = MaterialTheme.colorScheme.surface,
+                    unfocusedContainerColor = MaterialTheme.colorScheme.surface
                 )
             )
             Spacer(Modifier.height(12.dp))
@@ -173,9 +174,9 @@ fun MembersScreen(
                         Spacer(Modifier.height(16.dp))
                         Button(
                             onClick = onAddMember,
-                            colors = ButtonDefaults.buttonColors(containerColor = JilnColors.Navy),
+                            colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
                             shape = RoundedCornerShape(16.dp),
-                            modifier = Modifier.height(52.dp)
+                            modifier = Modifier.heightIn(min = 52.dp)
                         ) {
                             Icon(Icons.Filled.PersonAdd, contentDescription = null)
                             Spacer(Modifier.width(8.dp))
@@ -205,8 +206,8 @@ fun MembersScreen(
         FloatingActionButton(
             onClick = onAddMember,
             modifier = Modifier.align(Alignment.BottomEnd).padding(20.dp),
-            containerColor = JilnColors.Navy,
-            contentColor = Color.White,
+            containerColor = MaterialTheme.colorScheme.primary,
+            contentColor = MaterialTheme.colorScheme.onPrimary,
             shape = RoundedCornerShape(50)
         ) {
             Row(
@@ -236,8 +237,8 @@ private fun MemberCard(member: Member, today: LocalDate, onClick: () -> Unit) {
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(20.dp))
-            .background(Color.White)
-            .border(1.dp, JilnColors.BorderBlue.copy(alpha = 0.55f), RoundedCornerShape(20.dp))
+            .background(MaterialTheme.colorScheme.surface)
+            .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.55f), RoundedCornerShape(20.dp))
             .clickable(onClick = onClick)
             .padding(16.dp),
         verticalAlignment = Alignment.CenterVertically
@@ -248,19 +249,19 @@ private fun MemberCard(member: Member, today: LocalDate, onClick: () -> Unit) {
             Text(
                 text = member.name,
                 style = MaterialTheme.typography.titleMedium,
-                color = if (member.isArchived) JilnColors.MutedText else JilnColors.NavyDark,
+                color = if (member.isArchived) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
                 textDecoration = if (member.isArchived) TextDecoration.LineThrough else null,
                 maxLines = 1
             )
             if (subtitle.isNotEmpty()) {
                 Spacer(Modifier.height(2.dp))
-                Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = JilnColors.MutedText, maxLines = 1)
+                Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
             }
             Spacer(Modifier.height(6.dp))
             Text(
                 member.profileEnum.description,
                 style = MaterialTheme.typography.bodySmall,
-                color = JilnColors.MutedText,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1
             )
         }
@@ -268,7 +269,7 @@ private fun MemberCard(member: Member, today: LocalDate, onClick: () -> Unit) {
             ProfileBadge(member.profileEnum)
             if (member.isArchived) {
                 Spacer(Modifier.height(6.dp))
-                Text("Archived", style = MaterialTheme.typography.labelSmall, color = JilnColors.MutedText)
+                Text("Archived", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
     }
@@ -302,7 +303,7 @@ fun MemberDetailScreen(
             actions = {
                 if (member != null) {
                     IconButton(onClick = { onEdit(member.id) }) {
-                        Icon(Icons.Filled.Edit, contentDescription = "Edit member", tint = JilnColors.Navy)
+                        Icon(Icons.Filled.Edit, contentDescription = "Edit member", tint = MaterialTheme.colorScheme.primary)
                     }
                 }
             }
@@ -340,8 +341,8 @@ fun MemberDetailScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(24.dp))
-                    .background(Color.White)
-                    .border(1.dp, JilnColors.BorderBlue.copy(alpha = 0.55f), RoundedCornerShape(24.dp))
+                    .background(MaterialTheme.colorScheme.surface)
+                    .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.55f), RoundedCornerShape(24.dp))
                     .padding(22.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
@@ -350,19 +351,19 @@ fun MemberDetailScreen(
                 Text(
                     member.name,
                     style = MaterialTheme.typography.headlineMedium,
-                    color = JilnColors.NavyDark,
+                    color = MaterialTheme.colorScheme.onSurface,
                     textAlign = androidx.compose.ui.text.style.TextAlign.Center
                 )
                 Spacer(Modifier.height(8.dp))
                 ProfileBadge(member.profileEnum)
                 Spacer(Modifier.height(6.dp))
-                Text(member.profileEnum.description, style = MaterialTheme.typography.bodyMedium, color = JilnColors.MutedText, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                Text(member.profileEnum.description, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
                 if (member.isArchived) {
                     Spacer(Modifier.height(10.dp))
                     Box(
-                        Modifier.clip(RoundedCornerShape(50)).background(Color(0xFFE5E7EB)).padding(horizontal = 12.dp, vertical = 5.dp)
+                        Modifier.clip(RoundedCornerShape(50)).background(MaterialTheme.colorScheme.surfaceVariant).padding(horizontal = 12.dp, vertical = 5.dp)
                     ) {
-                        Text("Archived", style = MaterialTheme.typography.labelMedium, color = Color(0xFF374151), fontWeight = FontWeight.Bold)
+                        Text("Archived", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, fontWeight = FontWeight.Bold)
                     }
                 }
             }
@@ -372,11 +373,11 @@ fun MemberDetailScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(22.dp))
-                    .background(Color.White)
-                    .border(1.dp, JilnColors.BorderBlue.copy(alpha = 0.55f), RoundedCornerShape(22.dp))
+                    .background(MaterialTheme.colorScheme.surface)
+                    .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.55f), RoundedCornerShape(22.dp))
                     .padding(18.dp)
             ) {
-                Text("Details", style = MaterialTheme.typography.titleMedium, color = JilnColors.Navy)
+                Text("Details", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
                 Spacer(Modifier.height(6.dp))
                 InfoRow("Profile", "${member.profileEnum.code} — ${member.profileEnum.title}")
                 InfoRow("Gender", member.genderEnum?.label ?: "Not specified")
@@ -392,7 +393,7 @@ fun MemberDetailScreen(
                             val intent = Intent(Intent.ACTION_DIAL, Uri.parse("tel:${member.phone}"))
                             runCatching { context.startActivity(intent) }
                         }) {
-                            Icon(Icons.Filled.Call, contentDescription = "Call ${member.name}", tint = JilnColors.Navy)
+                            Icon(Icons.Filled.Call, contentDescription = "Call ${member.name}", tint = MaterialTheme.colorScheme.primary)
                         }
                     }
                 }
@@ -412,11 +413,11 @@ fun MemberDetailScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(22.dp))
-                    .background(Color.White)
-                    .border(1.dp, JilnColors.BorderBlue.copy(alpha = 0.55f), RoundedCornerShape(22.dp))
+                    .background(MaterialTheme.colorScheme.surface)
+                    .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.55f), RoundedCornerShape(22.dp))
                     .padding(18.dp)
             ) {
-                Text("Attendance", style = MaterialTheme.typography.titleMedium, color = JilnColors.Navy)
+                Text("Attendance", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
                 Spacer(Modifier.height(6.dp))
                 InfoRow("Sundays attended", memberAttendance.size.toString())
                 InfoRow("This month", thisMonthPresent.toString())
@@ -429,7 +430,7 @@ fun MemberDetailScreen(
             if (member.profileEnum == Profile.FT || member.profileEnum == Profile.VISIT) {
                 OutlinedButton(
                     onClick = { showConvert = true },
-                    modifier = Modifier.fillMaxWidth().height(52.dp),
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
                     shape = RoundedCornerShape(16.dp)
                 ) {
                     Icon(Icons.Filled.PersonAdd, contentDescription = null)
@@ -441,7 +442,7 @@ fun MemberDetailScreen(
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 OutlinedButton(
                     onClick = { if (member.isArchived) viewModel.setArchived(member.id, false) else showArchiveConfirm = true },
-                    modifier = Modifier.weight(1f).height(50.dp),
+                    modifier = Modifier.weight(1f).heightIn(min = 50.dp),
                     shape = RoundedCornerShape(16.dp)
                 ) {
                     Icon(if (member.isArchived) Icons.Filled.Unarchive else Icons.Filled.Archive, contentDescription = null)
@@ -450,7 +451,7 @@ fun MemberDetailScreen(
                 }
                 OutlinedButton(
                     onClick = { showDelete = true },
-                    modifier = Modifier.weight(1f).height(50.dp),
+                    modifier = Modifier.weight(1f).heightIn(min = 50.dp),
                     shape = RoundedCornerShape(16.dp),
                     colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error)
                 ) {
@@ -462,7 +463,7 @@ fun MemberDetailScreen(
             Text(
                 "Archived members are hidden from attendance and exports, but stay in backups. Deleting removes the member and their attendance permanently.",
                 style = MaterialTheme.typography.bodySmall,
-                color = JilnColors.MutedText
+                color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
     }
@@ -520,7 +521,7 @@ private fun ConvertMemberDialog(
 
     androidx.compose.material3.AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Convert to regular member", color = JilnColors.Navy) },
+        title = { Text("Convert to regular member", color = MaterialTheme.colorScheme.primary) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 Text("${member.name} will keep their attendance history and simply change profile.")
@@ -538,12 +539,12 @@ private fun ConvertMemberDialog(
                         ProfileBadge(profile)
                         Spacer(Modifier.width(8.dp))
                         Column {
-                            Text(profile.title, style = MaterialTheme.typography.bodyLarge, color = JilnColors.NavyDark, fontWeight = FontWeight.SemiBold)
-                            Text(profile.description, style = MaterialTheme.typography.bodySmall, color = JilnColors.MutedText)
+                            Text(profile.title, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold)
+                            Text(profile.description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                         if (profile == suggested) {
                             Spacer(Modifier.width(6.dp))
-                            Text("Suggested", style = MaterialTheme.typography.labelSmall, color = JilnColors.Gold, fontWeight = FontWeight.Bold)
+                            Text("Suggested", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.secondary, fontWeight = FontWeight.Bold)
                         }
                     }
                 }
@@ -551,7 +552,7 @@ private fun ConvertMemberDialog(
         },
         confirmButton = {
             TextButton(onClick = { onConfirm(selected) }) {
-                Text("Convert", fontWeight = FontWeight.Bold, color = JilnColors.Navy)
+                Text("Convert", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
             }
         },
         dismissButton = {
@@ -672,7 +673,7 @@ fun MemberFormScreen(
             Text(
                 if (isEditing) "Update this member's details." else "Add someone to the Sunday attendance list.",
                 style = MaterialTheme.typography.bodyMedium,
-                color = JilnColors.MutedText
+                color = MaterialTheme.colorScheme.onSurfaceVariant
             )
 
             // Name
@@ -690,13 +691,13 @@ fun MemberFormScreen(
             )
 
             // Profile selector
-            Text("Profile *", style = MaterialTheme.typography.titleMedium, color = JilnColors.Navy)
+            Text("Profile *", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
             if (suggested != null && suggested != profile) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(16.dp))
-                        .background(JilnColors.FtGoldBg)
+                        .background(MaterialTheme.colorScheme.secondaryContainer)
                         .clickable { profile = suggested }
                         .padding(14.dp),
                     verticalAlignment = Alignment.CenterVertically
@@ -704,25 +705,25 @@ fun MemberFormScreen(
                     Text(
                         "Suggested from age${gender?.let { " and gender" } ?: ""}: ",
                         style = MaterialTheme.typography.bodyMedium,
-                        color = JilnColors.NavyDark,
+                        color = MaterialTheme.colorScheme.onSurface,
                         modifier = Modifier.weight(1f)
                     )
                     ProfileBadge(suggested)
                     Spacer(Modifier.width(8.dp))
-                    Text("Use", style = MaterialTheme.typography.labelLarge, color = JilnColors.Navy, fontWeight = FontWeight.Bold)
+                    Text("Use", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
                 }
             }
             for (option in Profile.entries) {
                 val selected = profile == option
-                val colors = profileColors(option)
+                val colors = profileColors(option, dark = LocalIsDark.current)
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(18.dp))
-                        .background(if (selected) colors.container.copy(alpha = 0.45f) else Color.White)
+                        .background(if (selected) colors.container.copy(alpha = 0.45f) else MaterialTheme.colorScheme.surface)
                         .border(
                             if (selected) 2.dp else 1.dp,
-                            if (selected) JilnColors.Navy else JilnColors.BorderBlue.copy(alpha = 0.6f),
+                            if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline.copy(alpha = 0.6f),
                             RoundedCornerShape(18.dp)
                         )
                         .clickable { profile = option }
@@ -737,28 +738,28 @@ fun MemberFormScreen(
                     }
                     Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f)) {
-                        Text(option.title, style = MaterialTheme.typography.titleMedium, color = JilnColors.NavyDark)
-                        Text(option.description, style = MaterialTheme.typography.bodySmall, color = JilnColors.MutedText)
+                        Text(option.title, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
+                        Text(option.description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
-                    Text(option.ageHint, style = MaterialTheme.typography.labelMedium, color = JilnColors.MutedText)
+                    Text(option.ageHint, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Spacer(Modifier.width(8.dp))
                     if (selected) {
                         Box(
-                            Modifier.size(26.dp).clip(CircleShape).background(JilnColors.Navy),
+                            Modifier.size(26.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary),
                             contentAlignment = Alignment.Center
                         ) {
-                            Icon(Icons.Filled.Check, contentDescription = "Selected", tint = Color.White, modifier = Modifier.size(16.dp))
+                            Icon(Icons.Filled.Check, contentDescription = "Selected", tint = MaterialTheme.colorScheme.onPrimary, modifier = Modifier.size(16.dp))
                         }
                     } else {
                         Box(
-                            Modifier.size(26.dp).clip(CircleShape).border(1.5.dp, JilnColors.BorderBlue, CircleShape)
+                            Modifier.size(26.dp).clip(CircleShape).border(1.5.dp, MaterialTheme.colorScheme.outline, CircleShape)
                         )
                     }
                 }
             }
 
             // Gender (used for the age suggestion)
-            Text("Gender", style = MaterialTheme.typography.titleMedium, color = JilnColors.Navy)
+            Text("Gender", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 SelectableChip("Not specified", selected = gender == null) { gender = null }
                 SelectableChip("Male", selected = gender == Gender.MALE) { gender = Gender.MALE }
@@ -766,13 +767,13 @@ fun MemberFormScreen(
             }
 
             // Birthdate
-            Text("Birthdate", style = MaterialTheme.typography.titleMedium, color = JilnColors.Navy)
+            Text("Birthdate", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(16.dp))
-                    .background(Color.White)
-                    .border(1.dp, JilnColors.BorderBlue.copy(alpha = 0.6f), RoundedCornerShape(16.dp))
+                    .background(MaterialTheme.colorScheme.surface)
+                    .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.6f), RoundedCornerShape(16.dp))
                     .clickable { showDatePicker = true }
                     .padding(16.dp),
                 verticalAlignment = Alignment.CenterVertically
@@ -781,10 +782,10 @@ fun MemberFormScreen(
                     Text(
                         birthdate?.let { DateUtils.formatDisplay(it) } ?: "Select birthdate (optional)",
                         style = MaterialTheme.typography.bodyLarge,
-                        color = if (birthdate == null) JilnColors.MutedText else JilnColors.NavyDark
+                        color = if (birthdate == null) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface
                     )
                     computedAge?.let { age ->
-                        Text("Age: $age", style = MaterialTheme.typography.bodyMedium, color = JilnColors.Navy, fontWeight = FontWeight.SemiBold)
+                        Text("Age: $age", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
                     }
                 }
                 if (birthdate != null) {
@@ -841,14 +842,14 @@ fun MemberFormScreen(
         Box(
             Modifier
                 .fillMaxWidth()
-                .background(Color.White)
+                .background(MaterialTheme.colorScheme.surface)
                 .padding(16.dp)
         ) {
             Button(
                 onClick = { attemptSave() },
-                modifier = Modifier.fillMaxWidth().height(56.dp),
+                modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
                 shape = RoundedCornerShape(18.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = JilnColors.Navy)
+                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
             ) {
                 Icon(Icons.Filled.Check, contentDescription = null)
                 Spacer(Modifier.width(8.dp))
@@ -887,13 +888,13 @@ fun MemberFormScreen(
     if (showDuplicateDialog) {
         AlertDialog(
             onDismissRequest = { showDuplicateDialog = false },
-            title = { Text("Member already exists", color = JilnColors.Navy) },
+            title = { Text("Member already exists", color = MaterialTheme.colorScheme.primary) },
             text = { Text("A member named \"${name.trim()}\" is already in the list. Save anyway?") },
             confirmButton = {
                 TextButton(onClick = {
                     showDuplicateDialog = false
                     saveIgnoringDuplicate()
-                }) { Text("Save anyway", fontWeight = FontWeight.Bold, color = JilnColors.Navy) }
+                }) { Text("Save anyway", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary) }
             },
             dismissButton = {
                 TextButton(onClick = { showDuplicateDialog = false }) { Text("Go back") }
@@ -904,8 +905,8 @@ fun MemberFormScreen(
 
 @Composable
 private fun formFieldColors() = OutlinedTextFieldDefaults.colors(
-    focusedBorderColor = JilnColors.Navy,
-    unfocusedBorderColor = JilnColors.BorderBlue,
-    focusedContainerColor = Color.White,
-    unfocusedContainerColor = Color.White
+    focusedBorderColor = MaterialTheme.colorScheme.primary,
+    unfocusedBorderColor = MaterialTheme.colorScheme.outline,
+    focusedContainerColor = MaterialTheme.colorScheme.surface,
+    unfocusedContainerColor = MaterialTheme.colorScheme.surface
 )

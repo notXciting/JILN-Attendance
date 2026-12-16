@@ -15,6 +15,13 @@ import kotlinx.coroutines.launch
 import ph.jiln.attendance.export.AttendanceSheetBuilder
 import ph.jiln.attendance.export.DocxWriter
 import ph.jiln.attendance.export.ExportPeriod
+import ph.jiln.attendance.report.PdfWriter
+import ph.jiln.attendance.report.ReportBuilder
+import ph.jiln.attendance.report.ReportCsv
+import ph.jiln.attendance.report.ReportDocument
+import ph.jiln.attendance.report.ReportFormat
+import ph.jiln.attendance.report.ReportSpec
+import java.io.File
 import java.util.concurrent.atomic.AtomicBoolean
 
 class AppRepository(private val context: Context) {
@@ -97,6 +104,9 @@ class AppRepository(private val context: Context) {
         scheduleAutoBackup()
     }
 
+    /** A settings-only change (appearance/backup options) so the next auto-backup captures it. */
+    fun markSettingsChanged() = markDirtyAndScheduleBackup()
+
     private fun scheduleAutoBackup() {
         backupJob?.cancel()
         backupJob = scope.launch {
@@ -142,7 +152,7 @@ class AppRepository(private val context: Context) {
         val membersOnce = database.memberDao().getAllOnce()
         val attendanceOnce = database.attendanceDao().getAllOnce()
         val fileName = backupManager.writeBackupToTree(
-            folderUri, membersOnce, attendanceOnce, keep = current.keepBackups
+            folderUri, membersOnce, attendanceOnce, keep = current.keepBackups, settings = current
         )
         dirty.set(false)
         settingsRepository.recordBackup(System.currentTimeMillis(), fileName)
@@ -182,7 +192,8 @@ class AppRepository(private val context: Context) {
      */
     suspend fun restoreFromUri(uri: Uri) {
         val text = backupManager.readBackupFile(uri)
-        val (members, records) = backupManager.parseBackup(text)
+        val payload = backupManager.parseBackup(text)
+        val (members, records) = payload.members to payload.attendance
 
         runCatching {
             if (settingsRepository.settings.first().hasFolder) {
@@ -196,6 +207,7 @@ class AppRepository(private val context: Context) {
             database.memberDao().insertAll(members)
             database.attendanceDao().insertAll(records)
         }
+        payload.settings?.let { settingsRepository.applyBackupSettings(it) }
         dirty.set(true)
         scheduleAutoBackup()
     }
@@ -233,5 +245,66 @@ class AppRepository(private val context: Context) {
         val membersOnce = database.memberDao().getAllOnce()
         val attendanceOnce = database.attendanceDao().getAllOnce()
         return AttendanceSheetBuilder.buildRows(membersOnce, attendanceOnce, period)
+    }
+
+    // ---------- Reports ----------
+
+    suspend fun buildReport(spec: ReportSpec): ReportDocument {
+        val membersOnce = database.memberDao().getAllOnce()
+        val attendanceOnce = database.attendanceDao().getAllOnce()
+        return ReportBuilder.build(
+            spec = spec,
+            members = membersOnce,
+            attendance = attendanceOnce,
+            today = java.time.LocalDate.now()
+        )
+    }
+
+    private fun loadLogoBitmap(): android.graphics.Bitmap? =
+        runCatching {
+            context.assets.open("logo_embedded.png").use { stream ->
+                android.graphics.BitmapFactory.decodeStream(stream)
+            }
+        }.getOrNull()
+
+    /** Renders a report to bytes in the chosen format (for share/export). */
+    suspend fun reportBytes(spec: ReportSpec, format: ReportFormat): ByteArray {
+        val document = buildReport(spec)
+        return when (format) {
+            ReportFormat.PDF -> PdfWriter.write(document, loadLogoBitmap())
+            ReportFormat.CSV -> ReportCsv.write(document)
+        }
+    }
+
+    /**
+     * Writes a report into the Exports subfolder of the chosen folder.
+     * Returns the file name written.
+     */
+    suspend fun exportReport(spec: ReportSpec, format: ReportFormat): String {
+        val current = settingsRepository.settings.first()
+        val folderUri = current.folderUriString
+            ?: throw BackupException("No export folder selected yet. Choose a folder in Settings.")
+        val tree = FolderAccess.tree(context, folderUri)
+            ?: throw BackupException("The selected folder is no longer available. Please choose it again in Settings.")
+
+        val bytes = reportBytes(spec, format)
+        val exportsDir = FolderAccess.childDirectory(context, tree, BackupManager.EXPORTS_DIR)
+        val fileName = spec.fileName(format)
+        val uri = FolderAccess.createOrReplaceFile(context, exportsDir, format.mimeType, fileName)
+        FolderAccess.writeBytes(context, uri, bytes)
+        return fileName
+    }
+
+    /**
+     * Writes a temporary copy of a report into the app cache for sharing via
+     * FileProvider. Returns the file (caller turns it into a content URI).
+     */
+    suspend fun writeReportTempFile(spec: ReportSpec, format: ReportFormat): File {
+        val bytes = reportBytes(spec, format)
+        val dir = File(context.cacheDir, "shared_reports")
+        if (!dir.exists()) dir.mkdirs()
+        val file = File(dir, spec.fileName(format))
+        file.writeBytes(bytes)
+        return file
     }
 }

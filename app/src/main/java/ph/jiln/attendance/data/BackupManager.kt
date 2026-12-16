@@ -16,13 +16,38 @@ data class BackupSummary(
     val exportedAtMillis: Long
 )
 
+/**
+ * User settings carried in a backup file. Every field is nullable: a backup
+ * without a settings block (or with a partial one) leaves that setting
+ * untouched on restore. The chosen folder is deliberately not included —
+ * Android folder permission is device-specific.
+ */
+data class BackupSettings(
+    val themeMode: ThemeMode? = null,
+    val accent: AccentTheme? = null,
+    val textSize: TextSizeOption? = null,
+    val uiSize: UiSizeOption? = null,
+    val tabLabelMode: TabLabelMode? = null,
+    val autoBackup: Boolean? = null,
+    val autoBackupFrequency: BackupFrequency? = null,
+    val keepBackups: Int? = null
+)
+
+data class BackupPayload(
+    val members: List<Member>,
+    val attendance: List<AttendanceRecord>,
+    val settings: BackupSettings? = null
+)
+
 class BackupException(message: String) : Exception(message)
 
 /**
  * Human-readable JSON backups stored in the folder the user picked.
  * Format (version 1):
  * { "app": "JILNAttendance", "version": 1, "exportedAt": <epochMillis>,
- *   "members": [ {...} ], "attendance": [ {"memberId":1,"date":"2026-12-13"} ] }
+ *   "members": [ {...} ], "attendance": [ {"memberId":1,"date":"2026-12-13"} ],
+ *   "settings": { ... } }
+ * The settings block is optional; older app versions ignore it.
  */
 class BackupManager(private val context: Context) {
 
@@ -37,7 +62,11 @@ class BackupManager(private val context: Context) {
     fun newBackupFileName(now: LocalDateTime = LocalDateTime.now()): String =
         "JILN_Backup_${now.format(timestampFmt)}.json"
 
-    fun buildJson(members: List<Member>, attendance: List<AttendanceRecord>): String {
+    fun buildJson(
+        members: List<Member>,
+        attendance: List<AttendanceRecord>,
+        settings: AppSettings? = null
+    ): String {
         val root = JSONObject()
         root.put("app", "JILNAttendance")
         root.put("version", 1)
@@ -79,6 +108,19 @@ class BackupManager(private val context: Context) {
         }
         root.put("attendance", attendanceArray)
 
+        if (settings != null) {
+            val settingsObj = JSONObject()
+            settingsObj.put("themeMode", settings.themeMode.name)
+            settingsObj.put("accent", settings.accent.name)
+            settingsObj.put("textSize", settings.textSize.name)
+            settingsObj.put("uiSize", settings.uiSize.name)
+            settingsObj.put("tabLabelMode", settings.tabLabelMode.name)
+            settingsObj.put("autoBackup", settings.autoBackup)
+            settingsObj.put("autoBackupFrequency", settings.autoBackupFrequency.name)
+            settingsObj.put("keepBackups", settings.keepBackups)
+            root.put("settings", settingsObj)
+        }
+
         return root.toString(2)
     }
 
@@ -92,7 +134,8 @@ class BackupManager(private val context: Context) {
         treeUriString: String,
         members: List<Member>,
         attendance: List<AttendanceRecord>,
-        keep: Int = 20
+        keep: Int = 20,
+        settings: AppSettings? = null
     ): String {
         val tree = FolderAccess.tree(context, treeUriString)
             ?: throw BackupException("Backup folder is no longer available. Please choose the folder again in Settings.")
@@ -101,12 +144,12 @@ class BackupManager(private val context: Context) {
         val uri = FolderAccess.createOrReplaceFile(
             context, backupsDir, "application/json", name
         )
-        FolderAccess.writeText(context, uri, buildJson(members, attendance))
+        FolderAccess.writeText(context, uri, buildJson(members, attendance, settings))
         FolderAccess.pruneOldBackups(context, backupsDir, keep = keep)
         return name
     }
 
-    fun parseBackup(text: String): Pair<List<Member>, List<AttendanceRecord>> {
+    fun parseBackup(text: String): BackupPayload {
         val root = try {
             JSONObject(text)
         } catch (e: Exception) {
@@ -163,7 +206,35 @@ class BackupManager(private val context: Context) {
                 records += AttendanceRecord(memberId = memberId, dateEpochDay = epochDay)
             }
         }
-        return members to records
+        val backupSettings = if (root.has("settings") && !root.isNull("settings")) {
+            val obj = root.optJSONObject("settings")
+            if (obj == null) {
+                null
+            } else {
+                fun enumName(key: String): String? =
+                    if (obj.has(key) && !obj.isNull(key)) obj.optString(key).ifBlank { null } else null
+
+                BackupSettings(
+                    themeMode = enumName("themeMode")?.let { ThemeMode.fromName(it) },
+                    accent = enumName("accent")?.let { AccentTheme.fromName(it) },
+                    textSize = enumName("textSize")?.let { TextSizeOption.fromName(it) },
+                    uiSize = enumName("uiSize")?.let { UiSizeOption.fromName(it) },
+                    tabLabelMode = enumName("tabLabelMode")?.let { TabLabelMode.fromName(it) },
+                    autoBackup = if (obj.has("autoBackup")) obj.optBoolean("autoBackup") else null,
+                    autoBackupFrequency = enumName("autoBackupFrequency")
+                        ?.let { BackupFrequency.fromName(it) },
+                    keepBackups = if (obj.has("keepBackups")) {
+                        obj.optInt("keepBackups").takeIf { it > 0 }
+                    } else {
+                        null
+                    }
+                )
+            }
+        } else {
+            null
+        }
+
+        return BackupPayload(members = members, attendance = records, settings = backupSettings)
     }
 
     fun summarize(text: String): BackupSummary {

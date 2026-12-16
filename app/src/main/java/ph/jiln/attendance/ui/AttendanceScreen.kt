@@ -105,11 +105,11 @@ fun AttendanceScreen(
     ) {
         item(key = "heading") {
             Column {
-                Text("Attendance", style = MaterialTheme.typography.headlineMedium, color = JilnColors.Navy)
+                Text("Attendance", style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.primary)
                 Text(
                     "Tap the check to mark someone present.",
                     style = MaterialTheme.typography.bodyMedium,
-                    color = JilnColors.MutedText
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
         }
@@ -134,10 +134,10 @@ fun AttendanceScreen(
                     Column(
                         modifier = Modifier
                             .clip(RoundedCornerShape(18.dp))
-                            .background(if (isSelected) JilnColors.Navy else Color.White)
+                            .background(if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface)
                             .border(
                                 1.dp,
-                                if (isSelected) JilnColors.Navy else JilnColors.BorderBlue.copy(alpha = 0.6f),
+                                if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline.copy(alpha = 0.6f),
                                 RoundedCornerShape(18.dp)
                             )
                             .clickable { selectedSunday = sunday }
@@ -147,18 +147,18 @@ fun AttendanceScreen(
                         Text(
                             "Week ${DateUtils.weekColumn(sunday)}",
                             style = MaterialTheme.typography.labelSmall,
-                            color = if (isSelected) JilnColors.GoldLight else JilnColors.Gold,
+                            color = if (isSelected) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.secondary,
                             fontWeight = FontWeight.Bold
                         )
                         Text(
                             sunday.dayOfMonth.toString(),
                             style = MaterialTheme.typography.titleLarge,
-                            color = if (isSelected) Color.White else JilnColors.NavyDark
+                            color = if (isSelected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
                         )
                         Text(
                             if (count == 0) "—" else "$count present",
                             style = MaterialTheme.typography.labelSmall,
-                            color = if (isSelected) Color(0xFFD3DEEF) else JilnColors.MutedText
+                            color = if (isSelected) MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.85f) else MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                 }
@@ -173,20 +173,20 @@ fun AttendanceScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(20.dp))
-                        .background(Color.White)
-                        .border(1.dp, JilnColors.BorderBlue.copy(alpha = 0.55f), RoundedCornerShape(20.dp))
+                        .background(MaterialTheme.colorScheme.surface)
+                        .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.55f), RoundedCornerShape(20.dp))
                         .padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     Text(
                         DateUtils.formatDisplay(selected),
                         style = MaterialTheme.typography.titleMedium,
-                        color = JilnColors.NavyDark
+                        color = MaterialTheme.colorScheme.onSurface
                     )
                     Text(
                         "$presentCount of ${activeMembers.size} present",
                         style = MaterialTheme.typography.bodyMedium,
-                        color = JilnColors.MutedText
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Row(Modifier.fillMaxWidth()) {
                         TextButton(
@@ -197,7 +197,7 @@ fun AttendanceScreen(
                             Text(
                                 "Mark all present",
                                 fontWeight = FontWeight.Bold,
-                                color = JilnColors.Navy,
+                                color = MaterialTheme.colorScheme.primary,
                                 textAlign = TextAlign.Center
                             )
                         }
@@ -216,8 +216,8 @@ fun AttendanceScreen(
                     LinearProgressIndicator(
                         progress = { progress },
                         modifier = Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(50)),
-                        color = JilnColors.Navy,
-                        trackColor = JilnColors.SubHeaderBlue
+                        color = MaterialTheme.colorScheme.primary,
+                        trackColor = MaterialTheme.colorScheme.surfaceVariant
                     )
                 }
             }
@@ -233,10 +233,10 @@ fun AttendanceScreen(
                 singleLine = true,
                 shape = RoundedCornerShape(16.dp),
                 colors = OutlinedTextFieldDefaults.colors(
-                    focusedBorderColor = JilnColors.Navy,
-                    unfocusedBorderColor = JilnColors.BorderBlue,
-                    focusedContainerColor = Color.White,
-                    unfocusedContainerColor = Color.White
+                    focusedBorderColor = MaterialTheme.colorScheme.primary,
+                    unfocusedBorderColor = MaterialTheme.colorScheme.outline,
+                    focusedContainerColor = MaterialTheme.colorScheme.surface,
+                    unfocusedContainerColor = MaterialTheme.colorScheme.surface
                 )
             )
         }
@@ -290,7 +290,7 @@ fun AttendanceScreen(
                         Text(
                             profile.title,
                             style = MaterialTheme.typography.titleMedium,
-                            color = JilnColors.Navy,
+                            color = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.weight(1f, fill = false)
                         )
                         Spacer(Modifier.width(8.dp))
@@ -298,7 +298,7 @@ fun AttendanceScreen(
                         Text(
                             "$groupPresent/${group.size}",
                             style = MaterialTheme.typography.bodySmall,
-                            color = JilnColors.MutedText
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                 }
@@ -348,10 +348,10 @@ private fun AttendanceMemberRow(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(20.dp))
-            .background(if (isPresent) JilnColors.SubHeaderBlue.copy(alpha = 0.55f) else Color.White)
+            .background(if (isPresent) MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f) else MaterialTheme.colorScheme.surface)
             .border(
                 1.dp,
-                if (isPresent) JilnColors.Navy.copy(alpha = 0.35f) else JilnColors.BorderBlue.copy(alpha = 0.55f),
+                if (isPresent) MaterialTheme.colorScheme.primary.copy(alpha = 0.35f) else MaterialTheme.colorScheme.outline.copy(alpha = 0.55f),
                 RoundedCornerShape(20.dp)
             )
             .clickable(onClick = onToggle)
@@ -364,13 +364,13 @@ private fun AttendanceMemberRow(
             Text(
                 member.name,
                 style = MaterialTheme.typography.titleMedium,
-                color = JilnColors.NavyDark
+                color = MaterialTheme.colorScheme.onSurface
             )
             Text(
                 listOfNotNull(age?.let { "Age $it" }, member.profileEnum.title.takeIf { it.isNotEmpty() })
                     .joinToString(" · "),
                 style = MaterialTheme.typography.bodyMedium,
-                color = JilnColors.MutedText
+                color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
         Spacer(Modifier.width(8.dp))
@@ -378,18 +378,18 @@ private fun AttendanceMemberRow(
             modifier = Modifier
                 .defaultMinSize(minWidth = 64.dp, minHeight = 52.dp)
                 .clip(CircleShape)
-                .background(if (isPresent) JilnColors.Navy else Color.White)
-                .border(2.dp, if (isPresent) JilnColors.Navy else JilnColors.BorderBlue, CircleShape)
+                .background(if (isPresent) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface)
+                .border(2.dp, if (isPresent) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline, CircleShape)
                 .padding(horizontal = 10.dp, vertical = 8.dp),
             contentAlignment = Alignment.Center
         ) {
             if (isPresent) {
-                Icon(Icons.Filled.Check, contentDescription = "Present", tint = Color.White, modifier = Modifier.size(28.dp))
+                Icon(Icons.Filled.Check, contentDescription = "Present", tint = MaterialTheme.colorScheme.onPrimary, modifier = Modifier.size(28.dp))
             } else {
                 Text(
                     "Present",
                     style = MaterialTheme.typography.labelSmall,
-                    color = JilnColors.MutedText,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                     fontWeight = FontWeight.Bold,
                     textAlign = TextAlign.Center
                 )

@@ -1,7 +1,5 @@
 package ph.jiln.attendance.ui
 
-import android.app.Activity
-import android.content.pm.ActivityInfo
 import android.graphics.BitmapFactory
 import android.graphics.Paint
 import android.graphics.Typeface
@@ -24,7 +22,10 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -55,7 +56,6 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -106,20 +106,28 @@ enum class ExportMode(val label: String) {
     WEEKLY("Weekly")
 }
 
+enum class ExportSection(val label: String) {
+    SHEETS("Attendance sheets"),
+    REPORTS("Reports")
+}
+
 /** Export choice kept by AppRoot so it survives opening and closing Preview. */
 data class ExportSelection(
+    val section: ExportSection = ExportSection.SHEETS,
     val mode: ExportMode = ExportMode.MONTHLY,
     val month: YearMonth = YearMonth.now(),
     val sunday: LocalDate? = DateUtils.defaultSunday(month)
 )
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ExportScreen(
     viewModel: AppViewModel,
     selection: ExportSelection,
     onSelectionChange: (ExportSelection) -> Unit,
     onPreview: (ExportPeriod) -> Unit,
-    onChooseFolder: () -> Unit
+    onChooseFolder: () -> Unit,
+    onOpenReport: (ph.jiln.attendance.report.ReportKind) -> Unit = {}
 ) {
     val members by viewModel.members.collectAsState()
     val attendance by viewModel.attendance.collectAsState()
@@ -169,11 +177,15 @@ fun ExportScreen(
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         Column {
-            Text("Export", style = MaterialTheme.typography.headlineMedium, color = JilnColors.Navy)
+            Text("Export", style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.primary)
             Text(
-                "Preview a monthly or weekly sheet exactly as it will print, then export the DOCX.",
+                if (selection.section == ExportSection.REPORTS) {
+                    "Professional reports with preview, PDF and CSV export."
+                } else {
+                    "Preview a monthly or weekly sheet exactly as it will print, then export the DOCX."
+                },
                 style = MaterialTheme.typography.bodyMedium,
-                color = JilnColors.MutedText
+                color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
 
@@ -181,230 +193,267 @@ fun ExportScreen(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            for (option in ExportMode.entries) {
-                val selected = option == mode
+            for (option in ExportSection.entries) {
+                val selected = option == selection.section
                 Box(
                     modifier = Modifier
                         .weight(1f)
                         .clip(RoundedCornerShape(14.dp))
-                        .background(if (selected) JilnColors.Navy else Color.White)
+                        .background(if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface)
                         .border(
                             1.dp,
-                            if (selected) JilnColors.Navy else JilnColors.BorderBlue.copy(alpha = 0.6f),
+                            if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline.copy(alpha = 0.6f),
                             RoundedCornerShape(14.dp)
                         )
-                        .clickable { onSelectionChange(selection.copy(mode = option)) }
+                        .clickable { onSelectionChange(selection.copy(section = option)) }
                         .padding(vertical = 12.dp),
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
                         option.label,
                         style = MaterialTheme.typography.labelLarge,
-                        color = if (selected) Color.White else JilnColors.Navy,
+                        color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.primary,
                         fontWeight = FontWeight.Bold
                     )
                 }
             }
         }
 
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(22.dp))
-                .background(Color.White)
-                .border(1.dp, JilnColors.BorderBlue.copy(alpha = 0.55f), RoundedCornerShape(22.dp))
-                .padding(18.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            MonthSelector(
-                label = DateUtils.formatMonthYear(month),
-                onPrevious = { selectMonth(month.minusMonths(1)) },
-                onNext = { selectMonth(month.plusMonths(1)) }
-            )
-            if (mode == ExportMode.WEEKLY) {
-                Row(
-                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    for (sunday in sundays) {
-                        val selected = sunday == weekSunday
-                        Column(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(16.dp))
-                                .background(if (selected) JilnColors.Navy else Color.White)
-                                .border(
-                                    1.dp,
-                                    if (selected) JilnColors.Navy else JilnColors.BorderBlue.copy(alpha = 0.6f),
-                                    RoundedCornerShape(16.dp)
-                                )
-                                .clickable { onSelectionChange(selection.copy(sunday = sunday)) }
-                                .padding(horizontal = 14.dp, vertical = 8.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally
-                        ) {
-                            Text(
-                                "Week ${DateUtils.weekColumn(sunday)}",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = if (selected) JilnColors.GoldLight else JilnColors.Gold,
-                                fontWeight = FontWeight.Bold
+        if (selection.section == ExportSection.REPORTS) {
+            ReportsCatalog(onOpen = onOpenReport)
+        } else {
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                for (option in ExportMode.entries) {
+                    val selected = option == mode
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface)
+                            .border(
+                                1.dp,
+                                if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline.copy(alpha = 0.6f),
+                                RoundedCornerShape(14.dp)
                             )
-                            Text(
-                                DateUtils.formatSheetWeekShort(sunday),
-                                style = MaterialTheme.typography.titleSmall,
-                                color = if (selected) Color.White else JilnColors.NavyDark,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                        }
+                            .clickable { onSelectionChange(selection.copy(mode = option)) }
+                            .padding(vertical = 12.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            option.label,
+                            style = MaterialTheme.typography.labelLarge,
+                            color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.primary,
+                            fontWeight = FontWeight.Bold
+                        )
                     }
                 }
             }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text("${rows.size} members", style = MaterialTheme.typography.bodyLarge, color = JilnColors.NavyDark, fontWeight = FontWeight.SemiBold)
-                Text("$pages page${if (pages == 1) "" else "s"}", style = MaterialTheme.typography.bodyLarge, color = JilnColors.NavyDark, fontWeight = FontWeight.SemiBold)
+
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(22.dp))
+                    .background(MaterialTheme.colorScheme.surface)
+                    .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.55f), RoundedCornerShape(22.dp))
+                    .padding(18.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                MonthSelector(
+                    label = DateUtils.formatMonthYear(month),
+                    onPrevious = { selectMonth(month.minusMonths(1)) },
+                    onNext = { selectMonth(month.plusMonths(1)) }
+                )
+                if (mode == ExportMode.WEEKLY) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        for (sunday in sundays) {
+                            val selected = sunday == weekSunday
+                            Column(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(16.dp))
+                                    .background(if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface)
+                                    .border(
+                                        1.dp,
+                                        if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline.copy(alpha = 0.6f),
+                                        RoundedCornerShape(16.dp)
+                                    )
+                                    .clickable { onSelectionChange(selection.copy(sunday = sunday)) }
+                                    .padding(horizontal = 14.dp, vertical = 8.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally
+                            ) {
+                                Text(
+                                    "Week ${DateUtils.weekColumn(sunday)}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (selected) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.secondary,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Text(
+                                    DateUtils.formatSheetWeekShort(sunday),
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
+                        }
+                    }
+                }
+                FlowRow(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text("${rows.size} members", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold)
+                    Text("$pages page${if (pages == 1) "" else "s"}", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold)
+                    Text(
+                        if (mode == ExportMode.WEEKLY) "$checkCount present" else "$checkCount Sunday marks",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                if (groupCounts.isNotEmpty()) {
+                    Spacer(Modifier.height(2.dp))
+                    Text("By profile", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                    FlowRow(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        for ((profile, count) in groupCounts) {
+                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                ProfileBadge(profile)
+                                Spacer(Modifier.height(3.dp))
+                                Text(count.toString(), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
+                    }
+                }
                 Text(
-                    if (mode == ExportMode.WEEKLY) "$checkCount present" else "$checkCount Sunday marks",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = JilnColors.MutedText
+                    if (mode == ExportMode.WEEKLY) {
+                        "Only members present on the selected Sunday are listed. Order on the sheet: M, W, YA, KKB, KIDS, FT, VISIT, then alphabetical. 24 members per page; extra members continue on page 2 with the same logo and notes."
+                    } else {
+                        "Only members with at least one Sunday mark in the month are listed. Order on the sheet: M, W, YA, KKB, KIDS, FT, VISIT, then alphabetical. 24 members per page; extra members continue on page 2 with the same logo and notes."
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
-            if (groupCounts.isNotEmpty()) {
-                Spacer(Modifier.height(2.dp))
-                Text("By profile", style = MaterialTheme.typography.labelLarge, color = JilnColors.Navy)
+
+            if (!settings.hasFolder) {
                 Row(
-                    Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(20.dp))
+                        .background(MaterialTheme.colorScheme.tertiaryContainer)
+                        .border(1.dp, MaterialTheme.colorScheme.tertiary, RoundedCornerShape(20.dp))
+                        .padding(16.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    for ((profile, count) in groupCounts) {
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            ProfileBadge(profile)
-                            Spacer(Modifier.height(3.dp))
-                            Text(count.toString(), style = MaterialTheme.typography.labelMedium, color = JilnColors.MutedText)
-                        }
+                    Icon(Icons.Filled.FolderOpen, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(28.dp))
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text("No export folder selected", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
+                        Text(
+                            "Choose the folder where Backups and Exports subfolders will be created.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Button(
+                        onClick = onChooseFolder,
+                        shape = RoundedCornerShape(12.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
+                    ) {
+                        Text("Choose", fontWeight = FontWeight.Bold)
+                    }
+                }
+            } else {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(20.dp))
+                        .background(MaterialTheme.colorScheme.surface)
+                        .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.55f), RoundedCornerShape(20.dp))
+                        .padding(16.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(Icons.Filled.FolderOpen, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(28.dp))
+                    Spacer(Modifier.width(12.dp))
+                    Column {
+                        Text("Saving to", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(
+                            "${settings.folderName ?: "Selected folder"}/Exports",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
                     }
                 }
             }
-            Text(
-                if (mode == ExportMode.WEEKLY) {
-                    "Only members present on the selected Sunday are listed. Order on the sheet: M, W, YA, KKB, KIDS, FT, VISIT, then alphabetical. 24 members per page; extra members continue on page 2 with the same logo and notes."
+
+            OutlinedButton(
+                onClick = { onPreview(period) },
+                modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
+                shape = RoundedCornerShape(18.dp)
+            ) {
+                Icon(Icons.Filled.Visibility, contentDescription = null)
+                Spacer(Modifier.width(8.dp))
+                Text("Preview sheet", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+            }
+
+            Button(
+                onClick = { viewModel.export(period) { fileName -> lastExported = fileName } },
+                enabled = !busy,
+                modifier = Modifier.fillMaxWidth().heightIn(min = 58.dp),
+                shape = RoundedCornerShape(18.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
+            ) {
+                if (busy) {
+                    CircularProgressIndicator(Modifier.size(22.dp), color = MaterialTheme.colorScheme.onPrimary, strokeWidth = 2.dp)
+                    Spacer(Modifier.width(10.dp))
+                    Text("Exporting…", fontWeight = FontWeight.Bold)
                 } else {
-                    "Only members with at least one Sunday mark in the month are listed. Order on the sheet: M, W, YA, KKB, KIDS, FT, VISIT, then alphabetical. 24 members per page; extra members continue on page 2 with the same logo and notes."
-                },
+                    Icon(Icons.Filled.Share, contentDescription = null)
+                    Spacer(Modifier.width(8.dp))
+                    Text("Export DOCX", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                }
+            }
+
+            if (lastExported != null) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(20.dp))
+                        .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f))
+                        .padding(16.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(Icons.Filled.Description, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(30.dp))
+                    Spacer(Modifier.width(12.dp))
+                    Column {
+                        Text("Exported successfully", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
+                        Text(lastExported!!, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(
+                            "Find it in the Exports subfolder${settings.folderName?.let { " of $it" } ?: " you selected"}.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
+
+            Text(
+                "The exported file uses your original sheet: same logo, 13×8.5 inch landscape page, colors, WEEK/ATTENDANCE and PROFILE columns, and NOTES footer.",
                 style = MaterialTheme.typography.bodySmall,
-                color = JilnColors.MutedText
+                color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
-
-        if (!settings.hasFolder) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(20.dp))
-                    .background(Color(0xFFFFF6E0))
-                    .border(1.dp, JilnColors.GoldLight, RoundedCornerShape(20.dp))
-                    .padding(16.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Icon(Icons.Filled.FolderOpen, contentDescription = null, tint = JilnColors.Navy, modifier = Modifier.size(28.dp))
-                Spacer(Modifier.width(12.dp))
-                Column(Modifier.weight(1f)) {
-                    Text("No export folder selected", style = MaterialTheme.typography.titleMedium, color = JilnColors.NavyDark)
-                    Text(
-                        "Choose the folder where Backups and Exports subfolders will be created.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = JilnColors.MutedText
-                    )
-                }
-                Button(
-                    onClick = onChooseFolder,
-                    shape = RoundedCornerShape(12.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = JilnColors.Navy)
-                ) {
-                    Text("Choose", fontWeight = FontWeight.Bold)
-                }
-            }
-        } else {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(20.dp))
-                    .background(Color.White)
-                    .border(1.dp, JilnColors.BorderBlue.copy(alpha = 0.55f), RoundedCornerShape(20.dp))
-                    .padding(16.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Icon(Icons.Filled.FolderOpen, contentDescription = null, tint = JilnColors.Navy, modifier = Modifier.size(28.dp))
-                Spacer(Modifier.width(12.dp))
-                Column {
-                    Text("Saving to", style = MaterialTheme.typography.bodySmall, color = JilnColors.MutedText)
-                    Text(
-                        "${settings.folderName ?: "Selected folder"}/Exports",
-                        style = MaterialTheme.typography.titleMedium,
-                        color = JilnColors.NavyDark
-                    )
-                }
-            }
         }
 
-        OutlinedButton(
-            onClick = { onPreview(period) },
-            modifier = Modifier.fillMaxWidth().height(56.dp),
-            shape = RoundedCornerShape(18.dp)
-        ) {
-            Icon(Icons.Filled.Visibility, contentDescription = null)
-            Spacer(Modifier.width(8.dp))
-            Text("Preview sheet", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
-        }
-
-        Button(
-            onClick = { viewModel.export(period) { fileName -> lastExported = fileName } },
-            enabled = !busy,
-            modifier = Modifier.fillMaxWidth().height(58.dp),
-            shape = RoundedCornerShape(18.dp),
-            colors = ButtonDefaults.buttonColors(containerColor = JilnColors.Navy)
-        ) {
-            if (busy) {
-                CircularProgressIndicator(Modifier.size(22.dp), color = Color.White, strokeWidth = 2.dp)
-                Spacer(Modifier.width(10.dp))
-                Text("Exporting…", fontWeight = FontWeight.Bold)
-            } else {
-                Icon(Icons.Filled.Share, contentDescription = null)
-                Spacer(Modifier.width(8.dp))
-                Text("Export DOCX", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
-            }
-        }
-
-        if (lastExported != null) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(20.dp))
-                    .background(JilnColors.SubHeaderBlue.copy(alpha = 0.6f))
-                    .padding(16.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Icon(Icons.Filled.Description, contentDescription = null, tint = JilnColors.Navy, modifier = Modifier.size(30.dp))
-                Spacer(Modifier.width(12.dp))
-                Column {
-                    Text("Exported successfully", style = MaterialTheme.typography.titleMedium, color = JilnColors.Navy)
-                    Text(lastExported!!, style = MaterialTheme.typography.bodyMedium, color = JilnColors.MutedText)
-                    Text(
-                        "Find it in the Exports subfolder${settings.folderName?.let { " of $it" } ?: " you selected"}.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = JilnColors.MutedText
-                    )
-                }
-            }
-        }
-
-        Text(
-            "The exported file uses your original sheet: same logo, 13×8.5 inch landscape page, colors, WEEK/ATTENDANCE and PROFILE columns, and NOTES footer.",
-            style = MaterialTheme.typography.bodySmall,
-            color = JilnColors.MutedText
-        )
-    }
 }
 
 // ---------------------------------------------------------------------------
-// Full-screen preview (landscape, pinch zoom, page swipe)
+// Full-screen preview (follows the phone's orientation, pinch zoom, page swipe)
 // ---------------------------------------------------------------------------
 
 @Composable
@@ -414,14 +463,6 @@ fun ExportPreviewScreen(
     onBack: () -> Unit
 ) {
     val context = LocalContext.current
-    val activity = context as? Activity
-
-    DisposableEffect(Unit) {
-        activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
-        onDispose {
-            activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
-        }
-    }
 
     var rows by remember { mutableStateOf<List<SheetRow>>(emptyList()) }
     LaunchedEffect(period) {
@@ -517,12 +558,6 @@ fun ExportPreviewScreen(
                     tint = if (zoom < PreviewZoomMath.MAX_ZOOM - 0.01f) Color.White else Color.Gray
                 )
             }
-            Text(
-                "Page ${pagerState.currentPage + 1} of ${pages.size}",
-                style = MaterialTheme.typography.bodyMedium,
-                color = Color(0xFFD3DEEF),
-                modifier = Modifier.padding(start = 4.dp)
-            )
         }
 
         // Gestures live on this full-viewport wrapper (not on the paper, whose
@@ -652,10 +687,13 @@ fun ExportPreviewScreen(
                 }
                 Spacer(Modifier.height(4.dp))
                 Text(
-                    if (zoom > 1.01f) "Drag to pan · Double-tap to fit · Page swipe paused"
-                    else "Swipe to change page · Pinch or double-tap to zoom",
+                    "Page ${pagerState.currentPage + 1} of ${pages.size} · " +
+                        if (zoom > 1.01f) "Drag to pan · Double-tap to fit · Page swipe paused"
+                        else "Swipe to change page · Pinch or double-tap to zoom",
                     style = MaterialTheme.typography.bodySmall,
-                    color = Color(0xFFB8C4D6)
+                    color = Color(0xFFB8C4D6),
+                    textAlign = TextAlign.Center,
+                    maxLines = 3
                 )
             }
             IconButton(
@@ -915,6 +953,6 @@ private fun SheetCanvas(
                     false to " = Visitors"
                 )
             )
-        }
     }
+}
 }

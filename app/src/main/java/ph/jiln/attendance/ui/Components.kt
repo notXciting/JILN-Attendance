@@ -38,7 +38,7 @@ import ph.jiln.attendance.data.Profile
 
 @Composable
 fun ProfileBadge(profile: Profile, modifier: Modifier = Modifier) {
-    val colors = profileColors(profile)
+    val colors = profileColors(profile, dark = LocalIsDark.current)
     Box(
         modifier = modifier
             .clip(RoundedCornerShape(50))
@@ -63,7 +63,7 @@ fun initialsOf(name: String): String {
 
 @Composable
 fun MemberAvatar(member: Member, sizeDp: Int = 52, modifier: Modifier = Modifier) {
-    val colors = profileColors(member.profileEnum)
+    val colors = profileColors(member.profileEnum, dark = LocalIsDark.current)
     Box(
         modifier = modifier
             .size(sizeDp.dp)
@@ -91,7 +91,7 @@ fun ScreenTopBar(title: String, onBack: (() -> Unit)? = null, actions: @Composab
     ) {
         if (onBack != null) {
             IconButton(onClick = onBack) {
-                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = JilnColors.Navy)
+                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = MaterialTheme.colorScheme.primary)
             }
         } else {
             Spacer(Modifier.width(12.dp))
@@ -99,9 +99,9 @@ fun ScreenTopBar(title: String, onBack: (() -> Unit)? = null, actions: @Composab
         Text(
             text = title,
             style = MaterialTheme.typography.titleLarge,
-            color = JilnColors.Navy,
+            color = MaterialTheme.colorScheme.primary,
             modifier = Modifier.weight(1f),
-            maxLines = 1
+            maxLines = 2
         )
         actions()
     }
@@ -109,7 +109,7 @@ fun ScreenTopBar(title: String, onBack: (() -> Unit)? = null, actions: @Composab
         Modifier
             .fillMaxWidth()
             .height(1.dp)
-            .background(JilnColors.HeaderBlue)
+            .background(MaterialTheme.colorScheme.primaryContainer)
     )
 }
 
@@ -127,16 +127,17 @@ fun MonthSelector(
         verticalAlignment = Alignment.CenterVertically
     ) {
         IconButton(onClick = onPrevious) {
-            Icon(Icons.Filled.ChevronLeft, contentDescription = "Previous month", tint = JilnColors.Navy)
+            Icon(Icons.Filled.ChevronLeft, contentDescription = "Previous month", tint = MaterialTheme.colorScheme.primary)
         }
         Text(
             text = label,
             style = MaterialTheme.typography.titleMedium,
-            color = JilnColors.Navy,
-            textAlign = TextAlign.Center
+            color = MaterialTheme.colorScheme.primary,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.weight(1f)
         )
         IconButton(onClick = onNext) {
-            Icon(Icons.Filled.ChevronRight, contentDescription = showNextAsLabel ?: "Next month", tint = JilnColors.Navy)
+            Icon(Icons.Filled.ChevronRight, contentDescription = showNextAsLabel ?: "Next month", tint = MaterialTheme.colorScheme.primary)
         }
     }
 }
@@ -152,21 +153,21 @@ fun EmptyState(
             .fillMaxWidth()
             .clip(RoundedCornerShape(20.dp))
             .background(MaterialTheme.colorScheme.surface)
-            .border(1.dp, JilnColors.BorderBlue.copy(alpha = 0.6f), RoundedCornerShape(20.dp))
+            .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.6f), RoundedCornerShape(20.dp))
             .padding(24.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Text(
             text = title,
             style = MaterialTheme.typography.titleMedium,
-            color = JilnColors.Navy,
+            color = MaterialTheme.colorScheme.primary,
             textAlign = TextAlign.Center
         )
         Spacer(Modifier.height(6.dp))
         Text(
             text = message,
             style = MaterialTheme.typography.bodyMedium,
-            color = JilnColors.MutedText,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center
         )
     }
@@ -183,13 +184,13 @@ fun ConfirmDialog(
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(title, color = JilnColors.Navy) },
+        title = { Text(title, color = MaterialTheme.colorScheme.primary) },
         text = { Text(message) },
         confirmButton = {
             TextButton(onClick = onConfirm) {
                 Text(
                     confirmLabel,
-                    color = if (destructive) MaterialTheme.colorScheme.error else JilnColors.Navy,
+                    color = if (destructive) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
                     fontWeight = FontWeight.Bold
                 )
             }
@@ -206,20 +207,21 @@ fun InfoRow(label: String, value: String, modifier: Modifier = Modifier) {
         Text(
             text = label,
             style = MaterialTheme.typography.bodyMedium,
-            color = JilnColors.MutedText,
-            modifier = Modifier.width(118.dp)
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.weight(0.38f)
         )
         Text(
             text = value,
             style = MaterialTheme.typography.bodyMedium,
-            color = JilnColors.NavyDark,
+            color = MaterialTheme.colorScheme.onSurface,
             modifier = Modifier.weight(1f)
         )
     }
 }
 
+@Composable
 fun profileBadgeColor(profile: Profile): Pair<Color, Color> {
-    val c = profileColors(profile)
+    val c = profileColors(profile, dark = LocalIsDark.current)
     return c.container to c.content
 }
 
@@ -233,10 +235,10 @@ fun SelectableChip(
     Box(
         modifier = modifier
             .clip(RoundedCornerShape(50))
-            .background(if (selected) JilnColors.Navy else MaterialTheme.colorScheme.surface)
+            .background(if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface)
             .border(
                 1.dp,
-                if (selected) JilnColors.Navy else JilnColors.BorderBlue,
+                if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
                 RoundedCornerShape(50)
             )
             .clickable(onClick = onClick)
@@ -244,7 +246,7 @@ fun SelectableChip(
     ) {
         Text(
             text = text,
-            color = if (selected) Color.White else JilnColors.Navy,
+            color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.primary,
             style = MaterialTheme.typography.labelLarge
         )
     }

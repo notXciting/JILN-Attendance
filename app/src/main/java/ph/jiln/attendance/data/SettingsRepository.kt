@@ -20,9 +20,18 @@ data class AppSettings(
     val keepBackups: Int = 20,
     val lastBackupAt: Long = 0L,
     val lastBackupFileName: String? = null,
-    val onboardingDone: Boolean = false
+    val onboardingDone: Boolean = false,
+    val themeMode: ThemeMode = ThemeMode.SYSTEM,
+    val accent: AccentTheme = AccentTheme.NAVY_GOLD,
+    val textSize: TextSizeOption = TextSizeOption.SYSTEM,
+    val uiSize: UiSizeOption = UiSizeOption.STANDARD,
+    val tabLabelMode: TabLabelMode = TabLabelMode.AUTO
 ) {
     val hasFolder: Boolean get() = folderUriString != null
+
+    /** Short human summary shown on the Settings appearance card. */
+    val appearanceSummary: String
+        get() = "${themeMode.label} theme · ${textSize.label} text · ${accent.label}"
 }
 
 class SettingsRepository(private val context: Context) {
@@ -36,6 +45,11 @@ class SettingsRepository(private val context: Context) {
         val LAST_BACKUP_AT = longPreferencesKey("last_backup_at")
         val LAST_BACKUP_FILE = stringPreferencesKey("last_backup_file")
         val ONBOARDING_DONE = booleanPreferencesKey("onboarding_done")
+        val THEME_MODE = stringPreferencesKey("theme_mode")
+        val ACCENT = stringPreferencesKey("accent")
+        val TEXT_SIZE = stringPreferencesKey("text_size")
+        val UI_SIZE = stringPreferencesKey("ui_size")
+        val TAB_LABELS = stringPreferencesKey("tab_labels")
     }
 
     val settings: Flow<AppSettings> = context.dataStore.data.map { prefs ->
@@ -47,7 +61,12 @@ class SettingsRepository(private val context: Context) {
             keepBackups = prefs[Keys.KEEP_BACKUPS] ?: 20,
             lastBackupAt = prefs[Keys.LAST_BACKUP_AT] ?: 0L,
             lastBackupFileName = prefs[Keys.LAST_BACKUP_FILE],
-            onboardingDone = prefs[Keys.ONBOARDING_DONE] ?: false
+            onboardingDone = prefs[Keys.ONBOARDING_DONE] ?: false,
+            themeMode = ThemeMode.fromName(prefs[Keys.THEME_MODE]),
+            accent = AccentTheme.fromName(prefs[Keys.ACCENT]),
+            textSize = TextSizeOption.fromName(prefs[Keys.TEXT_SIZE]),
+            uiSize = UiSizeOption.fromName(prefs[Keys.UI_SIZE]),
+            tabLabelMode = TabLabelMode.fromName(prefs[Keys.TAB_LABELS])
         )
     }
 
@@ -80,6 +99,52 @@ class SettingsRepository(private val context: Context) {
 
     suspend fun setOnboardingDone(done: Boolean) {
         context.dataStore.edit { it[Keys.ONBOARDING_DONE] = done }
+    }
+
+    suspend fun setThemeMode(mode: ThemeMode) {
+        context.dataStore.edit { it[Keys.THEME_MODE] = mode.name }
+    }
+
+    suspend fun setAccent(accent: AccentTheme) {
+        context.dataStore.edit { it[Keys.ACCENT] = accent.name }
+    }
+
+    suspend fun setTextSize(option: TextSizeOption) {
+        context.dataStore.edit { it[Keys.TEXT_SIZE] = option.name }
+    }
+
+    suspend fun setUiSize(option: UiSizeOption) {
+        context.dataStore.edit { it[Keys.UI_SIZE] = option.name }
+    }
+
+    suspend fun setTabLabelMode(mode: TabLabelMode) {
+        context.dataStore.edit { it[Keys.TAB_LABELS] = mode.name }
+    }
+
+    /** Applies settings carried in a restored backup; null fields are left unchanged. */
+    suspend fun applyBackupSettings(settings: BackupSettings) {
+        context.dataStore.edit {
+            settings.themeMode?.let { mode -> it[Keys.THEME_MODE] = mode.name }
+            settings.accent?.let { accent -> it[Keys.ACCENT] = accent.name }
+            settings.textSize?.let { option -> it[Keys.TEXT_SIZE] = option.name }
+            settings.uiSize?.let { option -> it[Keys.UI_SIZE] = option.name }
+            settings.tabLabelMode?.let { mode -> it[Keys.TAB_LABELS] = mode.name }
+            settings.autoBackup?.let { enabled -> it[Keys.AUTO_BACKUP] = enabled }
+            settings.autoBackupFrequency?.let { frequency ->
+                it[Keys.AUTO_BACKUP_FREQUENCY] = frequency.name
+            }
+            settings.keepBackups?.let { count -> it[Keys.KEEP_BACKUPS] = count }
+        }
+    }
+
+    suspend fun resetAppearance() {
+        context.dataStore.edit {
+            it[Keys.THEME_MODE] = ThemeMode.SYSTEM.name
+            it[Keys.ACCENT] = AccentTheme.NAVY_GOLD.name
+            it[Keys.TEXT_SIZE] = TextSizeOption.SYSTEM.name
+            it[Keys.UI_SIZE] = UiSizeOption.STANDARD.name
+            it[Keys.TAB_LABELS] = TabLabelMode.AUTO.name
+        }
     }
 
     suspend fun recordBackup(atMillis: Long, fileName: String) {

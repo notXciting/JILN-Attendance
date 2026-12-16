@@ -10,8 +10,11 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -57,6 +60,7 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun HomeScreen(
     viewModel: AppViewModel,
@@ -100,15 +104,19 @@ fun HomeScreen(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(22.dp))
-                .background(Color.White)
-                .border(1.dp, JilnColors.BorderBlue.copy(alpha = 0.55f), RoundedCornerShape(22.dp))
-                .padding(horizontal = 20.dp, vertical = 16.dp),
+                .background(MaterialTheme.colorScheme.surface)
+                .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.55f), RoundedCornerShape(22.dp))
+                .padding(horizontal = 12.dp, vertical = 12.dp),
             contentAlignment = Alignment.Center
         ) {
             Image(
                 painter = painterResource(R.drawable.logo_header),
                 contentDescription = "Jesus Is Lord Church Nabua",
-                modifier = Modifier.fillMaxWidth().height(58.dp),
+                // The navy logo needs its white backdrop in dark theme too.
+                modifier = Modifier.fillMaxWidth().height(72.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(Color.White)
+                    .padding(4.dp),
                 contentScale = ContentScale.Fit
             )
         }
@@ -122,7 +130,7 @@ fun HomeScreen(
                 .padding(22.dp)
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Filled.CalendarMonth, contentDescription = null, tint = JilnColors.GoldLight, modifier = Modifier.size(22.dp))
+                Icon(Icons.Filled.CalendarMonth, contentDescription = null, tint = MaterialTheme.colorScheme.tertiary, modifier = Modifier.size(22.dp))
                 Spacer(Modifier.width(8.dp))
                 Text(
                     text = if (nextSunday == today) "This Sunday — today" else "This Sunday",
@@ -147,21 +155,21 @@ fun HomeScreen(
                 Text(
                     text = "${(progress * 100).toInt()}%",
                     style = MaterialTheme.typography.titleMedium,
-                    color = JilnColors.GoldLight
+                    color = MaterialTheme.colorScheme.tertiary
                 )
             }
             Spacer(Modifier.height(8.dp))
             LinearProgressIndicator(
                 progress = { progress },
                 modifier = Modifier.fillMaxWidth().height(10.dp).clip(RoundedCornerShape(50)),
-                color = JilnColors.Gold,
+                color = MaterialTheme.colorScheme.secondary,
                 trackColor = Color(0xFF2A4A7F)
             )
             Spacer(Modifier.height(18.dp))
             Button(
                 onClick = onTakeAttendance,
-                modifier = Modifier.fillMaxWidth().height(54.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = JilnColors.Gold, contentColor = Color.White),
+                modifier = Modifier.fillMaxWidth().heightIn(min = 54.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.secondary, contentColor = Color.White),
                 shape = RoundedCornerShape(16.dp)
             ) {
                 Icon(Icons.Filled.CheckCircle, contentDescription = null)
@@ -201,8 +209,8 @@ fun HomeScreen(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(22.dp))
-                .background(Color.White)
-                .border(1.dp, JilnColors.BorderBlue.copy(alpha = 0.55f), RoundedCornerShape(22.dp))
+                .background(MaterialTheme.colorScheme.surface)
+                .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.55f), RoundedCornerShape(22.dp))
                 .padding(18.dp)
         ) {
             MonthSelector(
@@ -211,12 +219,12 @@ fun HomeScreen(
                 onNext = { homeMonth = homeMonth.plusMonths(1) }
             )
             Spacer(Modifier.height(6.dp))
-            Row(
+            FlowRow(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Text("${active.size} active members", style = MaterialTheme.typography.bodyMedium, color = JilnColors.MutedText)
-                Text("$monthAttendees attended this month", style = MaterialTheme.typography.bodyMedium, color = JilnColors.MutedText)
+                Text("${active.size} active members", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("$monthAttendees attended this month", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             Spacer(Modifier.height(14.dp))
             for (sunday in monthSundays) {
@@ -234,30 +242,30 @@ fun HomeScreen(
                         modifier = Modifier
                             .size(44.dp)
                             .clip(RoundedCornerShape(12.dp))
-                            .background(JilnColors.SubHeaderBlue),
+                            .background(MaterialTheme.colorScheme.surfaceVariant),
                         contentAlignment = Alignment.Center
                     ) {
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Text("W$week", style = MaterialTheme.typography.labelSmall, color = JilnColors.Navy, fontWeight = FontWeight.Bold)
-                            Text("${sunday.dayOfMonth}", style = MaterialTheme.typography.bodyMedium, color = JilnColors.Navy, fontWeight = FontWeight.Bold)
+                            Text("W$week", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
+                            Text("${sunday.dayOfMonth}", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
                         }
                     }
                     Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f)) {
-                        Text(DateUtils.formatDisplay(sunday), style = MaterialTheme.typography.bodyLarge, color = JilnColors.NavyDark, fontWeight = FontWeight.SemiBold)
+                        Text(DateUtils.formatDisplay(sunday), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold)
                         Text(
                             text = if (count == 0) "Not taken yet" else "$count present",
                             style = MaterialTheme.typography.bodyMedium,
-                            color = if (count == 0) JilnColors.MutedText else JilnColors.Navy
+                            color = if (count == 0) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.primary
                         )
                     }
                     if (count > 0) {
-                        Icon(Icons.Filled.CheckCircle, contentDescription = "Taken", tint = JilnColors.Gold, modifier = Modifier.size(22.dp))
+                        Icon(Icons.Filled.CheckCircle, contentDescription = "Taken", tint = MaterialTheme.colorScheme.secondary, modifier = Modifier.size(22.dp))
                     }
                 }
             }
             if (monthSundays.isEmpty()) {
-                Text("No Sundays in this month.", style = MaterialTheme.typography.bodyMedium, color = JilnColors.MutedText)
+                Text("No Sundays in this month.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
 
@@ -266,23 +274,23 @@ fun HomeScreen(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(22.dp))
-                .background(Color.White)
-                .border(1.dp, JilnColors.BorderBlue.copy(alpha = 0.55f), RoundedCornerShape(22.dp))
+                .background(MaterialTheme.colorScheme.surface)
+                .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.55f), RoundedCornerShape(22.dp))
                 .padding(18.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Box(
-                modifier = Modifier.size(48.dp).clip(RoundedCornerShape(14.dp)).background(JilnColors.SubHeaderBlue),
+                modifier = Modifier.size(48.dp).clip(RoundedCornerShape(14.dp)).background(MaterialTheme.colorScheme.surfaceVariant),
                 contentAlignment = Alignment.Center
             ) {
-                Icon(Icons.Filled.FolderOpen, contentDescription = null, tint = JilnColors.Navy)
+                Icon(Icons.Filled.FolderOpen, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
             }
             Spacer(Modifier.width(14.dp))
             Column(Modifier.weight(1f)) {
                 Text(
                     text = settings.folderName ?: "No backup folder selected",
                     style = MaterialTheme.typography.titleMedium,
-                    color = JilnColors.NavyDark
+                    color = MaterialTheme.colorScheme.onSurface
                 )
                 Text(
                     text = backupStatusText(
@@ -290,21 +298,21 @@ fun HomeScreen(
                         settings.autoBackupFrequency.label, settings.autoBackup
                     ),
                     style = MaterialTheme.typography.bodyMedium,
-                    color = JilnColors.MutedText
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
             if (busy) {
-                CircularProgressIndicator(Modifier.size(22.dp), color = JilnColors.Navy, strokeWidth = 2.dp)
+                CircularProgressIndicator(Modifier.size(22.dp), color = MaterialTheme.colorScheme.primary, strokeWidth = 2.dp)
             }
         }
 
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Filled.People, contentDescription = null, tint = JilnColors.MutedText, modifier = Modifier.size(18.dp))
+            Icon(Icons.Filled.People, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
             Spacer(Modifier.width(6.dp))
             Text(
                 "100% offline · ${members.size} members · ${attendance.size} attendance records",
                 style = MaterialTheme.typography.bodySmall,
-                color = JilnColors.MutedText
+                color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
     }
@@ -321,23 +329,25 @@ private fun QuickAction(
     Column(
         modifier = modifier
             .clip(RoundedCornerShape(20.dp))
-            .background(Color.White)
-            .border(1.dp, JilnColors.BorderBlue.copy(alpha = 0.55f), RoundedCornerShape(20.dp))
+            .background(MaterialTheme.colorScheme.surface)
+            .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.55f), RoundedCornerShape(20.dp))
             .clickable(enabled = enabled, onClick = onClick)
             .padding(vertical = 16.dp, horizontal = 8.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Box(
-            modifier = Modifier.size(46.dp).clip(RoundedCornerShape(14.dp)).background(JilnColors.SubHeaderBlue),
+            modifier = Modifier.size(46.dp).clip(RoundedCornerShape(14.dp)).background(MaterialTheme.colorScheme.surfaceVariant),
             contentAlignment = Alignment.Center
         ) {
-            Icon(icon, contentDescription = label, tint = JilnColors.Navy, modifier = Modifier.size(24.dp))
+            Icon(icon, contentDescription = label, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(24.dp))
         }
         Spacer(Modifier.height(8.dp))
         Text(
             text = label,
             style = MaterialTheme.typography.labelLarge,
-            color = JilnColors.NavyDark
+            color = MaterialTheme.colorScheme.onSurface,
+            maxLines = 2,
+            textAlign = androidx.compose.ui.text.style.TextAlign.Center
         )
     }
 }
