@@ -1,0 +1,5 @@
+<lint>
+    <issue id="UnsafeOptInUsageError">
+        <option name="opt-in" value="androidx.camera.core.ExperimentalGetImage"/>
+    </issue>
+</lint>

@@ -26,7 +26,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.PersonAdd
+import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -60,7 +62,8 @@ import java.time.YearMonth
 @Composable
 fun AttendanceScreen(
     viewModel: AppViewModel,
-    onQuickAdd: (profileCode: String, dateEpochDay: Long) -> Unit
+    onQuickAdd: (profileCode: String, dateEpochDay: Long) -> Unit,
+    onScanQr: (dateEpochDay: Long) -> Unit = {}
 ) {
     val members by viewModel.members.collectAsState()
     val attendance by viewModel.attendance.collectAsState()
@@ -98,16 +101,17 @@ fun AttendanceScreen(
     val selected = selectedSunday
     val haptics = LocalHapticFeedback.current
 
+    Box(Modifier.fillMaxSize()) {
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 24.dp),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 104.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         item(key = "heading") {
             Column {
                 Text("Attendance", style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.primary)
                 Text(
-                    "Tap the check to mark someone present.",
+                    "Tap the check to mark someone present, or scan their QR card.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -321,6 +325,21 @@ fun AttendanceScreen(
         }
     }
 
+    if (selectedSunday != null) {
+        ExtendedFloatingActionButton(
+            onClick = { selectedSunday?.let { onScanQr(it.toEpochDay()) } },
+            modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp),
+            containerColor = MaterialTheme.colorScheme.primary,
+            contentColor = MaterialTheme.colorScheme.onPrimary,
+            shape = RoundedCornerShape(50)
+        ) {
+            Icon(Icons.Filled.QrCodeScanner, contentDescription = "Scan QR")
+            Spacer(Modifier.width(8.dp))
+            Text("Scan QR", fontWeight = FontWeight.Bold)
+        }
+    }
+    }
+
     if (showClearConfirm && selectedSunday != null) {
         ConfirmDialog(
             title = "Clear this Sunday?",
@@ -367,8 +386,11 @@ private fun AttendanceMemberRow(
                 color = MaterialTheme.colorScheme.onSurface
             )
             Text(
-                listOfNotNull(age?.let { "Age $it" }, member.profileEnum.title.takeIf { it.isNotEmpty() })
-                    .joinToString(" · "),
+                listOfNotNull(
+                    age?.let { "Age $it" },
+                    member.profileEnum.title.takeIf { it.isNotEmpty() },
+                    member.secondaryProfileEnum?.title
+                ).joinToString(" · "),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )

@@ -34,6 +34,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.PersonAdd
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Unarchive
 import androidx.compose.material3.AlertDialog
@@ -100,10 +101,17 @@ fun MembersScreen(
     val visible = remember(members, query, profileFilter, showArchived) {
         members
             .filter { if (showArchived) it.isArchived else !it.isArchived }
-            .filter { profileFilter == null || it.profileEnum == profileFilter }
+            .filter { member ->
+                val filter = profileFilter
+                filter == null || member.hasProfile(filter)
+            }
             .filter {
                 query.isBlank() || it.name.contains(query.trim(), ignoreCase = true) ||
-                    it.phone.contains(query.trim())
+                    it.phone.contains(query.trim()) ||
+                    it.allProfileEnums.any { profile ->
+                        profile.code.contains(query.trim(), ignoreCase = true) ||
+                            profile.title.contains(query.trim(), ignoreCase = true)
+                    }
             }
             .sortedWith(
                 compareBy<Member> { it.profileEnum.ordinal }.thenBy { it.name.lowercase() }
@@ -259,7 +267,9 @@ private fun MemberCard(member: Member, today: LocalDate, onClick: () -> Unit) {
             }
             Spacer(Modifier.height(6.dp))
             Text(
-                member.profileEnum.description,
+                member.secondaryProfileEnum?.let { secondary ->
+                    "${member.profileEnum.description} · + ${secondary.title}"
+                } ?: member.profileEnum.description,
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1
@@ -267,6 +277,10 @@ private fun MemberCard(member: Member, today: LocalDate, onClick: () -> Unit) {
         }
         Column(horizontalAlignment = Alignment.End) {
             ProfileBadge(member.profileEnum)
+            member.secondaryProfileEnum?.let { secondary ->
+                Spacer(Modifier.height(4.dp))
+                ProfileBadge(secondary)
+            }
             if (member.isArchived) {
                 Spacer(Modifier.height(6.dp))
                 Text("Archived", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -295,6 +309,7 @@ fun MemberDetailScreen(
     var showDelete by remember { mutableStateOf(false) }
     var showArchiveConfirm by remember { mutableStateOf(false) }
     var showConvert by remember { mutableStateOf(false) }
+    var showRegenerateQr by remember { mutableStateOf(false) }
 
     Column(Modifier.fillMaxSize()) {
         ScreenTopBar(
@@ -355,9 +370,19 @@ fun MemberDetailScreen(
                     textAlign = androidx.compose.ui.text.style.TextAlign.Center
                 )
                 Spacer(Modifier.height(8.dp))
-                ProfileBadge(member.profileEnum)
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    ProfileBadge(member.profileEnum)
+                    member.secondaryProfileEnum?.let { secondary -> ProfileBadge(secondary) }
+                }
                 Spacer(Modifier.height(6.dp))
-                Text(member.profileEnum.description, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                Text(
+                    member.secondaryProfileEnum?.let { secondary ->
+                        "${member.profileEnum.description} · + ${secondary.title}"
+                    } ?: member.profileEnum.description,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                )
                 if (member.isArchived) {
                     Spacer(Modifier.height(10.dp))
                     Box(
@@ -379,7 +404,10 @@ fun MemberDetailScreen(
             ) {
                 Text("Details", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
                 Spacer(Modifier.height(6.dp))
-                InfoRow("Profile", "${member.profileEnum.code} — ${member.profileEnum.title}")
+                InfoRow(
+                    "Profile",
+                    member.allProfileEnums.joinToString(" · ") { "${it.code} — ${it.title}" }
+                )
                 InfoRow("Gender", member.genderEnum?.label ?: "Not specified")
                 InfoRow(
                     "Birthdate",
@@ -425,6 +453,38 @@ fun MemberDetailScreen(
                     "Last attended",
                     lastAttended?.let { DateUtils.formatDisplay(it) } ?: "Never recorded"
                 )
+            }
+
+            // QR check-in
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(22.dp))
+                    .background(MaterialTheme.colorScheme.surface)
+                    .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.55f), RoundedCornerShape(22.dp))
+                    .padding(18.dp)
+            ) {
+                Text("QR check-in", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    if (member.qrToken.isNullOrBlank()) {
+                        "This member does not have a QR code yet. One is issued automatically when you save the member."
+                    } else {
+                        "Print ${member.name}'s card or sticker from the Export tab (ID cards). Scanning it at the door marks them present."
+                    },
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(Modifier.height(10.dp))
+                OutlinedButton(
+                    onClick = { showRegenerateQr = true },
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp),
+                    shape = RoundedCornerShape(16.dp)
+                ) {
+                    Icon(Icons.Filled.Refresh, contentDescription = null)
+                    Spacer(Modifier.width(8.dp))
+                    Text("Regenerate QR code", fontWeight = FontWeight.SemiBold)
+                }
             }
 
             if (member.profileEnum == Profile.FT || member.profileEnum == Profile.VISIT) {
@@ -500,8 +560,22 @@ fun MemberDetailScreen(
                 onDismiss = { showConvert = false },
                 onConfirm = { newProfile ->
                     showConvert = false
-                    viewModel.updateMember(member.copy(profile = newProfile.code))
+                    viewModel.updateMember(
+                        member.copy(profile = newProfile.code, secondaryProfile = null)
+                    )
                 }
+            )
+        }
+        if (showRegenerateQr) {
+            ConfirmDialog(
+                title = "Regenerate QR code?",
+                message = "${member.name} will get a new QR code. Their old printed card or sticker will stop working immediately — print a replacement from the Export tab (ID cards).",
+                confirmLabel = "Regenerate",
+                onConfirm = {
+                    showRegenerateQr = false
+                    viewModel.regenerateQr(member.id)
+                },
+                onDismiss = { showRegenerateQr = false }
             )
         }
     }
@@ -517,16 +591,33 @@ private fun ConvertMemberDialog(
     val age = DateUtils.ageOf(member, today)
     val suggested = DateUtils.suggestedProfile(age, member.genderEnum)
     var selected by remember(member.id) { mutableStateOf(suggested ?: Profile.YA) }
-    val options = listOf(Profile.M, Profile.W, Profile.YA, Profile.KKB, Profile.KIDS)
+    // With a birthdate the profile is derived, not chosen (36+ needs M/W).
+    // Without one, any age-band profile can be picked manually.
+    val fromBirthdate = member.birthdateEpochDay != null && suggested != null
+    val options = if (member.birthdateEpochDay != null && (age ?: 0) >= 36) {
+        listOf(Profile.M, Profile.W)
+    } else {
+        listOf(Profile.M, Profile.W, Profile.YA, Profile.KKB, Profile.KIDS)
+    }
 
     androidx.compose.material3.AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Convert to regular member", color = MaterialTheme.colorScheme.primary) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
-                Text("${member.name} will keep their attendance history and simply change profile.")
+                Text("${member.name} will keep their attendance history and simply change profile. The first-timer/visitor check will be cleared.")
                 Spacer(Modifier.height(10.dp))
-                for (profile in options) {
+                if (fromBirthdate && suggested != null) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        ProfileBadge(suggested)
+                        Spacer(Modifier.width(8.dp))
+                        Column {
+                            Text(suggested.title, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold)
+                            Text("From birthdate${age?.let { " · age $it" } ?: ""}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                }
+                for (profile in if (fromBirthdate) emptyList() else options) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -561,6 +652,28 @@ private fun ConvertMemberDialog(
     )
 }
 
+/** Second-check picker: only FT/VISIT can ride beside an age-band primary. */
+@Composable
+private fun SecondaryProfilePicker(selected: Profile?, onSelect: (Profile?) -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(
+            "Also mark as (optional)",
+            style = MaterialTheme.typography.titleSmall,
+            color = MaterialTheme.colorScheme.primary
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            SelectableChip("None", selected = selected == null) { onSelect(null) }
+            SelectableChip("First Timer", selected = selected == Profile.FT) { onSelect(Profile.FT) }
+            SelectableChip("Visitor", selected = selected == Profile.VISIT) { onSelect(Profile.VISIT) }
+        }
+        Text(
+            "The second check is counted on sheets and reports alongside the age profile.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+    }
+}
+
 // ---------------------------------------------------------------------------
 // Add / edit member form
 // ---------------------------------------------------------------------------
@@ -586,8 +699,10 @@ fun MemberFormScreen(
     var profile by remember {
         mutableStateOf(presetProfile?.let { Profile.fromCode(it) } ?: Profile.YA)
     }
+    var secondaryProfile by remember { mutableStateOf<Profile?>(null) }
     var notes by remember { mutableStateOf("") }
     var nameError by remember { mutableStateOf<String?>(null) }
+    var profileError by remember { mutableStateOf<String?>(null) }
     var showDatePicker by remember { mutableStateOf(false) }
     var showDuplicateDialog by remember { mutableStateOf(false) }
     var pendingMember by remember { mutableStateOf<Member?>(null) }
@@ -601,6 +716,7 @@ fun MemberFormScreen(
             manualAgeText = existing.manualAge?.toString() ?: ""
             gender = existing.genderEnum
             profile = existing.profileEnum
+            secondaryProfile = existing.secondaryProfileEnum
             notes = existing.notes
             populated = true
         }
@@ -610,9 +726,21 @@ fun MemberFormScreen(
     val computedAge = birthdate?.let { DateUtils.ageOn(it, today) }
         ?: manualAgeText.toIntOrNull()
     val suggested = DateUtils.suggestedProfile(computedAge, gender)
+    // With a birthdate the primary is derived (never a free choice); without
+    // one the manual selection stands and `suggested` stays only a suggestion.
+    val derivedFromBirthdate = birthdate?.let {
+        DateUtils.suggestedProfile(DateUtils.ageOn(it, today), gender)
+    }
+    LaunchedEffect(derivedFromBirthdate) {
+        derivedFromBirthdate?.let { profile = it }
+    }
+    val needsAdultChoice = birthdate != null && derivedFromBirthdate == null &&
+        (computedAge ?: 0) >= 36
 
     fun buildMember(): Member {
         val now = System.currentTimeMillis()
+        val effectiveProfile = derivedFromBirthdate ?: profile
+        val effectiveSecondary = if (effectiveProfile.isGuest) null else secondaryProfile
         return Member(
             id = existingMemberId ?: 0L,
             name = name.trim(),
@@ -620,7 +748,9 @@ fun MemberFormScreen(
             birthdateEpochDay = birthdate?.toEpochDay(),
             manualAge = if (birthdate == null) manualAgeText.toIntOrNull() else null,
             gender = gender?.name,
-            profile = profile.code,
+            profile = effectiveProfile.code,
+            secondaryProfile = effectiveSecondary?.code,
+            qrToken = existing?.qrToken,
             notes = notes.trim(),
             isArchived = existing?.isArchived ?: false,
             createdAt = existing?.createdAt ?: now,
@@ -644,6 +774,11 @@ fun MemberFormScreen(
             return
         }
         nameError = null
+        if (needsAdultChoice && profile != Profile.M && profile != Profile.W) {
+            profileError = "Age 36 and above needs M or W — choose Male/Female below, or pick M/W."
+            return
+        }
+        profileError = null
         val member = buildMember()
         pendingMember = member
         // Duplicate check on the IO dispatcher via the ViewModel helper.
@@ -692,13 +827,87 @@ fun MemberFormScreen(
 
             // Profile selector
             Text("Profile *", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
+            if (birthdate != null && derivedFromBirthdate != null) {
+                val derived = derivedFromBirthdate!!
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(MaterialTheme.colorScheme.secondaryContainer)
+                        .padding(14.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Profile from birthdate", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold)
+                        Text("${derived.title} · ${derived.description}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        computedAge?.let { age ->
+                            Text("Age $age — this profile updates automatically from the birthdate.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+                        }
+                    }
+                    Spacer(Modifier.width(8.dp))
+                    ProfileBadge(derived)
+                }
+                SecondaryProfilePicker(selected = secondaryProfile) { secondaryProfile = it }
+            } else if (birthdate != null) {
+                Text(
+                    "Age 36 and above: M or W follows gender. Choose Male or Female, or pick M/W directly.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    SelectableChip("Male", selected = gender == Gender.MALE) { gender = Gender.MALE; profileError = null }
+                    SelectableChip("Female", selected = gender == Gender.FEMALE) { gender = Gender.FEMALE; profileError = null }
+                }
+                for (option in listOf(Profile.M, Profile.W)) {
+                    val selected = profile == option
+                    val colors = profileColors(option, dark = LocalIsDark.current)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(18.dp))
+                            .background(if (selected) colors.container.copy(alpha = 0.45f) else MaterialTheme.colorScheme.surface)
+                            .border(
+                                if (selected) 2.dp else 1.dp,
+                                if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline.copy(alpha = 0.6f),
+                                RoundedCornerShape(18.dp)
+                            )
+                            .clickable { profile = option; profileError = null }
+                            .padding(14.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box(
+                            Modifier.size(44.dp).clip(CircleShape).background(colors.container),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(option.code, color = colors.content, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelMedium)
+                        }
+                        Spacer(Modifier.width(12.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(option.title, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
+                            Text(option.description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        if (selected) {
+                            Box(
+                                Modifier.size(26.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(Icons.Filled.Check, contentDescription = "Selected", tint = MaterialTheme.colorScheme.onPrimary, modifier = Modifier.size(16.dp))
+                            }
+                        } else {
+                            Box(Modifier.size(26.dp).clip(CircleShape).border(1.5.dp, MaterialTheme.colorScheme.outline, CircleShape))
+                        }
+                    }
+                }
+                profileError?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
+                SecondaryProfilePicker(selected = secondaryProfile) { secondaryProfile = it }
+            } else {
             if (suggested != null && suggested != profile) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(16.dp))
                         .background(MaterialTheme.colorScheme.secondaryContainer)
-                        .clickable { profile = suggested }
+                        .clickable { profile = suggested; profileError = null }
                         .padding(14.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -726,7 +935,11 @@ fun MemberFormScreen(
                             if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline.copy(alpha = 0.6f),
                             RoundedCornerShape(18.dp)
                         )
-                        .clickable { profile = option }
+                        .clickable {
+                            profile = option
+                            if (option.isGuest) secondaryProfile = null
+                            profileError = null
+                        }
                         .padding(14.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -756,6 +969,16 @@ fun MemberFormScreen(
                         )
                     }
                 }
+            }
+            if (profile.isGuest) {
+                Text(
+                    "First Timer and Visitor already use the profile check. Add a birthdate to also count an age profile, or choose M, W, YA, KKB, or KIDS to add a First Timer/Visitor second check.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            } else {
+                SecondaryProfilePicker(selected = secondaryProfile) { secondaryProfile = it }
+            }
             }
 
             // Gender (used for the age suggestion)

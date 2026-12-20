@@ -6,22 +6,49 @@
 
 Android attendance app for **Jesus Is Lord Church · Nabua** Sunday services.
 
-**Fully offline** — no internet permission, no accounts, no ads, no tracking.
+**Fully offline** — camera is the only permission (used only for QR
+check-in); no internet permission, no accounts, no ads, no tracking.
 All data stays on the device, plus the backup and export files in the folder
 you choose.
 
 - Package: `ph.jiln.attendance`
-- Latest release: **v2.0.0** (see [Releases](https://github.com/notXciting/JILN-Attendance/releases))
+- Latest release: **v2.1.0** (`versionCode 9`; see [Releases](https://github.com/notXciting/JILN-Attendance/releases))
 - Minimum Android: 8.0 (API 26)
 
 ## Download & install
 
-1. Download `JILN-Attendance-2.0.0.apk` from the
-   [v2.0.0 release](https://github.com/notXciting/JILN-Attendance/releases/tag/v2.0.0).
+1. Download `JILN-Attendance-2.1.0.apk` from the
+   [v2.1.0 release](https://github.com/notXciting/JILN-Attendance/releases/tag/v2.1.0).
 2. Copy it to the phone and tap it (allow installation from unknown sources
    if prompted). Updates install right over previous versions.
 3. On first launch, choose the folder where backups and exports will be
    saved (or continue without one and choose later in Settings).
+
+## What's new in v2.1.0
+
+- **Age-based profiles with a second check** — when a birthdate is present,
+  the primary profile is derived automatically from age/gender and moves
+  when a birthday crosses a band. A member may also carry a second
+  **First Timer (FT)** or **Visitor (VISIT)** check beside an age profile.
+  Without a birthdate, profiles stay manual (age remains only a suggestion)
+- **QR check-in** — every member gets a random QR code (no name/details in
+  the code). Tap **Scan QR** at the bottom-right of Attendance to scan a
+  card at the door: it marks the member present, beeps/vibrates, and shows
+  "Already present" on a repeat scan instead of toggling them off.
+  First-timers, visitors, and forgotten cards still use manual search
+- **Printable ID cards & stickers** — new **ID cards** section in the Export
+  tab prints wallet cards or stickers (Letter PDFs in `Exports/`) with
+  preview, share, and print
+- **ID cards as PNG images** — **Export PNG images** saves one PNG per
+  selected member (same card or sticker layout as the PDF, 300 DPI) into a
+  dated folder under `Exports/`
+- **Easier preview dragging** — one-finger drag now pans sheet, report and
+  ID-card previews at any zoom, with limits that match each page size (so
+  portrait reports and cards pan vertically) while page swiping still
+  works at fit zoom
+- **QR codes survive backups** — each member's random QR token and second
+  profile check are stored in backup JSON. **Regenerate QR** in Member
+  detail retires a lost member's old printed card immediately
 
 ## What's new in v2.0.0
 
@@ -55,17 +82,27 @@ you choose.
 ### Members
 
 - Clean, **card-based** member list (never a table) with search and profile
-  filters: **M, W, YA, KKB, KIDS, FT, VISIT**
-- Add/edit form with selectable profile cards, birthdate picker with
-  automatic age, optional manual age override, cellphone number, and a
-  **suggested profile** based on age and gender
-- Archive/unarchive members without losing their history
+  filters: **M, W, YA, KKB, KIDS, FT, VISIT** (filters/search match either
+  check on dual-profile members)
+- Add/edit form with birthdate picker and automatic age. **With a
+  birthdate, the primary profile is derived from age/gender** and not
+  hand-picked; without one it stays manual, with the age **suggestion**
+  chip. Either way, an age-band profile may add a second **FT** or
+  **VISIT** check
+- Archive/unarchive members without losing their history, and regenerate a
+  member's QR code from Member detail when a card is lost
 
 ### Attendance
 
 - Single scrollable list of members, grouped by profile, with a layout that
   works well with large system fonts
 - Pick a month and Sunday (Week 1–5), tap to mark present
+- **Scan QR** extended button (bottom-right, above the nav bar) opens the
+  camera scanner for the selected Sunday: a valid card marks the member
+  present with a beep/vibration and name banner; rescanning shows
+  **Already present** and never unmarks them; archived/unknown cards are
+  reported without marking. Torch toggle included; camera permission is
+  requested only when scanning is first used
 - Search, **Mark all / Clear**, and quick-add for first-timers and visitors
 
 ### Export & sheet preview
@@ -74,9 +111,10 @@ you choose.
   weekly (one Sunday picked from the month), then preview and export
 - **Full-screen preview** of the monthly or weekly sheet exactly as it will
   print, shown upright in whatever orientation the phone is in (the sheet
-  itself stays a landscape page): pinch to zoom (around your fingers), drag to pan while
-  zoomed, double-tap to zoom to 250% / back to fit, or use the **− / % / +**
-  controls in the header. Swipe pages at fit zoom; paging pauses while zoomed.
+  itself stays a landscape page): pinch to zoom (around your fingers), drag
+  with one finger to pan at any zoom, double-tap to zoom to 250% / back to
+  fit, or use the **− / % / +** controls in the header. Swipe pages at fit
+  zoom; paging pauses while zoomed.
   The header file name is never covered by the sheet.
 - The Export screen keeps the selected mode (Monthly or Weekly), month, and
   Sunday after you open and close Preview.
@@ -96,16 +134,36 @@ you choose.
 - Wide NAME column (3.54 in), narrow PROFILE check boxes (0.55 in), and a
   centred “For the Month of:” or “For the Week of:” line. Preview and DOCX
   share one column-layout definition so they can never drift apart
-- ✓ in each attended WEEK column and in the member's PROFILE column. Check
+- ✓ in each attended WEEK column and in the member's PROFILE column(s) —
+  dual-profile members get both ticks (e.g. YA + FT). Single-check rows are
+  byte-identical to earlier exports. Check
   runs use **Segoe UI Symbol** (which contains U+2713) instead of the
   template's Arial — Arial has no ✓ glyph, so Word could show a
   missing-character box even though the phone preview looked correct
 - Birthdate as `MM/dd/yyyy`; age computed as of the end of the exported
   month; long names shrink automatically to fit the fixed 24-row page
 
+### QR ID cards & stickers
+
+- In the Export tab's **ID cards** section, print per-member QR codes for
+  active members (optional profile filter; alphabetical), with a
+  Letter-page preview (pinch zoom/page swipe), **Export PDF**, share, and
+  print — saved to `Exports/` as `JILN_QR_ID_Cards_<date>.pdf` or
+  `JILN_QR_Stickers_<date>.pdf`
+- **Export PNG images** saves one image per selected member (same card or
+  sticker layout as the PDF, 300 DPI) into
+  `Exports/JILN_QR_ID_Cards_<date>/` or `Exports/JILN_QR_Stickers_<date>/`,
+  named `01_<Member_Name>.png`, `02_...` in alphabetical order
+- **Wallet cards:** 3.5 × 2.25 in, 8 per Letter page, navy/gold band with
+  name, profile check(s), and QR. **Stickers:** 2.625 × 1 in, 30 per page,
+  QR + name + profile check(s)
+- The QR encodes only `JILN1:<random token>` — never a name, phone, or
+  database id. Regenerating a member's QR (Member detail) invalidates all
+  previously printed cards for that member
+
 ### Reports
 
-- The Export tab has an **Attendance sheets | Reports** switch. Reports are
+- The Export tab has a **Sheets | Reports | ID cards** switch. Reports are
   professional, read-only summaries drawn from the same data, with a
   portrait A4 preview (pinch zoom, page swipe) exactly as they print:
   - **Monthly Attendance Summary** — KPI tiles, Sunday-by-Sunday table
@@ -135,6 +193,9 @@ you choose.
   member whose attendance predates their `createdAt` (restores can do
   that) counts from their first attended Sunday. A member archived
   before a date never counts for it
+- Dual checks: FT/VISIT figures count a member carrying that check as
+  primary **or** secondary, while age-band breakdowns use the primary
+  profile — so guest rows can overlap age rows (noted in the reports)
 
 ### Appearance & accessibility
 
@@ -171,14 +232,20 @@ you choose.
   keep-count) in an optional `settings` block; restoring applies them. The
   chosen folder itself is not stored (Android folder permission is
   device-specific), and older app versions simply ignore the block
+- Member entries also carry the optional **second profile check** and the
+  member's **QR token**, so printed cards keep working after a restore.
+  Backups made before QR existed restore cleanly: tokens are issued and
+  birthdate profiles derived during restore (backup JSON stays version 1)
 - Restore shows a summary first, saves a safety backup of current data
   before replacing anything, and still lists backups written by older
   versions directly in the chosen folder
 
 ### Privacy
 
-- **100% offline:** the app declares no permissions at all — in particular,
-  no `INTERNET` permission, no accounts, no ads, no analytics
+- **100% offline:** the only permission declared is `CAMERA` (requested at
+  runtime, only when QR scanning is used) — no `INTERNET` permission, no
+  accounts, no ads, no analytics. Barcode scanning runs on-device with a
+  bundled model; nothing is uploaded
 - Backup files are plain-text JSON and are **not encrypted** — keep the
   chosen backup folder somewhere safe (for example, copy it to a computer
   or your own cloud drive)
@@ -243,11 +310,12 @@ app/src/main/java/ph/jiln/attendance/
 ├── data/     Room database, members/attendance, settings (DataStore),
 │             SAF folder access, JSON backup/restore, backup scheduling
 ├── export/   Sheet layout constants, row building, DOCX writer
-│             (injects data into the bundled template)
+│             (injects data into the bundled template), QR card/sticker
+│             PDF renderer
 ├── report/   Report models, builder, painter, PDF + CSV writers
-└── ui/       Compose screens: home, members, attendance, export + preview,
-              reports, appearance, settings, onboarding, theme and
-              shared components
+└── ui/       Compose screens: home, members, attendance (+ QR scanner),
+              export + preview, QR cards, reports, appearance, settings,
+              onboarding, theme and shared components
 app/src/main/assets/   JILN_Attendance_Sheet.docx template + embedded logo
 app/src/test/          Unit tests (see below)
 ```
@@ -255,14 +323,19 @@ app/src/test/          Unit tests (see below)
 ## Tests
 
 `app/src/test` covers Sunday/week mapping, age calculation, profile
-suggestions, sheet ordering and monthly/weekly member filtering (including
-members added after the selected Sunday), weekly and monthly DOCX generation
-(including multi-page continuation, XML well-formedness, the symbol-font
-check runs, and generated visual-check samples), the backup schedule rules
-(every change / daily / weekly), appearance scale and fitted tab-label
-maths, report building (monthly/sunday/roster/trends/follow-up, including
-members whose attendance predates their creation date), and the preview
-zoom/pan maths — 47 tests in total.
+suggestions, profile derivation at every age-band boundary (birthdate-only
+auto-adjust, legacy guest migration to a second check, secondary
+sanitization), QR token format/payload/uniqueness and restore-time token
+issuing, dual-check sheet ticking (with single-check output unchanged),
+QR selection/layout/page counts, PNG image file naming, sheet ordering and monthly/weekly member
+filtering (including members added after the selected Sunday), weekly and
+monthly DOCX generation (including multi-page continuation, XML
+well-formedness, the symbol-font check runs, and generated visual-check
+samples), the backup schedule rules (every change / daily / weekly),
+appearance scale and fitted tab-label maths, report building
+(monthly/sunday/roster/trends/follow-up, including members whose attendance
+predates their creation date and dual-check FT/VISIT counting), and the
+preview zoom/pan maths — 67 tests in total.
 
 Run them with `./gradlew testDebugUnitTest` (Windows: `.\gradlew.bat testDebugUnitTest`).
 

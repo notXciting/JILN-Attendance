@@ -82,6 +82,14 @@ object ReportBuilder {
     private fun sheetOrder(): Comparator<Member> =
         compareBy<Member> { it.profileEnum.ordinal }.thenBy { it.name.lowercase() }
 
+    /**
+     * Dual-check counting: age-band rows count the primary profile only,
+     * while FT/VISIT rows count members carrying that check in either
+     * position — so guest rows can overlap the age-band rows above them.
+     */
+    private fun matchesProfile(member: Member, profile: Profile): Boolean =
+        if (profile.isGuest) member.hasProfile(profile) else member.profileEnum == profile
+
     private fun percent(part: Int, total: Int): String =
         if (total <= 0) "—" else "${(part * 100.0 / total).roundToInt()}%"
 
@@ -114,8 +122,8 @@ object ReportBuilder {
                 DateUtils.formatSheetWeek(sunday),
                 present.size.toString(),
                 absent.toString(),
-                presentMembers.count { it.profileEnum == Profile.FT }.toString(),
-                presentMembers.count { it.profileEnum == Profile.VISIT }.toString(),
+                presentMembers.count { it.hasProfile(Profile.FT) }.toString(),
+                presentMembers.count { it.hasProfile(Profile.VISIT) }.toString(),
                 percent(present.size, active)
             )
         }
@@ -128,12 +136,12 @@ object ReportBuilder {
         val avgPerSunday = if (takenSundays == 0) 0.0 else totalMarks.toDouble() / takenSundays
 
         val profileRows = Profile.entries.map { profile ->
-            val active = activeAtEnd.count { it.profileEnum == profile }
+            val active = activeAtEnd.count { matchesProfile(it, profile) }
             val attendedIds = monthMarks
                 .mapNotNull { memberById[it.memberId] }
-                .filter { it.profileEnum == profile }
+                .filter { matchesProfile(it, profile) }
                 .map { it.id }.toSet()
-            val marks = monthMarks.count { memberById[it.memberId]?.profileEnum == profile }
+            val marks = monthMarks.count { memberById[it.memberId]?.let { m -> matchesProfile(m, profile) } == true }
             listOf(
                 "${profile.code} — ${profile.title}",
                 active.toString(),
@@ -187,7 +195,8 @@ object ReportBuilder {
             ),
             footnotes = listOf(
                 "Averages divide by Sundays with attendance recorded ($takenSundays of ${sundays.size}).",
-                "Active members are counted as of ${DateUtils.formatShort(monthEnd)}."
+                "Active members are counted as of ${DateUtils.formatShort(monthEnd)}.",
+                "FT/VISIT counts include members whose age profile is also counted in M/W/YA/KKB/KIDS above, so profile rows can overlap."
             )
         )
     }
@@ -206,12 +215,12 @@ object ReportBuilder {
         val active = activeOn(members, sunday, firstDays)
         val presentMembers = active.filter { it.id in presentIds }.sortedWith(sheetOrder())
         val absentMembers = active.filter { it.id !in presentIds }.sortedWith(sheetOrder())
-        val ftPresent = presentMembers.filter { it.profileEnum == Profile.FT }
-        val visitPresent = presentMembers.filter { it.profileEnum == Profile.VISIT }
+        val ftPresent = presentMembers.filter { it.hasProfile(Profile.FT) }
+        val visitPresent = presentMembers.filter { it.hasProfile(Profile.VISIT) }
 
         val profileRows = Profile.entries.map { profile ->
-            val pActive = active.count { it.profileEnum == profile }
-            val pPresent = presentMembers.count { it.profileEnum == profile }
+            val pActive = active.count { matchesProfile(it, profile) }
+            val pPresent = presentMembers.count { matchesProfile(it, profile) }
             listOf(
                 "${profile.code} — ${profile.title}",
                 pActive.toString(),
@@ -282,7 +291,7 @@ object ReportBuilder {
                         rows = absentMembers.map { member ->
                             listOf(
                                 member.name,
-                                member.profileEnum.code,
+                                member.profileDisplayCode,
                                 member.phone.ifBlank { "—" },
                                 lastAttended(member.id)
                             )
@@ -292,7 +301,8 @@ object ReportBuilder {
                 }
             ),
             footnotes = listOf(
-                "Active members are those created on or before this Sunday and not archived before it; a member with attendance recorded before their creation date (e.g. after a restore) counts from their first attended Sunday."
+                "Active members are those created on or before this Sunday and not archived before it; a member with attendance recorded before their creation date (e.g. after a restore) counts from their first attended Sunday.",
+                "FT/VISIT counts include members whose age profile is also counted in M/W/YA/KKB/KIDS, so profile rows can overlap."
             )
         )
     }
@@ -307,14 +317,14 @@ object ReportBuilder {
     ): ReportDocument {
         val listed = members
             .filter { spec.includeArchived || !it.isArchived }
-            .filter { spec.profileFilter == null || it.profileEnum == spec.profileFilter }
+            .filter { spec.profileFilter == null || it.hasProfile(spec.profileFilter) }
             .sortedWith(sheetOrder())
 
         val rows = listed.mapIndexed { index, member ->
             listOf(
                 (index + 1).toString(),
                 member.name,
-                member.profileEnum.code,
+                member.profileDisplayCode,
                 DateUtils.ageOf(member, today)?.toString() ?: "—",
                 member.genderEnum?.label ?: "—",
                 member.phone.ifBlank { "—" },
@@ -341,7 +351,7 @@ object ReportBuilder {
                         Kpi("Archived", listed.count { it.isArchived }.toString()),
                         Kpi(
                             "Profiles represented",
-                            listed.map { it.profileEnum }.toSet().size.toString()
+                            listed.flatMap { it.allProfileEnums }.toSet().size.toString()
                         )
                     )
                 ),
@@ -497,7 +507,7 @@ object ReportBuilder {
             listOf(
                 (index + 1).toString(),
                 member.name,
-                member.profileEnum.code,
+                member.profileDisplayCode,
                 member.phone.ifBlank { "—" },
                 last?.let { DateUtils.formatShort(DateUtils.fromEpochDay(it.dateEpochDay)) } ?: "Never",
                 streak.toString()

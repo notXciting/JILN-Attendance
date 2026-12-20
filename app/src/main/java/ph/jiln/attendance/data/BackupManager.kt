@@ -90,6 +90,8 @@ class BackupManager(private val context: Context) {
             obj.put("manualAge", m.manualAge ?: JSONObject.NULL)
             obj.put("gender", m.gender ?: JSONObject.NULL)
             obj.put("profile", m.profile)
+            obj.put("secondaryProfile", m.secondaryProfileEnum?.code ?: JSONObject.NULL)
+            obj.put("qrToken", QrTokens.validTokenOrNull(m.qrToken) ?: JSONObject.NULL)
             obj.put("notes", m.notes)
             obj.put("isArchived", m.isArchived)
             obj.put("createdAt", m.createdAt)
@@ -184,6 +186,12 @@ class BackupManager(private val context: Context) {
                 manualAge = if (obj.isNull("manualAge")) null else obj.optInt("manualAge").takeIf { it > 0 },
                 gender = obj.optString("gender").ifBlank { null },
                 profile = Profile.fromCode(obj.optString("profile", "FT")).code,
+                // Optional in older backups; missing/invalid becomes null and
+                // restore normalization re-derives/sanitizes from there.
+                secondaryProfile = if (obj.isNull("secondaryProfile")) null
+                    else obj.optString("secondaryProfile").ifBlank { null },
+                qrToken = if (obj.isNull("qrToken")) null
+                    else QrTokens.validTokenOrNull(obj.optString("qrToken")),
                 notes = obj.optString("notes", ""),
                 isArchived = obj.optBoolean("isArchived", false),
                 createdAt = obj.optLong("createdAt", System.currentTimeMillis()),

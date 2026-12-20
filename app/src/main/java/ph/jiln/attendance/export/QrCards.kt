@@ -1,0 +1,69 @@
+package ph.jiln.attendance.export
+
+import ph.jiln.attendance.data.Member
+import ph.jiln.attendance.data.Profile
+import java.time.LocalDate
+
+/**
+ * Printable QR layouts on US Letter (612 × 792 pt):
+ * - [WALLET] ID cards, 3.5 × 2.25 in, 2 × 4 per page (8 per sheet)
+ * - [STICKER] stickers, 2.625 × 1 in, 3 × 10 per page (30 per sheet)
+ */
+enum class QrCardLayout(
+    val label: String,
+    val fileLabel: String,
+    val columns: Int,
+    val rows: Int,
+    val cardWidthPt: Float,
+    val cardHeightPt: Float,
+    val sizeLabel: String
+) {
+    WALLET(
+        "ID cards", "ID_Cards", 2, 4, 252f, 162f, "3.5 × 2.25 in · 8 per page"
+    ),
+    STICKER(
+        "Stickers", "Stickers", 3, 10, 189f, 72f, "2.625 × 1 in · 30 per page"
+    );
+
+    val perPage: Int get() = columns * rows
+
+    fun pageCount(memberCount: Int): Int =
+        if (memberCount <= 0) 1 else (memberCount + perPage - 1) / perPage
+}
+
+/** Everything needed to render/export one QR card PDF. Safe to keep in a route. */
+data class QrExportSpec(
+    val layout: QrCardLayout = QrCardLayout.WALLET,
+    val profileFilter: Profile? = null,
+    val asOf: LocalDate = LocalDate.now()
+) {
+    val fileName: String
+        get() = "JILN_QR_${layout.fileLabel}_$asOf.pdf"
+}
+
+/** Member selection for QR printing: active only, optional either-check profile filter, A–Z. */
+object QrCardSelection {
+
+    fun select(members: List<Member>, spec: QrExportSpec): List<Member> =
+        members
+            .filter { !it.isArchived }
+            .filter { spec.profileFilter == null || it.hasProfile(spec.profileFilter) }
+            .sortedBy { it.name.lowercase() }
+}
+
+/** File and folder names for the one-PNG-per-member card export. */
+object QrCardImageFiles {
+
+    /** Folder under Exports/ that holds one image per member for [spec]. */
+    fun folderName(spec: QrExportSpec): String = spec.fileName.removeSuffix(".pdf")
+
+    /** Safe file-system name for a member (keeps letters, digits and spaces as _). */
+    fun safeMemberName(name: String): String {
+        val cleaned = name.trim().replace(Regex("[^A-Za-z0-9]+"), "_").trim('_')
+        return cleaned.ifBlank { "Member" }
+    }
+
+    /** Image file name, numbered so cards stay in alphabetical order. */
+    fun imageName(index: Int, member: Member): String =
+        "%02d_%s.png".format(index + 1, safeMemberName(member.name))
+}

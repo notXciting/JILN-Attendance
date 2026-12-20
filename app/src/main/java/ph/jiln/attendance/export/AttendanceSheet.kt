@@ -56,7 +56,9 @@ data class SheetRow(
     val birthdateText: String,
     val age: Int?,
     val attendedWeeks: Set<Int>,
-    val profile: Profile
+    val profile: Profile,
+    /** Optional second check (FT/VISIT beside an age-band primary); null = single check. */
+    val secondaryProfile: Profile? = null
 )
 
 object AttendanceSheetBuilder {
@@ -116,7 +118,8 @@ object AttendanceSheetBuilder {
                     } ?: "",
                     age = DateUtils.ageOf(member, monthEnd),
                     attendedWeeks = weeksByMember[member.id].orEmpty().toSet(),
-                    profile = member.profileEnum
+                    profile = member.profileEnum,
+                    secondaryProfile = member.secondaryProfileEnum
                 )
             }
     }
@@ -146,7 +149,8 @@ object AttendanceSheetBuilder {
                     } ?: "",
                     age = DateUtils.ageOf(member, sunday),
                     attendedWeeks = setOf(weekColumn),
-                    profile = member.profileEnum
+                    profile = member.profileEnum,
+                    secondaryProfile = member.secondaryProfileEnum
                 )
             }
     }
@@ -404,6 +408,14 @@ object DocxWriter {
                     6 + row.profile.ordinal, CHECK_MARK, center = true,
                     halfPoints = 24, fontFamily = CHECK_FONT
                 )
+                row.secondaryProfile?.let { secondary ->
+                    if (secondary != row.profile) {
+                        setCell(
+                            6 + secondary.ordinal, CHECK_MARK, center = true,
+                            halfPoints = 24, fontFamily = CHECK_FONT
+                        )
+                    }
+                }
             } else {
                 // WEEK 1..5 -> cells 2..6. Checks run in a symbol font at 12 pt
                 // so Word renders a real ✓ instead of Arial's missing-glyph box.
@@ -423,6 +435,14 @@ object DocxWriter {
                     10 + row.profile.ordinal, CHECK_MARK, center = true,
                     halfPoints = 24, fontFamily = CHECK_FONT
                 )
+                row.secondaryProfile?.let { secondary ->
+                    if (secondary != row.profile) {
+                        setCell(
+                            10 + secondary.ordinal, CHECK_MARK, center = true,
+                            halfPoints = 24, fontFamily = CHECK_FONT
+                        )
+                    }
+                }
             }
         }
 

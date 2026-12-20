@@ -18,7 +18,9 @@ import ph.jiln.attendance.data.AttendanceRecord
 import ph.jiln.attendance.data.BackupFileInfo
 import ph.jiln.attendance.data.BackupSummary
 import ph.jiln.attendance.data.Member
+import ph.jiln.attendance.data.QrScanResult
 import ph.jiln.attendance.export.ExportPeriod
+import ph.jiln.attendance.export.QrExportSpec
 import ph.jiln.attendance.export.SheetRow
 import ph.jiln.attendance.report.ReportDocument
 import ph.jiln.attendance.report.ReportFormat
@@ -50,7 +52,10 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     init {
         // Daily/weekly auto-backup: take the scheduled backup when the app
         // is opened and one is due. Runs in the background, silently.
+        // Startup normalization (QR tokens + birthdate profiles after a
+        // migration/restore) runs first so that backup already carries it.
         viewModelScope.launch(Dispatchers.IO) {
+            runCatching { repository.awaitStartupNormalization() }
             runCatching { repository.checkScheduledBackup() }
         }
     }
@@ -240,6 +245,18 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    /** Issues a new QR token; previously printed cards for this member stop working. */
+    fun regenerateQr(memberId: Long, onDone: (() -> Unit)? = null) {
+        viewModelScope.launch {
+            runCatching { repository.regenerateQrToken(memberId) }
+                .onSuccess {
+                    showMessage("QR code regenerated. Print a new card from the Export tab.")
+                    onDone?.invoke()
+                }
+                .onFailure { showMessage(it.message ?: "Could not regenerate QR code.") }
+        }
+    }
+
     suspend fun findDuplicate(name: String, excludeId: Long): Member? =
         repository.findDuplicate(name, excludeId)
 
@@ -266,6 +283,15 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             repository.clearDate(dateEpochDay)
             showMessage("Attendance cleared for this Sunday.")
+        }
+    }
+
+    /** Door scan: marks [token]'s member present (idempotent) and reports back on the main thread. */
+    fun scanQr(token: String, dateEpochDay: Long, callback: (QrScanResult) -> Unit) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val result = runCatching { repository.scanQrToken(token, dateEpochDay) }
+                .getOrElse { QrScanResult(ph.jiln.attendance.data.QrScanStatus.UNKNOWN) }
+            withContext(Dispatchers.Main) { callback(result) }
         }
     }
 
@@ -323,6 +349,60 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             _busy.value = true
             val result = runCatching {
                 withContext(Dispatchers.IO) { repository.writeReportTempFile(spec, format) }
+            }
+            _busy.value = false
+            result.onSuccess { file -> callback(file, null) }
+                .onFailure { error -> callback(null, error.message ?: "Could not prepare share file.") }
+        }
+    }
+
+    // ---------- QR cards / stickers ----------
+
+    suspend fun loadQrMembers(spec: QrExportSpec): List<Member> =
+        withContext(Dispatchers.IO) { repository.loadQrMembers(spec) }
+
+    fun exportQrCards(spec: QrExportSpec, onDone: ((String) -> Unit)? = null) {
+        viewModelScope.launch {
+            _busy.value = true
+            runCatching {
+                withContext(Dispatchers.IO) { repository.exportQrCards(spec) }
+            }
+                .onSuccess { fileName ->
+                    _busy.value = false
+                    showMessage("QR cards saved: $fileName")
+                    onDone?.invoke(fileName)
+                }
+                .onFailure { error ->
+                    _busy.value = false
+                    showMessage(error.message ?: "QR card export failed.")
+                }
+        }
+    }
+
+    fun exportQrCardImages(spec: QrExportSpec, onDone: ((String) -> Unit)? = null) {
+        viewModelScope.launch {
+            _busy.value = true
+            runCatching {
+                withContext(Dispatchers.IO) { repository.exportQrCardImages(spec) }
+            }
+                .onSuccess { folderName ->
+                    _busy.value = false
+                    showMessage("ID card images saved: $folderName")
+                    onDone?.invoke(folderName)
+                }
+                .onFailure { error ->
+                    _busy.value = false
+                    showMessage(error.message ?: "ID card image export failed.")
+                }
+        }
+    }
+
+    /** Builds a temp QR-card PDF for sharing; callback runs on main. */
+    fun prepareQrShare(spec: QrExportSpec, callback: (File?, String?) -> Unit) {
+        viewModelScope.launch {
+            _busy.value = true
+            val result = runCatching {
+                withContext(Dispatchers.IO) { repository.writeQrCardsTempFile(spec) }
             }
             _busy.value = false
             result.onSuccess { file -> callback(file, null) }

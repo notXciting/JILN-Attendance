@@ -90,6 +90,8 @@ import ph.jiln.attendance.data.DateUtils
 import ph.jiln.attendance.data.Profile
 import ph.jiln.attendance.export.AttendanceSheetBuilder
 import ph.jiln.attendance.export.ExportPeriod
+import ph.jiln.attendance.export.QrCardLayout
+import ph.jiln.attendance.export.QrExportSpec
 import ph.jiln.attendance.export.SHEET_COLUMN_TWIPS
 import ph.jiln.attendance.export.SheetRow
 import kotlinx.coroutines.launch
@@ -107,8 +109,9 @@ enum class ExportMode(val label: String) {
 }
 
 enum class ExportSection(val label: String) {
-    SHEETS("Attendance sheets"),
-    REPORTS("Reports")
+    SHEETS("Sheets"),
+    REPORTS("Reports"),
+    QR_CARDS("ID cards")
 }
 
 /** Export choice kept by AppRoot so it survives opening and closing Preview. */
@@ -116,7 +119,9 @@ data class ExportSelection(
     val section: ExportSection = ExportSection.SHEETS,
     val mode: ExportMode = ExportMode.MONTHLY,
     val month: YearMonth = YearMonth.now(),
-    val sunday: LocalDate? = DateUtils.defaultSunday(month)
+    val sunday: LocalDate? = DateUtils.defaultSunday(month),
+    val qrLayout: QrCardLayout = QrCardLayout.WALLET,
+    val qrProfileFilter: Profile? = null
 )
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -127,7 +132,8 @@ fun ExportScreen(
     onSelectionChange: (ExportSelection) -> Unit,
     onPreview: (ExportPeriod) -> Unit,
     onChooseFolder: () -> Unit,
-    onOpenReport: (ph.jiln.attendance.report.ReportKind) -> Unit = {}
+    onOpenReport: (ph.jiln.attendance.report.ReportKind) -> Unit = {},
+    onOpenQrPreview: (QrExportSpec) -> Unit = {}
 ) {
     val members by viewModel.members.collectAsState()
     val attendance by viewModel.attendance.collectAsState()
@@ -179,10 +185,13 @@ fun ExportScreen(
         Column {
             Text("Export", style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.primary)
             Text(
-                if (selection.section == ExportSection.REPORTS) {
-                    "Professional reports with preview, PDF and CSV export."
-                } else {
-                    "Preview a monthly or weekly sheet exactly as it will print, then export the DOCX."
+                when (selection.section) {
+                    ExportSection.REPORTS ->
+                        "Professional reports with preview, PDF and CSV export."
+                    ExportSection.QR_CARDS ->
+                        "Printable QR check-in cards and stickers for active members."
+                    ExportSection.SHEETS ->
+                        "Preview a monthly or weekly sheet exactly as it will print, then export the DOCX."
                 },
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -211,17 +220,32 @@ fun ExportScreen(
                 ) {
                     Text(
                         option.label,
-                        style = MaterialTheme.typography.labelLarge,
+                        // Three segments share the width; step down a size so
+                        // labels stay on one line even at large text scales.
+                        style = MaterialTheme.typography.labelMedium,
                         color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.primary,
-                        fontWeight = FontWeight.Bold
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        softWrap = false
                     )
                 }
             }
         }
 
-        if (selection.section == ExportSection.REPORTS) {
-            ReportsCatalog(onOpen = onOpenReport)
-        } else {
+        when (selection.section) {
+            ExportSection.REPORTS -> {
+                ReportsCatalog(onOpen = onOpenReport)
+            }
+            ExportSection.QR_CARDS -> {
+                QrCardsExportPanel(
+                    viewModel = viewModel,
+                    selection = selection,
+                    onSelectionChange = onSelectionChange,
+                    onChooseFolder = onChooseFolder,
+                    onPreview = onOpenQrPreview
+                )
+            }
+            else -> {
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -447,9 +471,9 @@ fun ExportScreen(
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
+            }
         }
-        }
-
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -487,7 +511,8 @@ fun ExportPreviewScreen(
 
     fun applyZoom(targetZoom: Float, focal: Offset, viewport: Size) {
         val (newZoom, newPan) = PreviewZoomMath.zoomAround(
-            zoom, panOffset, targetZoom, focal, viewport
+            zoom, panOffset, targetZoom, focal, viewport,
+            PreviewZoomMath.SHEET_PAGE_WIDTH, PreviewZoomMath.SHEET_PAGE_HEIGHT
         )
         zoom = newZoom
         panOffset = newPan
@@ -578,27 +603,32 @@ fun ExportPreviewScreen(
                         while (event.changes.any { it.pressed }) {
                             val viewport = Size(size.width.toFloat(), size.height.toFloat())
                             val pressedCount = event.changes.count { it.pressed }
+                            val pageW = PreviewZoomMath.SHEET_PAGE_WIDTH
+                            val pageH = PreviewZoomMath.SHEET_PAGE_HEIGHT
                             if (pressedCount >= 2) {
                                 val zoomChange = event.calculateZoom()
                                 val panChange = event.calculatePan()
                                 if (zoomChange.isFinite() && (zoomChange != 1f || panChange != Offset.Zero)) {
                                     val centroid = event.calculateCentroid()
                                     val (newZoom, zoomPan) = PreviewZoomMath.zoomAround(
-                                        zoom, panOffset, zoom * zoomChange, centroid, viewport
+                                        zoom, panOffset, zoom * zoomChange, centroid, viewport, pageW, pageH
                                     )
                                     zoom = newZoom
-                                    panOffset = PreviewZoomMath.panBy(zoomPan, zoom, panChange, viewport)
+                                    panOffset = PreviewZoomMath.panBy(zoomPan, zoom, panChange, viewport, pageW, pageH)
                                     event.changes.forEach { it.consume() }
                                 }
-                            } else if (zoom > 1.01f) {
+                            } else {
                                 val panChange = event.calculatePan()
                                 if (panChange != Offset.Zero) {
-                                    panOffset = PreviewZoomMath.panBy(panOffset, zoom, panChange, viewport)
-                                    event.changes.forEach { it.consume() }
+                                    val newPan = PreviewZoomMath.panBy(panOffset, zoom, panChange, viewport, pageW, pageH)
+                                    if (newPan != panOffset) {
+                                        panOffset = newPan
+                                        event.changes.forEach { it.consume() }
+                                    }
                                 }
                             }
-                            // At 100% with one finger: consume nothing, so
-                            // HorizontalPager below can swipe between pages.
+                            // At 100% with one finger nothing can move, so we
+                            // consume nothing and HorizontalPager can swipe.
                             event = awaitPointerEvent(PointerEventPass.Initial)
                         }
                     }
@@ -911,6 +941,11 @@ private fun SheetCanvas(
                     drawTextCentered(it.toString(), colCenter(9), baseline, 10f, false, Color.Black)
                 }
                 drawTextCentered("✓", colCenter(10 + row.profile.ordinal), baseline, 12f, true, navy)
+                row.secondaryProfile?.let { secondary ->
+                    if (secondary != row.profile) {
+                        drawTextCentered("✓", colCenter(10 + secondary.ordinal), baseline, 12f, true, navy)
+                    }
+                }
             }
 
             // NOTES footer

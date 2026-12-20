@@ -101,6 +101,30 @@ class PreviewZoomMathTest {
     }
 
     @Test
+    fun portraitPageCanBePannedVerticallyWhenZoomed() {
+        // A4 report (595x842) fitted in a portrait phone viewport (400x700).
+        val viewport = Size(400f, 700f)
+        val pageW = 595f
+        val pageH = 842f
+        // Fit = min(400/595, 700/842) = 400/595 ~= 0.6723; page ~= 400 x 566.1
+        val paper = PreviewZoomMath.paperSize(viewport, pageW, pageH)
+        assertEquals(400f, paper.width, 0.01f)
+        assertEquals(566.05f, paper.height, 0.01f)
+
+        // At zoom 2 the page is taller than the viewport, so pan.y must move.
+        val pan = PreviewZoomMath.panBy(
+            Offset.Zero, 2f, Offset(0f, 300f), viewport, pageW, pageH
+        )
+        assertEquals(0f, pan.x, 0.01f)
+        assertEquals((paper.height * 2f - viewport.height) / 2f, pan.y, 0.01f)
+        // Pulling further clamps at the edge.
+        val clamped = PreviewZoomMath.panBy(
+            pan, 2f, Offset(0f, 5000f), viewport, pageW, pageH
+        )
+        assertEquals(pan.y, clamped.y, 0.01f)
+    }
+
+    @Test
     fun panByClampsAtEdges() {
         val viewport = Size(1000f, 650f)
         assertOffsetEquals(

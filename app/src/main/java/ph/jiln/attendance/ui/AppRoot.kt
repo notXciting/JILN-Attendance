@@ -65,6 +65,7 @@ import androidx.compose.ui.unit.sp
 import ph.jiln.attendance.R
 import ph.jiln.attendance.data.FolderAccess
 import ph.jiln.attendance.export.ExportPeriod
+import ph.jiln.attendance.export.QrExportSpec
 
 enum class Tab(val label: String) {
     HOME("Home"),
@@ -86,6 +87,8 @@ sealed interface Route {
         val state: ph.jiln.attendance.report.ReportSetupState = ph.jiln.attendance.report.ReportSetupState()
     ) : Route
     data class ReportPreview(val spec: ph.jiln.attendance.report.ReportSpec) : Route
+    data class ScanQr(val dateEpochDay: Long) : Route
+    data class QrCardsPreview(val spec: QrExportSpec) : Route
 }
 
 @Composable
@@ -150,7 +153,8 @@ fun AppRoot(viewModel: AppViewModel) {
         settings.themeMode, androidx.compose.foundation.isSystemInDarkTheme()
     )
     val isDarkScreen = !settings.onboardingDone || effectiveDark ||
-        currentRoute is Route.ExportPreview || currentRoute is Route.ReportPreview
+        currentRoute is Route.ExportPreview || currentRoute is Route.ReportPreview ||
+        currentRoute is Route.ScanQr || currentRoute is Route.QrCardsPreview
     SideEffect {
         val activity = context as? Activity
         if (activity != null) {
@@ -207,7 +211,8 @@ fun AppRoot(viewModel: AppViewModel) {
                             viewModel = viewModel,
                             onQuickAdd = { profileCode, dateEpochDay ->
                                 push(Route.AddMember(presetProfile = profileCode, presentDateEpochDay = dateEpochDay))
-                            }
+                            },
+                            onScanQr = { dateEpochDay -> push(Route.ScanQr(dateEpochDay)) }
                         )
                         Tab.EXPORT -> ExportScreen(
                             viewModel = viewModel,
@@ -215,7 +220,8 @@ fun AppRoot(viewModel: AppViewModel) {
                             onSelectionChange = { exportSelection = it },
                             onPreview = { push(Route.ExportPreview(it)) },
                             onChooseFolder = chooseFolder,
-                            onOpenReport = { kind -> push(Route.ReportSetup(kind)) }
+                            onOpenReport = { kind -> push(Route.ReportSetup(kind)) },
+                            onOpenQrPreview = { spec -> push(Route.QrCardsPreview(spec)) }
                         )
                         Tab.SETTINGS -> SettingsScreen(
                             viewModel = viewModel,
@@ -270,6 +276,16 @@ fun AppRoot(viewModel: AppViewModel) {
                     onPreview = { push(Route.ReportPreview(it)) }
                 )
                 is Route.ReportPreview -> ReportPreviewScreen(
+                    viewModel = viewModel,
+                    spec = route.spec,
+                    onBack = { pop() }
+                )
+                is Route.ScanQr -> ScanQrScreen(
+                    viewModel = viewModel,
+                    dateEpochDay = route.dateEpochDay,
+                    onBack = { pop() }
+                )
+                is Route.QrCardsPreview -> QrCardsPreviewScreen(
                     viewModel = viewModel,
                     spec = route.spec,
                     onBack = { pop() }

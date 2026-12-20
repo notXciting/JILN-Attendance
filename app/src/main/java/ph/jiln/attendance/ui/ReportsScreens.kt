@@ -542,7 +542,10 @@ fun ReportPreviewScreen(
     var viewportSize by remember { mutableStateOf(Size.Zero) }
 
     fun applyZoom(targetZoom: Float, focal: Offset, viewport: Size) {
-        val (newZoom, newPan) = PreviewZoomMath.zoomAround(zoom, panOffset, targetZoom, focal, viewport)
+        val (newZoom, newPan) = PreviewZoomMath.zoomAround(
+            zoom, panOffset, targetZoom, focal, viewport,
+            ReportPainter.PAGE_WIDTH, ReportPainter.PAGE_HEIGHT
+        )
         zoom = newZoom
         panOffset = newPan
     }
@@ -680,23 +683,28 @@ fun ReportPreviewScreen(
                         while (event.changes.any { it.pressed }) {
                             val viewport = Size(size.width.toFloat(), size.height.toFloat())
                             val pressedCount = event.changes.count { it.pressed }
+                            val pageW = ReportPainter.PAGE_WIDTH
+                            val pageH = ReportPainter.PAGE_HEIGHT
                             if (pressedCount >= 2) {
                                 val zoomChange = event.calculateZoom()
                                 val panChange = event.calculatePan()
                                 if (zoomChange.isFinite() && (zoomChange != 1f || panChange != Offset.Zero)) {
                                     val centroid = event.calculateCentroid()
                                     val (newZoom, zoomPan) = PreviewZoomMath.zoomAround(
-                                        zoom, panOffset, zoom * zoomChange, centroid, viewport
+                                        zoom, panOffset, zoom * zoomChange, centroid, viewport, pageW, pageH
                                     )
                                     zoom = newZoom
-                                    panOffset = PreviewZoomMath.panBy(zoomPan, zoom, panChange, viewport)
+                                    panOffset = PreviewZoomMath.panBy(zoomPan, zoom, panChange, viewport, pageW, pageH)
                                     event.changes.forEach { it.consume() }
                                 }
-                            } else if (zoom > 1.01f) {
+                            } else {
                                 val panChange = event.calculatePan()
                                 if (panChange != Offset.Zero) {
-                                    panOffset = PreviewZoomMath.panBy(panOffset, zoom, panChange, viewport)
-                                    event.changes.forEach { it.consume() }
+                                    val newPan = PreviewZoomMath.panBy(panOffset, zoom, panChange, viewport, pageW, pageH)
+                                    if (newPan != panOffset) {
+                                        panOffset = newPan
+                                        event.changes.forEach { it.consume() }
+                                    }
                                 }
                             }
                             event = awaitPointerEvent(PointerEventPass.Initial)
