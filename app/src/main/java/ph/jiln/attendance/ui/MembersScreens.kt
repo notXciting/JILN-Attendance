@@ -6,6 +6,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -72,7 +74,7 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import ph.jiln.attendance.data.DateUtils
 import ph.jiln.attendance.data.Gender
-import ph.jiln.attendance.data.Member
+import ph.jiln.attendance.data.Person
 import ph.jiln.attendance.data.Profile
 import java.time.Instant
 import java.time.LocalDate
@@ -89,18 +91,20 @@ import java.util.Locale
 @Composable
 fun MembersScreen(
     viewModel: AppViewModel,
-    onOpenMember: (Long) -> Unit,
+    onOpenMember: (String) -> Unit,
     onAddMember: () -> Unit
 ) {
     val members by viewModel.members.collectAsState()
     var query by remember { mutableStateOf("") }
     var profileFilter by remember { mutableStateOf<Profile?>(null) }
     var showArchived by remember { mutableStateOf(false) }
+    var showGuests by remember { mutableStateOf(false) }
 
     val today = remember { LocalDate.now() }
-    val visible = remember(members, query, profileFilter, showArchived) {
+    val visible = remember(members, query, profileFilter, showArchived, showGuests) {
         members
             .filter { if (showArchived) it.isArchived else !it.isArchived }
+            .filter { if (showGuests) it.isGuest else !it.isGuest }
             .filter { member ->
                 val filter = profileFilter
                 filter == null || member.hasProfile(filter)
@@ -114,17 +118,19 @@ fun MembersScreen(
                     }
             }
             .sortedWith(
-                compareBy<Member> { it.profileEnum.ordinal }.thenBy { it.name.lowercase() }
+                compareBy<Person> { it.profileEnum.ordinal }.thenBy { it.name.lowercase() }
             )
     }
-    val activeCount = members.count { !it.isArchived }
+    val activeCount = members.count { !it.isArchived && !it.isGuest }
+    val guestCount = members.count { !it.isArchived && it.isGuest }
 
     Box(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
             Spacer(Modifier.height(14.dp))
             Text("Members", style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.primary)
             Text(
-                "$activeCount active · ${members.size - activeCount} archived",
+                "$activeCount active · ${members.size - activeCount - guestCount} archived" +
+                    if (guestCount > 0) " · $guestCount guests" else "",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -154,18 +160,23 @@ fun MembersScreen(
             Spacer(Modifier.height(12.dp))
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 item {
-                    SelectableChip("All", selected = profileFilter == null && !showArchived) {
-                        profileFilter = null; showArchived = false
+                    SelectableChip("Guests", selected = showGuests && !showArchived) {
+                        showGuests = true; showArchived = false
+                    }
+                }
+                item {
+                    SelectableChip("All", selected = profileFilter == null && !showArchived && !showGuests) {
+                        profileFilter = null; showArchived = false; showGuests = false
                     }
                 }
                 items(Profile.entries.toList()) { profile ->
-                    SelectableChip(profile.code, selected = profileFilter == profile && !showArchived) {
-                        profileFilter = profile; showArchived = false
+                    SelectableChip(profile.code, selected = profileFilter == profile && !showArchived && !showGuests) {
+                        profileFilter = profile; showArchived = false; showGuests = false
                     }
                 }
                 item {
                     SelectableChip("Archived", selected = showArchived) {
-                        showArchived = true; profileFilter = null
+                        showArchived = true; profileFilter = null; showGuests = false
                     }
                 }
             }
@@ -203,8 +214,8 @@ fun MembersScreen(
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                     modifier = Modifier.weight(1f)
                 ) {
-                    items(visible, key = { it.id }) { member ->
-                        MemberCard(member = member, today = today) { onOpenMember(member.id) }
+                    items(visible, key = { it.uuid }) { member ->
+                        MemberCard(member = member, today = today) { onOpenMember(member.uuid) }
                     }
                     item { Spacer(Modifier.height(84.dp)) }
                 }
@@ -231,7 +242,7 @@ fun MembersScreen(
 }
 
 @Composable
-private fun MemberCard(member: Member, today: LocalDate, onClick: () -> Unit) {
+private fun MemberCard(member: Person, today: LocalDate, onClick: () -> Unit) {
     val age = DateUtils.ageOf(member, today)
     val subtitle = buildList {
         age?.let { add("Age $it") }
@@ -296,20 +307,26 @@ private fun MemberCard(member: Member, today: LocalDate, onClick: () -> Unit) {
 @Composable
 fun MemberDetailScreen(
     viewModel: AppViewModel,
-    memberId: Long,
+    personUuid: String,
     onBack: () -> Unit,
-    onEdit: (Long) -> Unit,
+    onEdit: (String) -> Unit,
     onDeleted: () -> Unit
 ) {
     val members by viewModel.members.collectAsState()
     val attendance by viewModel.attendance.collectAsState()
-    val member = members.firstOrNull { it.id == memberId }
+    val gatherings by viewModel.gatherings.collectAsState()
+    val gatheringDateByUuid = gatherings.associate { it.uuid to it.dateEpochDay }
+    val member = members.firstOrNull { it.uuid == personUuid }
     val context = LocalContext.current
 
     var showDelete by remember { mutableStateOf(false) }
     var showArchiveConfirm by remember { mutableStateOf(false) }
     var showConvert by remember { mutableStateOf(false) }
     var showRegenerateQr by remember { mutableStateOf(false) }
+    var hasQrToken by remember(personUuid) { mutableStateOf<Boolean?>(null) }
+    LaunchedEffect(personUuid) {
+        hasQrToken = viewModel.primaryTokenFor(personUuid) != null
+    }
 
     Column(Modifier.fillMaxSize()) {
         ScreenTopBar(
@@ -317,7 +334,7 @@ fun MemberDetailScreen(
             onBack = onBack,
             actions = {
                 if (member != null) {
-                    IconButton(onClick = { onEdit(member.id) }) {
+                    IconButton(onClick = { onEdit(member.uuid) }) {
                         Icon(Icons.Filled.Edit, contentDescription = "Edit member", tint = MaterialTheme.colorScheme.primary)
                     }
                 }
@@ -336,13 +353,12 @@ fun MemberDetailScreen(
 
         val today = LocalDate.now()
         val age = DateUtils.ageOf(member, today)
-        val memberAttendance = attendance.filter { it.memberId == member.id }
-        val thisMonthPresent = memberAttendance.count {
-            YearMonth.from(DateUtils.fromEpochDay(it.dateEpochDay)) == YearMonth.from(today)
+        val memberAttendance = attendance.filter { it.personUuid == member.uuid }
+        val attendedDates = memberAttendance.mapNotNull { record ->
+            gatheringDateByUuid[record.gatheringUuid]?.let { DateUtils.fromEpochDay(it) }
         }
-        val lastAttended = memberAttendance.map { DateUtils.fromEpochDay(it.dateEpochDay) }
-            .filter { !it.isAfter(today) }
-            .maxOrNull()
+        val thisMonthPresent = attendedDates.count { YearMonth.from(it) == YearMonth.from(today) }
+        val lastAttended = attendedDates.filter { !it.isAfter(today) }.maxOrNull()
 
         Column(
             Modifier
@@ -430,6 +446,7 @@ fun MemberDetailScreen(
                     Instant.ofEpochMilli(member.createdAt).atZone(ZoneId.systemDefault()).toLocalDate()
                         .format(DateTimeFormatter.ofPattern("MMM d, yyyy", Locale.US))
                 )
+                InfoRow("Type", if (member.isGuest) "Guest" else "Member")
                 InfoRow("Status", if (member.isArchived) "Archived" else "Active")
                 if (member.notes.isNotBlank()) {
                     InfoRow("Notes", member.notes)
@@ -467,7 +484,7 @@ fun MemberDetailScreen(
                 Text("QR check-in", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
                 Spacer(Modifier.height(6.dp))
                 Text(
-                    if (member.qrToken.isNullOrBlank()) {
+                    if (hasQrToken == false) {
                         "This member does not have a QR code yet. One is issued automatically when you save the member."
                     } else {
                         "Print ${member.name}'s card or sticker from the Export tab (ID cards). Scanning it at the door marks them present."
@@ -487,6 +504,18 @@ fun MemberDetailScreen(
                 }
             }
 
+            if (member.isGuest) {
+                Button(
+                    onClick = { viewModel.promoteGuest(member.uuid) },
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
+                    shape = RoundedCornerShape(16.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
+                ) {
+                    Icon(Icons.Filled.PersonAdd, contentDescription = null)
+                    Spacer(Modifier.width(8.dp))
+                    Text("Promote guest to member", fontWeight = FontWeight.Bold)
+                }
+            }
             if (member.profileEnum == Profile.FT || member.profileEnum == Profile.VISIT) {
                 OutlinedButton(
                     onClick = { showConvert = true },
@@ -501,7 +530,7 @@ fun MemberDetailScreen(
 
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 OutlinedButton(
-                    onClick = { if (member.isArchived) viewModel.setArchived(member.id, false) else showArchiveConfirm = true },
+                    onClick = { if (member.isArchived) viewModel.setArchived(member.uuid, false) else showArchiveConfirm = true },
                     modifier = Modifier.weight(1f).heightIn(min = 50.dp),
                     shape = RoundedCornerShape(16.dp)
                 ) {
@@ -537,7 +566,7 @@ fun MemberDetailScreen(
                 destructive = true,
                 onConfirm = {
                     showDelete = false
-                    viewModel.deleteMember(member.id) { onDeleted() }
+                    viewModel.deleteMember(member.uuid) { onDeleted() }
                 },
                 onDismiss = { showDelete = false }
             )
@@ -549,7 +578,7 @@ fun MemberDetailScreen(
                 confirmLabel = "Archive",
                 onConfirm = {
                     showArchiveConfirm = false
-                    viewModel.setArchived(member.id, true)
+                    viewModel.setArchived(member.uuid, true)
                 },
                 onDismiss = { showArchiveConfirm = false }
             )
@@ -573,7 +602,7 @@ fun MemberDetailScreen(
                 confirmLabel = "Regenerate",
                 onConfirm = {
                     showRegenerateQr = false
-                    viewModel.regenerateQr(member.id)
+                    viewModel.regenerateQr(member.uuid)
                 },
                 onDismiss = { showRegenerateQr = false }
             )
@@ -583,21 +612,21 @@ fun MemberDetailScreen(
 
 @Composable
 private fun ConvertMemberDialog(
-    member: Member,
+    member: Person,
     onDismiss: () -> Unit,
     onConfirm: (Profile) -> Unit
 ) {
     val today = LocalDate.now()
     val age = DateUtils.ageOf(member, today)
     val suggested = DateUtils.suggestedProfile(age, member.genderEnum)
-    var selected by remember(member.id) { mutableStateOf(suggested ?: Profile.YA) }
-    // With a birthdate the profile is derived, not chosen (36+ needs M/W).
-    // Without one, any age-band profile can be picked manually.
-    val fromBirthdate = member.birthdateEpochDay != null && suggested != null
-    val options = if (member.birthdateEpochDay != null && (age ?: 0) >= 36) {
+    var selected by remember(member.uuid) { mutableStateOf(suggested ?: Profile.YA) }
+    // With a known age the main profile is derived, not chosen (36+ needs
+    // M/W). Without any age, any main profile can be picked manually.
+    val fromBirthdate = suggested != null
+    val options = if ((age ?: 0) >= 36) {
         listOf(Profile.M, Profile.W)
     } else {
-        listOf(Profile.M, Profile.W, Profile.YA, Profile.KKB, Profile.KIDS)
+        Profile.mainProfiles
     }
 
     androidx.compose.material3.AlertDialog(
@@ -607,13 +636,13 @@ private fun ConvertMemberDialog(
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 Text("${member.name} will keep their attendance history and simply change profile. The first-timer/visitor check will be cleared.")
                 Spacer(Modifier.height(10.dp))
-                if (fromBirthdate && suggested != null) {
+                if (suggested != null) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         ProfileBadge(suggested)
                         Spacer(Modifier.width(8.dp))
                         Column {
                             Text(suggested.title, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold)
-                            Text("From birthdate${age?.let { " · age $it" } ?: ""}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text("${if (member.birthdateEpochDay != null) "From birthdate" else "From age"}${age?.let { " · age $it" } ?: ""}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
                 }
@@ -652,12 +681,12 @@ private fun ConvertMemberDialog(
     )
 }
 
-/** Second-check picker: only FT/VISIT can ride beside an age-band primary. */
+/** Optional-profile picker: only FT/VISIT can ride beside a main (age-band) profile. */
 @Composable
 private fun SecondaryProfilePicker(selected: Profile?, onSelect: (Profile?) -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(
-            "Also mark as (optional)",
+            "Optional profile",
             style = MaterialTheme.typography.titleSmall,
             color = MaterialTheme.colorScheme.primary
         )
@@ -667,7 +696,7 @@ private fun SecondaryProfilePicker(selected: Profile?, onSelect: (Profile?) -> U
             SelectableChip("Visitor", selected = selected == Profile.VISIT) { onSelect(Profile.VISIT) }
         }
         Text(
-            "The second check is counted on sheets and reports alongside the age profile.",
+            "You can also mark this member as a First Timer or Visitor, alongside any main profile.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
@@ -678,36 +707,61 @@ private fun SecondaryProfilePicker(selected: Profile?, onSelect: (Profile?) -> U
 // Add / edit member form
 // ---------------------------------------------------------------------------
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun MemberFormScreen(
     viewModel: AppViewModel,
-    existingMemberId: Long?,
+    existingPersonUuid: String?,
     presetProfile: String?,
-    onDone: (Long) -> Unit,
+    presetHomeLocationUuid: String? = null,
+    guestMode: Boolean = false,
+    onDone: (String) -> Unit,
     onCancel: () -> Unit
 ) {
     val members by viewModel.members.collectAsState()
-    val existing = existingMemberId?.let { id -> members.firstOrNull { it.id == id } }
-    val isEditing = existingMemberId != null
+    val locations by viewModel.locations.collectAsState()
+    val existing = existingPersonUuid?.let { id -> members.firstOrNull { it.uuid == id } }
+    val isEditing = existingPersonUuid != null
 
     var name by remember { mutableStateOf("") }
     var phone by remember { mutableStateOf("") }
     var birthdate by remember { mutableStateOf<LocalDate?>(null) }
     var manualAgeText by remember { mutableStateOf("") }
     var gender by remember { mutableStateOf<Gender?>(null) }
-    var profile by remember {
-        mutableStateOf(presetProfile?.let { Profile.fromCode(it) } ?: Profile.YA)
+    var homeLocationUuid by remember {
+        mutableStateOf(presetHomeLocationUuid ?: ph.jiln.attendance.data.SyncIds.mainChurchUuid)
     }
-    var secondaryProfile by remember { mutableStateOf<Profile?>(null) }
+    val preset = presetProfile?.let { Profile.fromCode(it) }
+    var status by remember {
+        mutableStateOf(
+            if (guestMode) ph.jiln.attendance.data.PersonStatus.GUEST
+            else ph.jiln.attendance.data.PersonStatus.MEMBER
+        )
+    }
+    var profile by remember {
+        mutableStateOf(
+            when {
+                preset == null -> Profile.YA
+                preset.isGuest && guestMode -> preset
+                preset.isAgeBand -> preset
+                else -> Profile.YA
+            }
+        )
+    }
+    var secondaryProfile by remember {
+        mutableStateOf(
+            if (preset != null && preset.isGuest && !guestMode) preset else null
+        )
+    }
     var notes by remember { mutableStateOf("") }
     var nameError by remember { mutableStateOf<String?>(null) }
     var profileError by remember { mutableStateOf<String?>(null) }
     var showDatePicker by remember { mutableStateOf(false) }
     var showDuplicateDialog by remember { mutableStateOf(false) }
-    var pendingMember by remember { mutableStateOf<Member?>(null) }
-    var populated by remember { mutableStateOf(existingMemberId == null) }
+    var pendingMember by remember { mutableStateOf<Person?>(null) }
+    var populated by remember { mutableStateOf(existingPersonUuid == null) }
 
+    val today = LocalDate.now()
     LaunchedEffect(existing) {
         if (existing != null && !populated) {
             name = existing.name
@@ -715,34 +769,47 @@ fun MemberFormScreen(
             birthdate = existing.birthdateEpochDay?.let { DateUtils.fromEpochDay(it) }
             manualAgeText = existing.manualAge?.toString() ?: ""
             gender = existing.genderEnum
-            profile = existing.profileEnum
-            secondaryProfile = existing.secondaryProfileEnum
+            status = existing.statusEnum
+            homeLocationUuid = existing.homeLocationUuid
+                ?: presetHomeLocationUuid
+                ?: ph.jiln.attendance.data.SyncIds.mainChurchUuid
+            if (existing.isGuest) {
+                profile = existing.profileEnum
+                secondaryProfile = null
+            } else if (existing.profileEnum.isGuest) {
+                // Legacy guest-primary member: FT/VISIT is now optional-only,
+                // so move it to the optional check and start from a main profile.
+                profile = DateUtils.suggestedProfile(DateUtils.ageOf(existing, today), existing.genderEnum)
+                    ?: Profile.YA
+                secondaryProfile = existing.profileEnum
+            } else {
+                profile = existing.profileEnum
+                secondaryProfile = existing.secondaryProfileEnum
+            }
             notes = existing.notes
             populated = true
         }
     }
 
-    val today = LocalDate.now()
     val computedAge = birthdate?.let { DateUtils.ageOn(it, today) }
         ?: manualAgeText.toIntOrNull()
-    val suggested = DateUtils.suggestedProfile(computedAge, gender)
-    // With a birthdate the primary is derived (never a free choice); without
-    // one the manual selection stands and `suggested` stays only a suggestion.
-    val derivedFromBirthdate = birthdate?.let {
-        DateUtils.suggestedProfile(DateUtils.ageOn(it, today), gender)
+    // Age (birthdate or manual) derives the main profile, never a free
+    // choice; FT/VISIT stay selectable only as the optional profile.
+    val derivedProfile = if (status == ph.jiln.attendance.data.PersonStatus.GUEST) null
+        else DateUtils.suggestedProfile(computedAge, gender)
+    LaunchedEffect(derivedProfile, status) {
+        derivedProfile?.let { profile = it }
     }
-    LaunchedEffect(derivedFromBirthdate) {
-        derivedFromBirthdate?.let { profile = it }
-    }
-    val needsAdultChoice = birthdate != null && derivedFromBirthdate == null &&
-        (computedAge ?: 0) >= 36
+    val needsAdultChoice = computedAge != null && (computedAge ?: 0) >= 36 && derivedProfile == null
 
-    fun buildMember(): Member {
+    fun buildMember(): Person {
         val now = System.currentTimeMillis()
-        val effectiveProfile = derivedFromBirthdate ?: profile
+        val effectiveProfile = if (status == ph.jiln.attendance.data.PersonStatus.GUEST) {
+            if (profile.isGuest) profile else Profile.FT
+        } else derivedProfile ?: profile
         val effectiveSecondary = if (effectiveProfile.isGuest) null else secondaryProfile
-        return Member(
-            id = existingMemberId ?: 0L,
+        return Person(
+            uuid = existingPersonUuid ?: "",
             name = name.trim(),
             phone = phone.trim(),
             birthdateEpochDay = birthdate?.toEpochDay(),
@@ -750,11 +817,16 @@ fun MemberFormScreen(
             gender = gender?.name,
             profile = effectiveProfile.code,
             secondaryProfile = effectiveSecondary?.code,
-            qrToken = existing?.qrToken,
+            status = status.name,
+            homeLocationUuid = homeLocationUuid,
             notes = notes.trim(),
             isArchived = existing?.isArchived ?: false,
             createdAt = existing?.createdAt ?: now,
             updatedAt = now,
+            updatedByDevice = existing?.updatedByDevice ?: ph.jiln.attendance.data.LEGACY_DEVICE_ID,
+            versionVector = existing?.versionVector ?: "",
+            deletedAt = existing?.deletedAt,
+            mergedIntoUuid = existing?.mergedIntoUuid,
             archivedAt = existing?.archivedAt
         )
     }
@@ -762,7 +834,7 @@ fun MemberFormScreen(
     fun saveIgnoringDuplicate() {
         val member = pendingMember ?: buildMember()
         if (isEditing) {
-            viewModel.updateMember(member) { onDone(member.id) }
+            viewModel.updateMember(member) { onDone(member.uuid) }
         } else {
             viewModel.addMember(member) { newId -> onDone(newId) }
         }
@@ -783,7 +855,7 @@ fun MemberFormScreen(
         pendingMember = member
         // Duplicate check on the IO dispatcher via the ViewModel helper.
         // Launched here through a coroutine scope tied to composition.
-        viewModel.checkDuplicateThen(member.name, existingMemberId ?: 0L) { duplicate ->
+        viewModel.checkDuplicateThen(member.name, existingPersonUuid ?: "") { duplicate ->
             if (duplicate != null) {
                 showDuplicateDialog = true
             } else {
@@ -825,10 +897,43 @@ fun MemberFormScreen(
                 colors = formFieldColors()
             )
 
-            // Profile selector
-            Text("Profile *", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
-            if (birthdate != null && derivedFromBirthdate != null) {
-                val derived = derivedFromBirthdate!!
+            // Status: MEMBER or GUEST (separate from FT/VISIT profiles).
+            Text("Status", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                SelectableChip(
+                    "Member",
+                    selected = status == ph.jiln.attendance.data.PersonStatus.MEMBER
+                ) {
+                    status = ph.jiln.attendance.data.PersonStatus.MEMBER
+                    if (profile.isGuest) profile = Profile.YA
+                }
+                SelectableChip(
+                    "Guest",
+                    selected = status == ph.jiln.attendance.data.PersonStatus.GUEST
+                ) {
+                    status = ph.jiln.attendance.data.PersonStatus.GUEST
+                    if (!profile.isGuest) profile = Profile.FT
+                    secondaryProfile = null
+                }
+            }
+            Text(
+                "Guests are excluded from member lists, roster and absentee reports, but appear on Sunday sheets under First Timer / Visitor.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+
+            if (status == ph.jiln.attendance.data.PersonStatus.GUEST) {
+                Text("Guest profile *", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    SelectableChip("First Timer", selected = profile == Profile.FT) { profile = Profile.FT }
+                    SelectableChip("Visitor", selected = profile == Profile.VISIT) { profile = Profile.VISIT }
+                }
+            } else {
+            // Profile selector: main profiles are the age bands; FT/VISIT
+            // are optional-only and ride beside any main profile.
+            Text("Main profile *", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
+            if (derivedProfile != null) {
+                val derived = derivedProfile!!
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -838,17 +943,27 @@ fun MemberFormScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Column(Modifier.weight(1f)) {
-                        Text("Profile from birthdate", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold)
+                        Text(
+                            if (birthdate != null) "Profile from birthdate" else "Profile from age",
+                            style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold
+                        )
                         Text("${derived.title} · ${derived.description}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         computedAge?.let { age ->
-                            Text("Age $age — this profile updates automatically from the birthdate.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+                            Text(
+                                if (birthdate != null) {
+                                    "Age $age — this profile updates automatically from the birthdate."
+                                } else {
+                                    "Age $age — derived from the age entered below."
+                                },
+                                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary
+                            )
                         }
                     }
                     Spacer(Modifier.width(8.dp))
                     ProfileBadge(derived)
                 }
                 SecondaryProfilePicker(selected = secondaryProfile) { secondaryProfile = it }
-            } else if (birthdate != null) {
+            } else if (needsAdultChoice) {
                 Text(
                     "Age 36 and above: M or W follows gender. Choose Male or Female, or pick M/W directly.",
                     style = MaterialTheme.typography.bodyMedium,
@@ -901,28 +1016,7 @@ fun MemberFormScreen(
                 profileError?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
                 SecondaryProfilePicker(selected = secondaryProfile) { secondaryProfile = it }
             } else {
-            if (suggested != null && suggested != profile) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(MaterialTheme.colorScheme.secondaryContainer)
-                        .clickable { profile = suggested; profileError = null }
-                        .padding(14.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        "Suggested from age${gender?.let { " and gender" } ?: ""}: ",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier.weight(1f)
-                    )
-                    ProfileBadge(suggested)
-                    Spacer(Modifier.width(8.dp))
-                    Text("Use", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
-                }
-            }
-            for (option in Profile.entries) {
+            for (option in Profile.mainProfiles) {
                 val selected = profile == option
                 val colors = profileColors(option, dark = LocalIsDark.current)
                 Row(
@@ -935,11 +1029,7 @@ fun MemberFormScreen(
                             if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline.copy(alpha = 0.6f),
                             RoundedCornerShape(18.dp)
                         )
-                        .clickable {
-                            profile = option
-                            if (option.isGuest) secondaryProfile = null
-                            profileError = null
-                        }
+                        .clickable { profile = option; profileError = null }
                         .padding(14.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -970,24 +1060,37 @@ fun MemberFormScreen(
                     }
                 }
             }
-            if (profile.isGuest) {
-                Text(
-                    "First Timer and Visitor already use the profile check. Add a birthdate to also count an age profile, or choose M, W, YA, KKB, or KIDS to add a First Timer/Visitor second check.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            } else {
-                SecondaryProfilePicker(selected = secondaryProfile) { secondaryProfile = it }
+            SecondaryProfilePicker(selected = secondaryProfile) { secondaryProfile = it }
             }
             }
 
-            // Gender (used for the age suggestion)
+            // Gender (used with age to derive the main profile)
             Text("Gender", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 SelectableChip("Not specified", selected = gender == null) { gender = null }
                 SelectableChip("Male", selected = gender == Gender.MALE) { gender = Gender.MALE }
                 SelectableChip("Female", selected = gender == Gender.FEMALE) { gender = Gender.FEMALE }
             }
+
+            // Home location (Phase 2): which church this person belongs to.
+            Text("Home location", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
+            androidx.compose.foundation.layout.FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                for (loc in locations) {
+                    SelectableChip(loc.name, selected = homeLocationUuid == loc.uuid) {
+                        homeLocationUuid = loc.uuid
+                    }
+                }
+                if (locations.isEmpty()) {
+                    SelectableChip("Main Church", selected = true) { }
+                }
+            }
+            Text(
+                "Used to group members by church. Attendance can be recorded at any location.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
 
             // Birthdate
             Text("Birthdate", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)

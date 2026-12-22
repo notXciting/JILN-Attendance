@@ -88,6 +88,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import ph.jiln.attendance.data.DateUtils
 import ph.jiln.attendance.data.Profile
+import ph.jiln.attendance.data.SyncIds
 import ph.jiln.attendance.export.AttendanceSheetBuilder
 import ph.jiln.attendance.export.ExportPeriod
 import ph.jiln.attendance.export.QrCardLayout
@@ -121,7 +122,9 @@ data class ExportSelection(
     val month: YearMonth = YearMonth.now(),
     val sunday: LocalDate? = DateUtils.defaultSunday(month),
     val qrLayout: QrCardLayout = QrCardLayout.WALLET,
-    val qrProfileFilter: Profile? = null
+    val qrProfileFilter: Profile? = null,
+    val locationUuid: String = SyncIds.mainChurchUuid,
+    val weeklyGatheringUuid: String? = null
 )
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -137,6 +140,9 @@ fun ExportScreen(
 ) {
     val members by viewModel.members.collectAsState()
     val attendance by viewModel.attendance.collectAsState()
+    val locations by viewModel.locations.collectAsState()
+    val gatherings by viewModel.gatherings.collectAsState()
+    val gatheringTypes by viewModel.gatheringTypes.collectAsState()
     val settingsOrNull by viewModel.settings.collectAsState()
     val settings = settingsOrNull ?: ph.jiln.attendance.data.AppSettings()
     val busy by viewModel.busy.collectAsState()
@@ -149,10 +155,23 @@ fun ExportScreen(
 
     val sundays = remember(month) { DateUtils.sundaysOf(month) }
     val weekSunday = selectedSunday?.takeIf { YearMonth.from(it) == month } ?: sundays.first()
+    val selectedLocationName = locations.firstOrNull { it.uuid == selection.locationUuid }?.name
+        ?: if (selection.locationUuid == SyncIds.mainChurchUuid) "Main Church" else null
+    val sundayTypeUuids = remember(gatheringTypes) {
+        gatheringTypes.filter { it.isSundayService }.map { it.uuid }.toSet()
+    }
+    val weeklyGatheringOptions = remember(gatherings, selection.locationUuid, weekSunday, sundayTypeUuids) {
+        gatherings.filter {
+            it.deletedAt == null && it.locationUuid == selection.locationUuid &&
+                it.dateEpochDay == weekSunday.toEpochDay() && it.typeUuid in sundayTypeUuids
+        }
+    }
+    val selectedWeeklyGathering = selection.weeklyGatheringUuid
+        ?.takeIf { id -> weeklyGatheringOptions.any { it.uuid == id } }
     val period = if (mode == ExportMode.MONTHLY) {
-        ExportPeriod.Monthly(month)
+        ExportPeriod.Monthly(month, selection.locationUuid, selectedLocationName)
     } else {
-        ExportPeriod.Weekly(weekSunday)
+        ExportPeriod.Weekly(weekSunday, selection.locationUuid, selectedLocationName, selectedWeeklyGathering)
     }
 
     fun selectMonth(newMonth: YearMonth) {
@@ -286,6 +305,21 @@ fun ExportScreen(
                     .padding(18.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
+                if (locations.size > 1 || locations.isNotEmpty()) {
+                    Text("Location", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
+                    HorizontalChipRow {
+                        for (loc in locations) {
+                            SelectableChip(loc.name, selected = selection.locationUuid == loc.uuid) {
+                                onSelectionChange(
+                                    selection.copy(
+                                        locationUuid = loc.uuid,
+                                        weeklyGatheringUuid = null
+                                    )
+                                )
+                            }
+                        }
+                    }
+                }
                 MonthSelector(
                     label = DateUtils.formatMonthYear(month),
                     onPrevious = { selectMonth(month.minusMonths(1)) },
@@ -307,7 +341,11 @@ fun ExportScreen(
                                         if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline.copy(alpha = 0.6f),
                                         RoundedCornerShape(16.dp)
                                     )
-                                    .clickable { onSelectionChange(selection.copy(sunday = sunday)) }
+                                    .clickable {
+                                        onSelectionChange(
+                                            selection.copy(sunday = sunday, weeklyGatheringUuid = null)
+                                        )
+                                    }
                                     .padding(horizontal = 14.dp, vertical = 8.dp),
                                 horizontalAlignment = Alignment.CenterHorizontally
                             ) {
@@ -323,6 +361,17 @@ fun ExportScreen(
                                     color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
                                     fontWeight = FontWeight.SemiBold
                                 )
+                            }
+                        }
+                    }
+                    if (weeklyGatheringOptions.size > 1) {
+                        Text("Sunday service", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            for (g in weeklyGatheringOptions) {
+                                val label = g.title + (formatGatheringTime(g.timeMinutes).takeIf { it.isNotEmpty() }?.let { " · $it" } ?: "")
+                                SelectableChip(label, selected = selectedWeeklyGathering == g.uuid) {
+                                    onSelectionChange(selection.copy(weeklyGatheringUuid = g.uuid))
+                                }
                             }
                         }
                     }

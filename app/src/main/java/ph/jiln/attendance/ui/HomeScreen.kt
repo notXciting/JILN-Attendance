@@ -53,6 +53,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import ph.jiln.attendance.R
 import ph.jiln.attendance.data.DateUtils
+import ph.jiln.attendance.data.SyncIds
 import java.time.Instant
 import java.time.LocalDate
 import java.time.YearMonth
@@ -66,10 +67,13 @@ fun HomeScreen(
     viewModel: AppViewModel,
     onTakeAttendance: () -> Unit,
     onAddMember: () -> Unit,
-    onExport: () -> Unit
+    onExport: () -> Unit,
+    onTakeAttendanceForGathering: (String) -> Unit = { onTakeAttendance() }
 ) {
     val members by viewModel.members.collectAsState()
     val attendance by viewModel.attendance.collectAsState()
+    val gatherings by viewModel.gatherings.collectAsState()
+    val locations by viewModel.locations.collectAsState()
     val settingsOrNull by viewModel.settings.collectAsState()
     val settings = settingsOrNull ?: ph.jiln.attendance.data.AppSettings()
     val busy by viewModel.busy.collectAsState()
@@ -80,15 +84,38 @@ fun HomeScreen(
         while (d.dayOfWeek != java.time.DayOfWeek.SUNDAY) d = d.plusDays(1)
         d
     }
-    val active = members.filter { !it.isArchived }
-    val presentNextSunday = attendance.count { it.dateEpochDay == nextSunday.toEpochDay() }
+    var selectedLocationUuid by remember { mutableStateOf<String?>(null) }
+    androidx.compose.runtime.LaunchedEffect(locations) {
+        if (selectedLocationUuid == null && locations.isNotEmpty()) {
+            selectedLocationUuid = locations.firstOrNull { it.isMainChurch }?.uuid ?: locations.first().uuid
+        }
+    }
+    val homeLocationUuid = selectedLocationUuid ?: SyncIds.mainChurchUuid
+    val homeLocationName = locations.firstOrNull { it.uuid == homeLocationUuid }?.name ?: "Main Church"
+    val active = members.filter { !it.isArchived && (it.homeLocationUuid == homeLocationUuid || it.homeLocationUuid == null) }
+    val allActiveCount = members.count { !it.isArchived }
+    val nextSundayGatheringUuid = SyncIds.sundayGatheringUuid(
+        homeLocationUuid, nextSunday.toEpochDay()
+    )
+    val presentNextSunday = attendance.count {
+        it.gatheringUuid == nextSundayGatheringUuid && it.deletedAt == null && !it.isServing
+    }
+    val servingNextSunday = attendance.count {
+        it.gatheringUuid == nextSundayGatheringUuid && it.deletedAt == null && it.isServing
+    }
     val progress = if (active.isEmpty()) 0f else presentNextSunday.toFloat() / active.size
 
     var homeMonth by remember { mutableStateOf(YearMonth.now()) }
     val monthSundays = DateUtils.sundaysOf(homeMonth)
+    val gatheringByUuid = gatherings.associateBy { it.uuid }
     val monthAttendees = attendance
-        .filter { YearMonth.from(DateUtils.fromEpochDay(it.dateEpochDay)) == homeMonth }
-        .map { it.memberId }
+        .filter { record ->
+            val g = gatheringByUuid[record.gatheringUuid] ?: return@filter false
+            g.locationUuid == homeLocationUuid &&
+                YearMonth.from(DateUtils.fromEpochDay(g.dateEpochDay)) == homeMonth &&
+                !record.isServing
+        }
+        .map { it.personUuid }
         .toSet()
         .size
 
@@ -144,6 +171,22 @@ fun HomeScreen(
                 style = MaterialTheme.typography.headlineMedium,
                 color = Color.White
             )
+            Spacer(Modifier.height(4.dp))
+            Text(
+                text = homeLocationName + if (servingNextSunday > 0) " · $servingNextSunday serving" else "",
+                style = MaterialTheme.typography.bodySmall,
+                color = Color(0xFFD3DEEF)
+            )
+            if (locations.size > 1) {
+                Spacer(Modifier.height(10.dp))
+                HorizontalChipRow {
+                    for (loc in locations) {
+                        HeroSelectableChip(loc.name, selected = selectedLocationUuid == loc.uuid) {
+                            selectedLocationUuid = loc.uuid
+                        }
+                    }
+                }
+            }
             Spacer(Modifier.height(14.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
@@ -167,7 +210,7 @@ fun HomeScreen(
             )
             Spacer(Modifier.height(18.dp))
             Button(
-                onClick = onTakeAttendance,
+                onClick = { onTakeAttendanceForGathering(nextSundayGatheringUuid) },
                 modifier = Modifier.fillMaxWidth().heightIn(min = 54.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.secondary, contentColor = Color.White),
                 shape = RoundedCornerShape(16.dp)
@@ -228,13 +271,18 @@ fun HomeScreen(
             }
             Spacer(Modifier.height(14.dp))
             for (sunday in monthSundays) {
-                val count = attendance.count { it.dateEpochDay == sunday.toEpochDay() }
+                val gatheringUuid = SyncIds.sundayGatheringUuid(
+                    homeLocationUuid, sunday.toEpochDay()
+                )
+                val count = attendance.count {
+                    it.gatheringUuid == gatheringUuid && it.deletedAt == null && !it.isServing
+                }
                 val week = DateUtils.weekColumn(sunday)
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(14.dp))
-                        .clickable { onTakeAttendance() }
+                        .clickable { onTakeAttendanceForGathering(gatheringUuid) }
                         .padding(vertical = 10.dp, horizontal = 10.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {

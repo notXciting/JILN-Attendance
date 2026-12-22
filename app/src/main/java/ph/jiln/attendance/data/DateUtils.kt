@@ -60,7 +60,7 @@ object DateUtils {
         return age.coerceAtLeast(0)
     }
 
-    fun ageOf(member: Member, on: LocalDate): Int? {
+    fun ageOf(member: Person, on: LocalDate): Int? {
         member.birthdateEpochDay?.let { return ageOn(fromEpochDay(it), on) }
         return member.manualAge
     }

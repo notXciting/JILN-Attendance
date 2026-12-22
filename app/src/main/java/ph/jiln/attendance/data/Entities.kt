@@ -30,14 +30,20 @@ enum class Profile(
     FT("FT", "First Timer", "First-time attendee", "First visit"),
     VISIT("VISIT", "Visitor", "Visiting guest", "Guest");
 
-    /** Guest checks may appear either as the primary profile or as the only secondary profile. */
+    /** Optional checks: FT/VISIT ride beside a main (age-band) profile, never replace it. */
     val isGuest: Boolean get() = this == FT || this == VISIT
 
-    /** Age-band profiles are primary-only; they can never be the secondary check. */
+    /** Main profiles are the age bands; they can never be the optional check. */
     val isAgeBand: Boolean get() = !isGuest
 
     companion object {
         fun fromCode(code: String): Profile = entries.firstOrNull { it.code == code } ?: FT
+
+        /** Main profiles shown in the primary chooser (M, W, YA, KKB, KIDS). */
+        val mainProfiles: List<Profile> get() = entries.filter { it.isAgeBand }
+
+        /** Optional profiles shown in the optional picker (FT, VISIT). */
+        val optionalProfiles: List<Profile> get() = entries.filter { it.isGuest }
     }
 }
 
@@ -46,36 +52,153 @@ enum class Gender(val label: String) {
     FEMALE("Female")
 }
 
+/** MEMBER/GUEST person status; independent of FT/VISIT profile checks. */
+enum class PersonStatus {
+    MEMBER,
+    GUEST;
+
+    companion object {
+        fun fromName(name: String?): PersonStatus =
+            entries.firstOrNull { it.name.equals(name?.trim(), ignoreCase = true) } ?: MEMBER
+    }
+}
+
+enum class AttendanceRole {
+    ATTENDEE,
+    SERVING;
+
+    companion object {
+        fun fromName(name: String?): AttendanceRole =
+            entries.firstOrNull { it.name.equals(name?.trim(), ignoreCase = true) } ?: ATTENDEE
+    }
+}
+
+// ---------------------------------------------------------------------------
+// v3 schema. Scoped to the first Sunday service at Main Church for Phase 1;
+// locations/types/roles are seeded or defaulted so later phases can use them.
+// ---------------------------------------------------------------------------
+
 @Entity(
-    tableName = "members",
+    tableName = "locations",
+    indices = [Index(value = ["name"])]
+)
+data class Location(
+    @PrimaryKey val uuid: String,
+    val name: String,
+    val isMainChurch: Boolean = false,
+    val sortOrder: Int = 0,
+    val createdAt: Long = System.currentTimeMillis(),
+    val updatedAt: Long = System.currentTimeMillis(),
+    val updatedByDevice: String = LEGACY_DEVICE_ID,
+    val versionVector: String = "",
+    val deletedAt: Long? = null
+) {
+    val versionMap: Map<String, Long> get() = VersionVector.decode(versionVector)
+    val isDeleted: Boolean get() = deletedAt != null
+
+    companion object {
+        fun mainChurch(now: Long = System.currentTimeMillis()): Location = Location(
+            uuid = SyncIds.mainChurchUuid,
+            name = "Main Church",
+            isMainChurch = true,
+            sortOrder = 0,
+            createdAt = now,
+            updatedAt = now,
+            updatedByDevice = LEGACY_DEVICE_ID,
+            versionVector = VersionVector.encode(mapOf(LEGACY_DEVICE_ID to 1L))
+        )
+    }
+}
+
+@Entity(
+    tableName = "gathering_types",
+    indices = [Index(value = ["name"])]
+)
+data class GatheringType(
+    @PrimaryKey val uuid: String,
+    val name: String,
+    val isSundayService: Boolean = false,
+    val sortOrder: Int = 0,
+    val createdAt: Long = System.currentTimeMillis(),
+    val updatedAt: Long = System.currentTimeMillis(),
+    val updatedByDevice: String = LEGACY_DEVICE_ID,
+    val versionVector: String = "",
+    val deletedAt: Long? = null
+) {
+    val versionMap: Map<String, Long> get() = VersionVector.decode(versionVector)
+    val isDeleted: Boolean get() = deletedAt != null
+
+    companion object {
+        fun defaults(now: Long = System.currentTimeMillis()): List<GatheringType> = listOf(
+            GatheringType(
+                uuid = SyncIds.sundayServiceTypeUuid, name = "Sunday Service",
+                isSundayService = true, sortOrder = 0, createdAt = now, updatedAt = now,
+                versionVector = VersionVector.encode(mapOf(LEGACY_DEVICE_ID to 1L))
+            ),
+            GatheringType(
+                uuid = SyncIds.prayerMeetingTypeUuid, name = "Prayer Meeting",
+                sortOrder = 1, createdAt = now, updatedAt = now,
+                versionVector = VersionVector.encode(mapOf(LEGACY_DEVICE_ID to 1L))
+            ),
+            GatheringType(
+                uuid = SyncIds.tithersNightTypeUuid, name = "Tithers Night",
+                sortOrder = 2, createdAt = now, updatedAt = now,
+                versionVector = VersionVector.encode(mapOf(LEGACY_DEVICE_ID to 1L))
+            ),
+            GatheringType(
+                uuid = SyncIds.anniversaryTypeUuid, name = "Anniversary",
+                sortOrder = 3, createdAt = now, updatedAt = now,
+                versionVector = VersionVector.encode(mapOf(LEGACY_DEVICE_ID to 1L))
+            ),
+            GatheringType(
+                uuid = SyncIds.christmasPartyTypeUuid, name = "Christmas Party",
+                sortOrder = 4, createdAt = now, updatedAt = now,
+                versionVector = VersionVector.encode(mapOf(LEGACY_DEVICE_ID to 1L))
+            ),
+            GatheringType(
+                uuid = SyncIds.otherTypeUuid, name = "Other",
+                sortOrder = 5, createdAt = now, updatedAt = now,
+                versionVector = VersionVector.encode(mapOf(LEGACY_DEVICE_ID to 1L))
+            )
+        )
+    }
+}
+
+@Entity(
+    tableName = "people",
     indices = [
         Index(value = ["name"]),
-        Index(value = ["qrToken"], unique = true)
+        Index(value = ["homeLocationUuid"]),
+        Index(value = ["status"])
     ]
 )
-data class Member(
-    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+data class Person(
+    @PrimaryKey val uuid: String,
     val name: String,
     val phone: String = "",
-    /** Epoch day of birthdate, or null when unknown. */
     val birthdateEpochDay: Long? = null,
-    /** Used only when the birthdate is unknown. */
     val manualAge: Int? = null,
     val gender: String? = null,
     val profile: String = Profile.FT.code,
-    /** Optional second check; only FT/VISIT, and only beside an age-band primary. */
     val secondaryProfile: String? = null,
-    /** Random offline QR credential (never the database id); null until assigned. */
-    val qrToken: String? = null,
+    val status: String = PersonStatus.MEMBER.name,
+    val homeLocationUuid: String? = null,
     val notes: String = "",
     val isArchived: Boolean = false,
+    val archivedAt: Long? = null,
     val createdAt: Long = System.currentTimeMillis(),
     val updatedAt: Long = System.currentTimeMillis(),
-    val archivedAt: Long? = null
+    val updatedByDevice: String = LEGACY_DEVICE_ID,
+    val versionVector: String = "",
+    val deletedAt: Long? = null,
+    val mergedIntoUuid: String? = null
 ) {
+    val statusEnum: PersonStatus get() = PersonStatus.fromName(status)
+    val isGuest: Boolean get() = statusEnum == PersonStatus.GUEST
+    val isDeleted: Boolean get() = deletedAt != null
+    val versionMap: Map<String, Long> get() = VersionVector.decode(versionVector)
     val profileEnum: Profile get() = Profile.fromCode(profile)
 
-    /** Sanitized secondary check: FT/VISIT only, and never a repeat of the primary. */
     val secondaryProfileEnum: Profile?
         get() {
             val code = secondaryProfile?.trim()?.uppercase() ?: return null
@@ -83,14 +206,12 @@ data class Member(
             return if (parsed.isGuest && parsed != profileEnum) parsed else null
         }
 
-    /** Primary first, then the optional FT/VISIT second check. */
     val allProfileEnums: List<Profile>
         get() = listOfNotNull(profileEnum, secondaryProfileEnum)
 
     fun hasProfile(profile: Profile): Boolean =
         profileEnum == profile || secondaryProfileEnum == profile
 
-    /** Display form used in lists/reports, e.g. "YA + FT". */
     val profileDisplayCode: String
         get() = allProfileEnums.joinToString(" + ") { it.code }
 
@@ -98,117 +219,381 @@ data class Member(
 }
 
 @Entity(
-    tableName = "attendance",
+    tableName = "person_qr_tokens",
     foreignKeys = [
         ForeignKey(
-            entity = Member::class,
-            parentColumns = ["id"],
-            childColumns = ["memberId"],
-            onDelete = ForeignKey.CASCADE
+            entity = Person::class,
+            parentColumns = ["uuid"],
+            childColumns = ["personUuid"],
+            onDelete = ForeignKey.NO_ACTION
+        )
+    ],
+    indices = [Index(value = ["personUuid"])]
+)
+data class PersonQrToken(
+    @PrimaryKey val token: String,
+    val personUuid: String,
+    val isPrimary: Boolean = false,
+    val createdAt: Long = System.currentTimeMillis(),
+    val updatedAt: Long = System.currentTimeMillis(),
+    val updatedByDevice: String = LEGACY_DEVICE_ID,
+    val versionVector: String = "",
+    val deletedAt: Long? = null
+) {
+    val versionMap: Map<String, Long> get() = VersionVector.decode(versionVector)
+    val isDeleted: Boolean get() = deletedAt != null
+}
+
+/**
+ * Phase 1 always uses the canonical first-Sunday-service UUID for the
+ * Main Church on a date. Later phases may add non-Sunday/extra gatherings.
+ */
+@Entity(
+    tableName = "gatherings",
+    foreignKeys = [
+        ForeignKey(
+            entity = GatheringType::class,
+            parentColumns = ["uuid"],
+            childColumns = ["typeUuid"],
+            onDelete = ForeignKey.NO_ACTION
+        ),
+        ForeignKey(
+            entity = Location::class,
+            parentColumns = ["uuid"],
+            childColumns = ["locationUuid"],
+            onDelete = ForeignKey.NO_ACTION
         )
     ],
     indices = [
-        Index(value = ["memberId", "dateEpochDay"], unique = true),
-        Index(value = ["dateEpochDay"])
+        Index(value = ["locationUuid", "dateEpochDay"]),
+        Index(value = ["dateEpochDay"]),
+        Index(value = ["typeUuid"])
+    ]
+)
+data class Gathering(
+    @PrimaryKey val uuid: String,
+    val typeUuid: String,
+    val locationUuid: String,
+    val dateEpochDay: Long,
+    val timeMinutes: Int? = null,
+    val title: String,
+    val notes: String = "",
+    val createdAt: Long = System.currentTimeMillis(),
+    val updatedAt: Long = System.currentTimeMillis(),
+    val updatedByDevice: String = LEGACY_DEVICE_ID,
+    val versionVector: String = "",
+    val deletedAt: Long? = null
+) {
+    val versionMap: Map<String, Long> get() = VersionVector.decode(versionVector)
+    val isDeleted: Boolean get() = deletedAt != null
+
+    companion object {
+        fun mainSundayService(dateEpochDay: Long, now: Long = System.currentTimeMillis()): Gathering {
+            val loc = SyncIds.mainChurchUuid
+            val type = SyncIds.sundayServiceTypeUuid
+            return Gathering(
+                uuid = SyncIds.sundayGatheringUuid(loc, dateEpochDay),
+                typeUuid = type,
+                locationUuid = loc,
+                dateEpochDay = dateEpochDay,
+                timeMinutes = null,
+                title = "Sunday Service",
+                createdAt = now,
+                updatedAt = now,
+                updatedByDevice = LEGACY_DEVICE_ID,
+                versionVector = VersionVector.encode(mapOf(LEGACY_DEVICE_ID to 1L))
+            )
+        }
+    }
+}
+
+@Entity(
+    tableName = "attendance",
+    foreignKeys = [
+        ForeignKey(
+            entity = Person::class,
+            parentColumns = ["uuid"],
+            childColumns = ["personUuid"],
+            onDelete = ForeignKey.NO_ACTION
+        ),
+        ForeignKey(
+            entity = Gathering::class,
+            parentColumns = ["uuid"],
+            childColumns = ["gatheringUuid"],
+            onDelete = ForeignKey.NO_ACTION
+        )
+    ],
+    indices = [
+        Index(value = ["personUuid", "gatheringUuid"], unique = true),
+        Index(value = ["gatheringUuid", "deletedAt"]),
+        Index(value = ["personUuid"])
     ]
 )
 data class AttendanceRecord(
-    @PrimaryKey(autoGenerate = true) val id: Long = 0,
-    val memberId: Long,
-    /** Epoch day of the Sunday service. */
-    val dateEpochDay: Long
+    @PrimaryKey val uuid: String,
+    val personUuid: String,
+    val gatheringUuid: String,
+    val role: String = AttendanceRole.ATTENDEE.name,
+    val createdAt: Long = System.currentTimeMillis(),
+    val updatedAt: Long = System.currentTimeMillis(),
+    val updatedByDevice: String = LEGACY_DEVICE_ID,
+    val versionVector: String = "",
+    val deletedAt: Long? = null
+) {
+    val roleEnum: AttendanceRole get() = AttendanceRole.fromName(role)
+    val isDeleted: Boolean get() = deletedAt != null
+    val versionMap: Map<String, Long> get() = VersionVector.decode(versionVector)
+    val isServing: Boolean get() = roleEnum == AttendanceRole.SERVING
+}
+
+@Entity(tableName = "report_presets")
+data class ReportPreset(
+    @PrimaryKey val uuid: String,
+    val name: String,
+    val specJson: String,
+    val createdAt: Long = System.currentTimeMillis(),
+    val updatedAt: Long = System.currentTimeMillis()
 )
 
+// ---------------------------------------------------------------------------
+// DAOs
+// ---------------------------------------------------------------------------
+
 @Dao
-interface MemberDao {
-    @Query("SELECT * FROM members ORDER BY LOWER(name) ASC")
-    fun observeAll(): Flow<List<Member>>
+interface LocationDao {
+    @Query("SELECT * FROM locations ORDER BY sortOrder ASC, LOWER(name) ASC")
+    fun observeAll(): Flow<List<Location>>
 
-    @Query("SELECT * FROM members ORDER BY LOWER(name) ASC")
-    suspend fun getAllOnce(): List<Member>
+    @Query("SELECT * FROM locations ORDER BY sortOrder ASC, LOWER(name) ASC")
+    suspend fun getAllOnce(): List<Location>
 
-    @Query("SELECT * FROM members WHERE id = :id")
-    fun observeById(id: Long): Flow<Member?>
-
-    @Query("SELECT * FROM members WHERE id = :id")
-    suspend fun getById(id: Long): Member?
+    @Query("SELECT * FROM locations WHERE uuid = :uuid")
+    suspend fun getByUuid(uuid: String): Location?
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
-    suspend fun insert(member: Member): Long
+    suspend fun upsert(location: Location)
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
-    suspend fun insertAll(members: List<Member>)
+    suspend fun insertAll(locations: List<Location>)
+
+    @Query("DELETE FROM locations")
+    suspend fun deleteAll()
+}
+
+@Dao
+interface GatheringTypeDao {
+    @Query("SELECT * FROM gathering_types ORDER BY sortOrder ASC, LOWER(name) ASC")
+    fun observeAll(): Flow<List<GatheringType>>
+
+    @Query("SELECT * FROM gathering_types ORDER BY sortOrder ASC, LOWER(name) ASC")
+    suspend fun getAllOnce(): List<GatheringType>
+
+    @Query("SELECT * FROM gathering_types WHERE uuid = :uuid")
+    suspend fun getByUuid(uuid: String): GatheringType?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(type: GatheringType)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertAll(types: List<GatheringType>)
+
+    @Query("DELETE FROM gathering_types")
+    suspend fun deleteAll()
+}
+
+@Dao
+interface PersonDao {
+    @Query("SELECT * FROM people WHERE deletedAt IS NULL ORDER BY LOWER(name) ASC")
+    fun observeActive(): Flow<List<Person>>
+
+    @Query("SELECT * FROM people WHERE deletedAt IS NULL ORDER BY LOWER(name) ASC")
+    suspend fun getActiveOnce(): List<Person>
+
+    @Query("SELECT * FROM people ORDER BY LOWER(name) ASC")
+    suspend fun getAllOnce(): List<Person>
+
+    @Query("SELECT * FROM people WHERE uuid = :uuid")
+    fun observeByUuid(uuid: String): Flow<Person?>
+
+    @Query("SELECT * FROM people WHERE uuid = :uuid")
+    suspend fun getByUuid(uuid: String): Person?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insert(person: Person)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertAll(people: List<Person>)
 
     @Update
-    suspend fun update(member: Member)
+    suspend fun update(person: Person)
 
     @Query(
-        "UPDATE members SET isArchived = :archived, archivedAt = :archivedAt, " +
-            "updatedAt = :updatedAt WHERE id = :id"
+        "UPDATE people SET isArchived = :archived, archivedAt = :archivedAt, " +
+            "updatedAt = :updatedAt, updatedByDevice = :updatedByDevice, " +
+            "versionVector = :versionVector WHERE uuid = :uuid"
     )
-    suspend fun setArchived(id: Long, archived: Boolean, archivedAt: Long?, updatedAt: Long)
+    suspend fun setArchived(
+        uuid: String,
+        archived: Boolean,
+        archivedAt: Long?,
+        updatedAt: Long,
+        updatedByDevice: String,
+        versionVector: String
+    )
 
-    @Query("DELETE FROM members WHERE id = :id")
-    suspend fun deleteById(id: Long)
-
-    @Query("DELETE FROM members")
+    @Query("DELETE FROM people")
     suspend fun deleteAll()
 
     @Query(
-        "SELECT * FROM members WHERE LOWER(name) = LOWER(:name) AND id != :excludeId LIMIT 1"
+        "SELECT * FROM people WHERE deletedAt IS NULL AND LOWER(TRIM(name)) = LOWER(TRIM(:name)) AND uuid != :excludeUuid LIMIT 1"
     )
-    suspend fun findDuplicate(name: String, excludeId: Long): Member?
+    suspend fun findDuplicate(name: String, excludeUuid: String): Person?
 
-    @Query("SELECT * FROM members WHERE qrToken = :token LIMIT 1")
-    suspend fun findByQrToken(token: String): Member?
+    @Query("SELECT * FROM people WHERE mergedIntoUuid IS NOT NULL")
+    suspend fun getMergedAliases(): List<Person>
+}
 
-    @Query("SELECT * FROM members WHERE qrToken = :token AND id != :excludeId LIMIT 1")
-    suspend fun findByQrTokenExcluding(token: String, excludeId: Long): Member?
+@Dao
+interface PersonQrTokenDao {
+    @Query("SELECT * FROM person_qr_tokens WHERE deletedAt IS NULL")
+    suspend fun getActiveOnce(): List<PersonQrToken>
+
+    @Query("SELECT * FROM person_qr_tokens ORDER BY token ASC")
+    suspend fun getAllOnce(): List<PersonQrToken>
+
+    @Query("SELECT * FROM person_qr_tokens WHERE token = :token AND deletedAt IS NULL LIMIT 1")
+    suspend fun findActiveByToken(token: String): PersonQrToken?
+
+    @Query("SELECT * FROM person_qr_tokens WHERE token = :token LIMIT 1")
+    suspend fun getByToken(token: String): PersonQrToken?
+
+    @Query("SELECT * FROM person_qr_tokens WHERE personUuid = :personUuid AND deletedAt IS NULL ORDER BY isPrimary DESC")
+    suspend fun getActiveForPerson(personUuid: String): List<PersonQrToken>
+
+    @Query("SELECT * FROM person_qr_tokens WHERE personUuid = :personUuid AND isPrimary = 1 AND deletedAt IS NULL LIMIT 1")
+    suspend fun getPrimaryForPerson(personUuid: String): PersonQrToken?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insert(token: PersonQrToken)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertAll(tokens: List<PersonQrToken>)
+
+    @Query("DELETE FROM person_qr_tokens")
+    suspend fun deleteAll()
+}
+
+@Dao
+interface GatheringDao {
+    @Query("SELECT * FROM gatherings ORDER BY dateEpochDay ASC, timeMinutes ASC")
+    fun observeAll(): Flow<List<Gathering>>
+
+    @Query("SELECT * FROM gatherings ORDER BY dateEpochDay ASC, timeMinutes ASC")
+    suspend fun getAllOnce(): List<Gathering>
+
+    @Query("SELECT * FROM gatherings WHERE uuid = :uuid")
+    suspend fun getByUuid(uuid: String): Gathering?
+
+    @Query("SELECT * FROM gatherings WHERE uuid = :uuid")
+    fun observeByUuid(uuid: String): Flow<Gathering?>
+
+    @Query("SELECT * FROM gatherings WHERE locationUuid = :locationUuid AND dateEpochDay = :dateEpochDay AND deletedAt IS NULL")
+    suspend fun getActiveForLocationDate(locationUuid: String, dateEpochDay: Long): List<Gathering>
+
+    @Query("SELECT * FROM gatherings WHERE dateEpochDay = :dateEpochDay AND deletedAt IS NULL")
+    suspend fun getActiveForDate(dateEpochDay: Long): List<Gathering>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(gathering: Gathering)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertAll(gatherings: List<Gathering>)
+
+    @Update
+    suspend fun update(gathering: Gathering)
+
+    @Query("DELETE FROM gatherings")
+    suspend fun deleteAll()
 }
 
 @Dao
 interface AttendanceDao {
-    @Query("SELECT * FROM attendance ORDER BY dateEpochDay ASC")
-    fun observeAll(): Flow<List<AttendanceRecord>>
+    @Query("SELECT * FROM attendance WHERE deletedAt IS NULL ORDER BY gatheringUuid ASC")
+    fun observeActive(): Flow<List<AttendanceRecord>>
 
-    @Query("SELECT * FROM attendance ORDER BY dateEpochDay ASC")
+    @Query("SELECT * FROM attendance WHERE deletedAt IS NULL ORDER BY gatheringUuid ASC")
+    suspend fun getActiveOnce(): List<AttendanceRecord>
+
+    @Query("SELECT * FROM attendance ORDER BY gatheringUuid ASC")
     suspend fun getAllOnce(): List<AttendanceRecord>
 
-    @Query("SELECT * FROM attendance WHERE dateEpochDay = :dateEpochDay")
-    fun observeByDate(dateEpochDay: Long): Flow<List<AttendanceRecord>>
+    @Query("SELECT * FROM attendance WHERE gatheringUuid = :gatheringUuid AND deletedAt IS NULL")
+    suspend fun getActiveForGathering(gatheringUuid: String): List<AttendanceRecord>
+
+    @Query("SELECT * FROM attendance WHERE personUuid = :personUuid AND gatheringUuid = :gatheringUuid LIMIT 1")
+    suspend fun getByPersonAndGathering(personUuid: String, gatheringUuid: String): AttendanceRecord?
+
+    @Query("SELECT * FROM attendance WHERE personUuid = :personUuid AND deletedAt IS NULL")
+    suspend fun getActiveForPerson(personUuid: String): List<AttendanceRecord>
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertIgnore(record: AttendanceRecord): Long
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
-    suspend fun insert(record: AttendanceRecord): Long
+    suspend fun upsert(record: AttendanceRecord)
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertAll(records: List<AttendanceRecord>)
 
-    /**
-     * QR scan insert: returns the new row id, or -1 when the member was
-     * already marked for that Sunday (unique member+date index). Never
-     * toggles an existing mark off.
-     */
-    @Insert(onConflict = OnConflictStrategy.IGNORE)
-    suspend fun insertIfAbsent(record: AttendanceRecord): Long
-
-    @Query("DELETE FROM attendance WHERE memberId = :memberId AND dateEpochDay = :dateEpochDay")
-    suspend fun delete(memberId: Long, dateEpochDay: Long)
-
-    @Query("DELETE FROM attendance WHERE dateEpochDay = :dateEpochDay")
-    suspend fun deleteByDate(dateEpochDay: Long)
+    @Update
+    suspend fun update(record: AttendanceRecord)
 
     @Query("DELETE FROM attendance")
+    suspend fun deleteAll()
+
+    @Query("DELETE FROM attendance WHERE uuid = :uuid")
+    suspend fun deleteByUuid(uuid: String)
+}
+
+@Dao
+interface ReportPresetDao {
+    @Query("SELECT * FROM report_presets ORDER BY LOWER(name) ASC")
+    fun observeAll(): Flow<List<ReportPreset>>
+
+    @Query("SELECT * FROM report_presets ORDER BY LOWER(name) ASC")
+    suspend fun getAllOnce(): List<ReportPreset>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(preset: ReportPreset)
+
+    @Query("DELETE FROM report_presets WHERE uuid = :uuid")
+    suspend fun deleteByUuid(uuid: String)
+
+    @Query("DELETE FROM report_presets")
     suspend fun deleteAll()
 }
 
 @Database(
-    entities = [Member::class, AttendanceRecord::class],
-    version = 2,
+    entities = [
+        Location::class,
+        GatheringType::class,
+        Person::class,
+        PersonQrToken::class,
+        Gathering::class,
+        AttendanceRecord::class,
+        ReportPreset::class
+    ],
+    version = 3,
     exportSchema = false
 )
 abstract class JilnDatabase : RoomDatabase() {
-    abstract fun memberDao(): MemberDao
+    abstract fun locationDao(): LocationDao
+    abstract fun gatheringTypeDao(): GatheringTypeDao
+    abstract fun personDao(): PersonDao
+    abstract fun personQrTokenDao(): PersonQrTokenDao
+    abstract fun gatheringDao(): GatheringDao
     abstract fun attendanceDao(): AttendanceDao
+    abstract fun reportPresetDao(): ReportPresetDao
 
     companion object {
         /**
@@ -225,6 +610,316 @@ abstract class JilnDatabase : RoomDatabase() {
                     "CREATE UNIQUE INDEX IF NOT EXISTS index_members_qrToken " +
                         "ON members (qrToken)"
                 )
+            }
+        }
+
+        /**
+         * v2 → v3 (Phase 1 foundation). Copies every existing member,
+         * QR token and Sunday attendance mark into the new schema:
+         * Main Church location, Sunday Service type, one canonical Sunday
+         * gathering per old attendance date. Existing QR token strings are
+         * preserved exactly so printed cards keep working. The old database
+         * file must already have been copied by [DbSafetyCopier] before
+         * Room opens; this migration itself never runs without that copy.
+         */
+        val MIGRATION_2_3: Migration = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                val now = System.currentTimeMillis()
+                createV3Tables(db)
+                seedDefaults(db, now)
+                migrateMembersAndTokens(db, now)
+                migrateAttendance(db, now)
+                db.execSQL("DROP TABLE IF EXISTS members")
+            }
+        }
+
+        internal fun createV3Tables(db: SupportSQLiteDatabase) {
+            db.execSQL(
+                """
+                CREATE TABLE IF NOT EXISTS `locations` (
+                    `uuid` TEXT NOT NULL,
+                    `name` TEXT NOT NULL,
+                    `isMainChurch` INTEGER NOT NULL,
+                    `sortOrder` INTEGER NOT NULL,
+                    `createdAt` INTEGER NOT NULL,
+                    `updatedAt` INTEGER NOT NULL,
+                    `updatedByDevice` TEXT NOT NULL,
+                    `versionVector` TEXT NOT NULL,
+                    `deletedAt` INTEGER,
+                    PRIMARY KEY(`uuid`)
+                )
+                """.trimIndent()
+            )
+            db.execSQL("CREATE INDEX IF NOT EXISTS `index_locations_name` ON `locations` (`name`)")
+            db.execSQL(
+                """
+                CREATE TABLE IF NOT EXISTS `gathering_types` (
+                    `uuid` TEXT NOT NULL,
+                    `name` TEXT NOT NULL,
+                    `isSundayService` INTEGER NOT NULL,
+                    `sortOrder` INTEGER NOT NULL,
+                    `createdAt` INTEGER NOT NULL,
+                    `updatedAt` INTEGER NOT NULL,
+                    `updatedByDevice` TEXT NOT NULL,
+                    `versionVector` TEXT NOT NULL,
+                    `deletedAt` INTEGER,
+                    PRIMARY KEY(`uuid`)
+                )
+                """.trimIndent()
+            )
+            db.execSQL("CREATE INDEX IF NOT EXISTS `index_gathering_types_name` ON `gathering_types` (`name`)")
+            db.execSQL(
+                """
+                CREATE TABLE IF NOT EXISTS `people` (
+                    `uuid` TEXT NOT NULL,
+                    `name` TEXT NOT NULL,
+                    `phone` TEXT NOT NULL,
+                    `birthdateEpochDay` INTEGER,
+                    `manualAge` INTEGER,
+                    `gender` TEXT,
+                    `profile` TEXT NOT NULL,
+                    `secondaryProfile` TEXT,
+                    `status` TEXT NOT NULL,
+                    `homeLocationUuid` TEXT,
+                    `notes` TEXT NOT NULL,
+                    `isArchived` INTEGER NOT NULL,
+                    `archivedAt` INTEGER,
+                    `createdAt` INTEGER NOT NULL,
+                    `updatedAt` INTEGER NOT NULL,
+                    `updatedByDevice` TEXT NOT NULL,
+                    `versionVector` TEXT NOT NULL,
+                    `deletedAt` INTEGER,
+                    `mergedIntoUuid` TEXT,
+                    PRIMARY KEY(`uuid`)
+                )
+                """.trimIndent()
+            )
+            db.execSQL("CREATE INDEX IF NOT EXISTS `index_people_name` ON `people` (`name`)")
+            db.execSQL("CREATE INDEX IF NOT EXISTS `index_people_homeLocationUuid` ON `people` (`homeLocationUuid`)")
+            db.execSQL("CREATE INDEX IF NOT EXISTS `index_people_status` ON `people` (`status`)")
+            db.execSQL(
+                """
+                CREATE TABLE IF NOT EXISTS `person_qr_tokens` (
+                    `token` TEXT NOT NULL,
+                    `personUuid` TEXT NOT NULL,
+                    `isPrimary` INTEGER NOT NULL,
+                    `createdAt` INTEGER NOT NULL,
+                    `updatedAt` INTEGER NOT NULL,
+                    `updatedByDevice` TEXT NOT NULL,
+                    `versionVector` TEXT NOT NULL,
+                    `deletedAt` INTEGER,
+                    PRIMARY KEY(`token`),
+                    FOREIGN KEY(`personUuid`) REFERENCES `people`(`uuid`) ON UPDATE NO ACTION ON DELETE NO ACTION
+                )
+                """.trimIndent()
+            )
+            db.execSQL("CREATE INDEX IF NOT EXISTS `index_person_qr_tokens_personUuid` ON `person_qr_tokens` (`personUuid`)")
+            db.execSQL(
+                """
+                CREATE TABLE IF NOT EXISTS `gatherings` (
+                    `uuid` TEXT NOT NULL,
+                    `typeUuid` TEXT NOT NULL,
+                    `locationUuid` TEXT NOT NULL,
+                    `dateEpochDay` INTEGER NOT NULL,
+                    `timeMinutes` INTEGER,
+                    `title` TEXT NOT NULL,
+                    `notes` TEXT NOT NULL,
+                    `createdAt` INTEGER NOT NULL,
+                    `updatedAt` INTEGER NOT NULL,
+                    `updatedByDevice` TEXT NOT NULL,
+                    `versionVector` TEXT NOT NULL,
+                    `deletedAt` INTEGER,
+                    PRIMARY KEY(`uuid`),
+                    FOREIGN KEY(`typeUuid`) REFERENCES `gathering_types`(`uuid`) ON UPDATE NO ACTION ON DELETE NO ACTION,
+                    FOREIGN KEY(`locationUuid`) REFERENCES `locations`(`uuid`) ON UPDATE NO ACTION ON DELETE NO ACTION
+                )
+                """.trimIndent()
+            )
+            db.execSQL("CREATE INDEX IF NOT EXISTS `index_gatherings_locationUuid_dateEpochDay` ON `gatherings` (`locationUuid`, `dateEpochDay`)")
+            db.execSQL("CREATE INDEX IF NOT EXISTS `index_gatherings_dateEpochDay` ON `gatherings` (`dateEpochDay`)")
+            db.execSQL("CREATE INDEX IF NOT EXISTS `index_gatherings_typeUuid` ON `gatherings` (`typeUuid`)")
+            db.execSQL(
+                """
+                CREATE TABLE IF NOT EXISTS `report_presets` (
+                    `uuid` TEXT NOT NULL,
+                    `name` TEXT NOT NULL,
+                    `specJson` TEXT NOT NULL,
+                    `createdAt` INTEGER NOT NULL,
+                    `updatedAt` INTEGER NOT NULL,
+                    PRIMARY KEY(`uuid`)
+                )
+                """.trimIndent()
+            )
+        }
+
+        internal fun seedDefaults(db: SupportSQLiteDatabase, now: Long) {
+            val vv = VersionVector.encode(mapOf(LEGACY_DEVICE_ID to 1L))
+            db.execSQL(
+                "INSERT OR IGNORE INTO locations (uuid,name,isMainChurch,sortOrder,createdAt,updatedAt,updatedByDevice,versionVector,deletedAt) VALUES (?,?,?,?,?,?,?,?,NULL)",
+                arrayOf<Any>(SyncIds.mainChurchUuid, "Main Church", 1, 0, now, now, LEGACY_DEVICE_ID, vv)
+            )
+            db.execSQL(
+                "INSERT OR IGNORE INTO locations (uuid,name,isMainChurch,sortOrder,createdAt,updatedAt,updatedByDevice,versionVector,deletedAt) VALUES (?,?,?,?,?,?,?,?,NULL)",
+                arrayOf<Any>(SyncIds.topasSogodUuid, "Topas Sogod", 0, 1, now, now, LEGACY_DEVICE_ID, vv)
+            )
+            db.execSQL(
+                "INSERT OR IGNORE INTO locations (uuid,name,isMainChurch,sortOrder,createdAt,updatedAt,updatedByDevice,versionVector,deletedAt) VALUES (?,?,?,?,?,?,?,?,NULL)",
+                arrayOf<Any>(SyncIds.stoDomingoUuid, "Sto. Domingo", 0, 2, now, now, LEGACY_DEVICE_ID, vv)
+            )
+            db.execSQL(
+                "INSERT OR IGNORE INTO locations (uuid,name,isMainChurch,sortOrder,createdAt,updatedAt,updatedByDevice,versionVector,deletedAt) VALUES (?,?,?,?,?,?,?,?,NULL)",
+                arrayOf<Any>(SyncIds.dolorosaUuid, "Dolorosa", 0, 3, now, now, LEGACY_DEVICE_ID, vv)
+            )
+            for (type in GatheringType.defaults(now)) {
+                db.execSQL(
+                    "INSERT OR IGNORE INTO gathering_types (uuid,name,isSundayService,sortOrder,createdAt,updatedAt,updatedByDevice,versionVector,deletedAt) VALUES (?,?,?,?,?,?,?,?,NULL)",
+                    arrayOf<Any>(
+                        type.uuid, type.name, if (type.isSundayService) 1 else 0, type.sortOrder,
+                        type.createdAt, type.updatedAt, LEGACY_DEVICE_ID, vv
+                    )
+                )
+            }
+        }
+
+        private fun migrateMembersAndTokens(db: SupportSQLiteDatabase, now: Long) {
+            val vv = VersionVector.encode(mapOf(LEGACY_DEVICE_ID to 1L))
+            // personUuid per old member id, kept in a temp table.
+            db.execSQL("DROP TABLE IF EXISTS `_v3_person_map`")
+            db.execSQL("CREATE TEMP TABLE `_v3_person_map` (`oldId` INTEGER PRIMARY KEY, `personUuid` TEXT NOT NULL)")
+
+            db.query(
+                """
+                SELECT id, name, phone, birthdateEpochDay, manualAge, gender, profile,
+                       secondaryProfile, qrToken, notes, isArchived, createdAt, updatedAt, archivedAt
+                FROM members ORDER BY id ASC
+                """.trimIndent()
+            ).use { cursor ->
+                while (cursor.moveToNext()) {
+                    val oldId = cursor.getLong(0)
+                    val personUuid = SyncIds.newUuid()
+                    db.execSQL(
+                        "INSERT OR IGNORE INTO `_v3_person_map` (oldId, personUuid) VALUES (?,?)",
+                        arrayOf<Any>(oldId, personUuid)
+                    )
+                    val name = cursor.getString(1) ?: ""
+                    val phone = cursor.getString(2) ?: ""
+                    val birthdate = if (cursor.isNull(3)) null else cursor.getLong(3)
+                    val manualAge = if (cursor.isNull(4)) null else cursor.getInt(4)
+                    val gender = if (cursor.isNull(5)) null else cursor.getString(5)
+                    val profile = cursor.getString(6) ?: Profile.FT.code
+                    val secondary = if (cursor.isNull(7)) null else cursor.getString(7)
+                    val token = if (cursor.isNull(8)) null else cursor.getString(8)
+                    val notes = cursor.getString(9) ?: ""
+                    val archived = cursor.getInt(10)
+                    val createdAt = cursor.getLong(11)
+                    val updatedAt = cursor.getLong(12)
+                    val archivedAt = if (cursor.isNull(13)) null else cursor.getLong(13)
+                    db.execSQL(
+                        """
+                        INSERT OR IGNORE INTO people
+                        (uuid,name,phone,birthdateEpochDay,manualAge,gender,profile,secondaryProfile,
+                         status,homeLocationUuid,notes,isArchived,archivedAt,createdAt,updatedAt,
+                         updatedByDevice,versionVector,deletedAt,mergedIntoUuid)
+                        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,NULL,NULL)
+                        """.trimIndent(),
+                        arrayOf<Any?>(
+                            personUuid, name, phone, birthdate, manualAge, gender, profile, secondary,
+                            PersonStatus.MEMBER.name, SyncIds.mainChurchUuid, notes, archived, archivedAt,
+                            createdAt, updatedAt, LEGACY_DEVICE_ID, vv
+                        )
+                    )
+                    if (!token.isNullOrBlank() && QrTokens.validTokenOrNull(token) != null) {
+                        db.execSQL(
+                            """
+                            INSERT OR IGNORE INTO person_qr_tokens
+                            (token,personUuid,isPrimary,createdAt,updatedAt,updatedByDevice,versionVector,deletedAt)
+                            VALUES (?,?,?,?,?,?,?,NULL)
+                            """.trimIndent(),
+                            arrayOf<Any>(token, personUuid, 1, createdAt, updatedAt, LEGACY_DEVICE_ID, vv)
+                        )
+                    }
+                }
+            }
+            // Temporary map is dropped after attendance migration.
+            @Suppress("UNUSED_VARIABLE") val unusedNow = now
+        }
+
+        private fun migrateAttendance(db: SupportSQLiteDatabase, now: Long) {
+            // NOTE: this recreates the attendance table. The old table name
+            // `attendance` is reused, so rename it first.
+            db.execSQL("ALTER TABLE attendance RENAME TO `_v2_attendance`")
+            db.execSQL(
+                """
+                CREATE TABLE IF NOT EXISTS `attendance` (
+                    `uuid` TEXT NOT NULL,
+                    `personUuid` TEXT NOT NULL,
+                    `gatheringUuid` TEXT NOT NULL,
+                    `role` TEXT NOT NULL,
+                    `createdAt` INTEGER NOT NULL,
+                    `updatedAt` INTEGER NOT NULL,
+                    `updatedByDevice` TEXT NOT NULL,
+                    `versionVector` TEXT NOT NULL,
+                    `deletedAt` INTEGER,
+                    PRIMARY KEY(`uuid`),
+                    FOREIGN KEY(`personUuid`) REFERENCES `people`(`uuid`) ON UPDATE NO ACTION ON DELETE NO ACTION,
+                    FOREIGN KEY(`gatheringUuid`) REFERENCES `gatherings`(`uuid`) ON UPDATE NO ACTION ON DELETE NO ACTION
+                )
+                """.trimIndent()
+            )
+            db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS `index_attendance_personUuid_gatheringUuid` ON `attendance` (`personUuid`, `gatheringUuid`)")
+            db.execSQL("CREATE INDEX IF NOT EXISTS `index_attendance_gatheringUuid_deletedAt` ON `attendance` (`gatheringUuid`, `deletedAt`)")
+            db.execSQL("CREATE INDEX IF NOT EXISTS `index_attendance_personUuid` ON `attendance` (`personUuid`)")
+
+            val vv = VersionVector.encode(mapOf(LEGACY_DEVICE_ID to 1L))
+            val gatheringByDate = mutableMapOf<Long, String>()
+            db.query("SELECT DISTINCT dateEpochDay FROM `_v2_attendance` ORDER BY dateEpochDay ASC").use { cursor ->
+                while (cursor.moveToNext()) {
+                    val date = cursor.getLong(0)
+                    val uuid = SyncIds.sundayGatheringUuid(SyncIds.mainChurchUuid, date)
+                    gatheringByDate[date] = uuid
+                    db.execSQL(
+                        """
+                        INSERT OR IGNORE INTO gatherings
+                        (uuid,typeUuid,locationUuid,dateEpochDay,timeMinutes,title,notes,createdAt,updatedAt,updatedByDevice,versionVector,deletedAt)
+                        VALUES (?,?,?,?,NULL,?,?,?,?,?,?,NULL)
+                        """.trimIndent(),
+                        arrayOf<Any>(
+                            uuid, SyncIds.sundayServiceTypeUuid, SyncIds.mainChurchUuid, date,
+                            "Sunday Service", "", now, now, LEGACY_DEVICE_ID, vv
+                        )
+                    )
+                }
+            }
+            db.query("SELECT memberId, dateEpochDay FROM `_v2_attendance` ORDER BY memberId ASC, dateEpochDay ASC").use { cursor ->
+                while (cursor.moveToNext()) {
+                    val oldId = cursor.getLong(0)
+                    val date = cursor.getLong(1)
+                    val personUuid = queryPersonUuid(db, oldId) ?: continue
+                    val gatheringUuid = gatheringByDate[date] ?: continue
+                    val attendanceUuid = SyncIds.attendanceUuid(personUuid, gatheringUuid)
+                    db.execSQL(
+                        """
+                        INSERT OR IGNORE INTO attendance
+                        (uuid,personUuid,gatheringUuid,role,createdAt,updatedAt,updatedByDevice,versionVector,deletedAt)
+                        VALUES (?,?,?,?,?,?,?,?,NULL)
+                        """.trimIndent(),
+                        arrayOf<Any>(
+                            attendanceUuid, personUuid, gatheringUuid,
+                            AttendanceRole.ATTENDEE.name, now, now, LEGACY_DEVICE_ID, vv
+                        )
+                    )
+                }
+            }
+            db.execSQL("DROP TABLE IF EXISTS `_v2_attendance`")
+            db.execSQL("DROP TABLE IF EXISTS `_v3_person_map`")
+        }
+
+        private fun queryPersonUuid(db: SupportSQLiteDatabase, oldId: Long): String? {
+            db.query(
+                "SELECT personUuid FROM `_v3_person_map` WHERE oldId = ?",
+                arrayOf<Any>(oldId)
+            ).use { cursor ->
+                return if (cursor.moveToFirst()) cursor.getString(0) else null
             }
         }
     }

@@ -47,6 +47,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -84,22 +85,30 @@ private data class ScanBanner(
 private const val RESCAN_DEBOUNCE_MS = 2_500L
 
 /**
- * Full-screen door scanner. Each recognized JILN QR code marks that member
- * present for [dateEpochDay] (never toggles off), beeps/vibrates, and shows
+ * Full-screen door scanner. Each recognized JILN QR code marks that person
+ * present for [gatheringUuid] (never toggles off), beeps/vibrates, and shows
  * a brief result banner. The same code rescanned within a few seconds is
  * ignored so a held-up card does not spam; a later rescan correctly reports
  * "Already present". People without a card keep using manual search.
+ * [gatheringTitle] is shown in the header/banners; falls back to the date.
  */
 @Composable
 fun ScanQrScreen(
     viewModel: AppViewModel,
-    dateEpochDay: Long,
+    gatheringUuid: String,
+    gatheringTitle: String? = null,
     onBack: () -> Unit
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val view = LocalView.current
-    val targetDate = DateUtils.fromEpochDay(dateEpochDay)
+    val gatherings by viewModel.gatherings.collectAsState()
+    val gathering = gatherings.firstOrNull { it.uuid == gatheringUuid }
+    val targetDate = gathering?.let { DateUtils.fromEpochDay(it.dateEpochDay) }
+    val headerLabel = gatheringTitle
+        ?: gathering?.title
+        ?: targetDate?.let { DateUtils.formatDisplay(it) }
+        ?: "This gathering"
 
     var hasPermission by remember {
         mutableStateOf(
@@ -177,12 +186,12 @@ fun ScanQrScreen(
             QrScanStatus.PRESENT -> ScanBanner(
                 result.status,
                 "Present${name?.let { " — $it" } ?: ""}",
-                "Marked present for ${DateUtils.formatDisplay(targetDate)}."
+                "Marked present for $headerLabel."
             )
             QrScanStatus.ALREADY_PRESENT -> ScanBanner(
                 result.status,
                 "Already present${name?.let { " — $it" } ?: ""}",
-                "Already marked for ${DateUtils.formatDisplay(targetDate)}. Nothing changed."
+                "Already marked for $headerLabel. Nothing changed."
             )
             QrScanStatus.INACTIVE -> ScanBanner(
                 result.status,
@@ -205,7 +214,7 @@ fun ScanQrScreen(
             return
         }
         processing = true
-        viewModel.scanQr(token, dateEpochDay) { result ->
+        viewModel.scanQrInGathering(token, gatheringUuid) { result ->
             processing = false
             showResult(result)
         }
@@ -385,7 +394,7 @@ fun ScanQrScreen(
                     maxLines = 1
                 )
                 Text(
-                    DateUtils.formatDisplay(targetDate),
+                    headerLabel,
                     style = MaterialTheme.typography.bodySmall,
                     color = Color(0xFFB8C4D6),
                     maxLines = 1

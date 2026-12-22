@@ -1,9 +1,10 @@
 package ph.jiln.attendance.export
 
-import ph.jiln.attendance.data.AttendanceRecord
 import ph.jiln.attendance.data.DateUtils
-import ph.jiln.attendance.data.Member
+import ph.jiln.attendance.data.LegacyAttendance
+import ph.jiln.attendance.data.Person
 import ph.jiln.attendance.data.Profile
+import ph.jiln.attendance.data.SyncIds
 import java.io.ByteArrayOutputStream
 import java.time.LocalDate
 import java.time.YearMonth
@@ -28,21 +29,48 @@ sealed interface ExportPeriod {
     val heading: String
     val fileName: String
     val isWeekly: Boolean
+    val locationUuid: String
+    val locationName: String?
+    val gatheringUuid: String?
 
-    data class Monthly(override val yearMonth: YearMonth) : ExportPeriod {
+    data class Monthly(
+        override val yearMonth: YearMonth,
+        override val locationUuid: String = SyncIds.mainChurchUuid,
+        override val locationName: String? = null,
+        override val gatheringUuid: String? = null
+    ) : ExportPeriod {
+        private val locationSuffix: String
+            get() = locationName?.takeIf { it.isNotBlank() }?.let {
+                " · $it"
+            } ?: ""
+        private val locationFileSuffix: String
+            get() = locationName?.takeIf { it.isNotBlank() }?.let {
+                "_" + it.trim().replace(Regex("[^A-Za-z0-9]+"), "_").trim('_')
+            } ?: ""
         override val heading: String
-            get() = "For the Month of: ${DateUtils.formatMonthYear(yearMonth)}"
+            get() = "For the Month of: ${DateUtils.formatMonthYear(yearMonth)}$locationSuffix"
         override val fileName: String
-            get() = "JILN_Attendance_${DateUtils.formatFileMonth(yearMonth)}.docx"
+            get() = "JILN_Attendance_${DateUtils.formatFileMonth(yearMonth)}${locationFileSuffix}.docx"
         override val isWeekly: Boolean get() = false
     }
 
-    data class Weekly(val sunday: LocalDate) : ExportPeriod {
+    data class Weekly(
+        val sunday: LocalDate,
+        override val locationUuid: String = SyncIds.mainChurchUuid,
+        override val locationName: String? = null,
+        override val gatheringUuid: String? = null
+    ) : ExportPeriod {
         override val yearMonth: YearMonth get() = YearMonth.from(sunday)
+        private val locationSuffix: String
+            get() = locationName?.takeIf { it.isNotBlank() }?.let { " · $it" } ?: ""
+        private val locationFileSuffix: String
+            get() = locationName?.takeIf { it.isNotBlank() }?.let {
+                "_" + it.trim().replace(Regex("[^A-Za-z0-9]+"), "_").trim('_')
+            } ?: ""
         override val heading: String
-            get() = "For the Week of: ${DateUtils.formatSheetWeek(sunday)}"
+            get() = "For the Week of: ${DateUtils.formatSheetWeek(sunday)}$locationSuffix"
         override val fileName: String
-            get() = "JILN_Attendance_${DateUtils.formatFileWeek(sunday)}.docx"
+            get() = "JILN_Attendance_${DateUtils.formatFileWeek(sunday)}${locationFileSuffix}.docx"
         override val isWeekly: Boolean get() = true
         val shortWeekLabel: String get() = DateUtils.formatSheetWeekShort(sunday)
     }
@@ -50,7 +78,7 @@ sealed interface ExportPeriod {
 
 /** One member row on the printed sheet (NO. is added when rendering). */
 data class SheetRow(
-    val memberId: Long,
+    val memberId: String,
     val name: String,
     val phone: String,
     val birthdateText: String,
@@ -71,8 +99,8 @@ object AttendanceSheetBuilder {
      * M, W, YA, KKB, KIDS, FT, VISIT, alphabetical inside each group.
      */
     fun buildRows(
-        members: List<Member>,
-        attendance: List<AttendanceRecord>,
+        members: List<Person>,
+        attendance: List<LegacyAttendance>,
         period: ExportPeriod
     ): List<SheetRow> = when (period) {
         is ExportPeriod.Monthly -> buildMonthlyRows(members, attendance, period.yearMonth)
@@ -80,8 +108,8 @@ object AttendanceSheetBuilder {
     }
 
     private fun buildMonthlyRows(
-        members: List<Member>,
-        attendance: List<AttendanceRecord>,
+        members: List<Person>,
+        attendance: List<LegacyAttendance>,
         yearMonth: YearMonth
     ): List<SheetRow> {
         val (monthStart, monthEnd) = DateUtils.monthRange(yearMonth)
@@ -96,28 +124,28 @@ object AttendanceSheetBuilder {
             createdBeforeMonthEnd && notArchivedBeforeMonth
         }
 
-        val weeksByMember = mutableMapOf<Long, MutableSet<Int>>()
+        val weeksByMember = mutableMapOf<String, MutableSet<Int>>()
         for (record in attendance) {
             val date = DateUtils.fromEpochDay(record.dateEpochDay)
             if (YearMonth.from(date) == yearMonth) {
-                weeksByMember.getOrPut(record.memberId) { mutableSetOf() }
+                weeksByMember.getOrPut(record.personUuid) { mutableSetOf() }
                     .add(DateUtils.weekColumn(date))
             }
         }
 
         return activeMembers
-            .filter { member -> weeksByMember[member.id].orEmpty().isNotEmpty() }
+            .filter { member -> weeksByMember[member.uuid].orEmpty().isNotEmpty() }
             .sortedWith(sheetOrder())
             .map { member ->
                 SheetRow(
-                    memberId = member.id,
+                    memberId = member.uuid,
                     name = member.name,
                     phone = member.phone,
                     birthdateText = member.birthdateEpochDay?.let {
                         DateUtils.formatSheetBirthdate(DateUtils.fromEpochDay(it))
                     } ?: "",
                     age = DateUtils.ageOf(member, monthEnd),
-                    attendedWeeks = weeksByMember[member.id].orEmpty().toSet(),
+                    attendedWeeks = weeksByMember[member.uuid].orEmpty().toSet(),
                     profile = member.profileEnum,
                     secondaryProfile = member.secondaryProfileEnum
                 )
@@ -125,23 +153,23 @@ object AttendanceSheetBuilder {
     }
 
     private fun buildWeeklyRows(
-        members: List<Member>,
-        attendance: List<AttendanceRecord>,
+        members: List<Person>,
+        attendance: List<LegacyAttendance>,
         sunday: LocalDate
     ): List<SheetRow> {
         val presentIds = attendance
             .asSequence()
             .filter { it.dateEpochDay == sunday.toEpochDay() }
-            .map { it.memberId }
+            .map { it.personUuid }
             .toSet()
         val weekColumn = DateUtils.weekColumn(sunday)
 
         return members
-            .filter { member -> member.id in presentIds }
+            .filter { member -> member.uuid in presentIds }
             .sortedWith(sheetOrder())
             .map { member ->
                 SheetRow(
-                    memberId = member.id,
+                    memberId = member.uuid,
                     name = member.name,
                     phone = member.phone,
                     birthdateText = member.birthdateEpochDay?.let {
@@ -155,8 +183,8 @@ object AttendanceSheetBuilder {
             }
     }
 
-    private fun sheetOrder(): Comparator<Member> =
-        compareBy<Member> { it.profileEnum.ordinal }
+    private fun sheetOrder(): Comparator<Person> =
+        compareBy<Person> { it.profileEnum.ordinal }
             .thenBy { it.name.lowercase() }
 
     fun pageCount(rowCount: Int): Int =

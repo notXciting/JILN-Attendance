@@ -93,7 +93,7 @@ import androidx.compose.ui.zIndex
 import androidx.core.content.FileProvider
 import kotlinx.coroutines.launch
 import ph.jiln.attendance.data.AppSettings
-import ph.jiln.attendance.data.Member
+import ph.jiln.attendance.data.Person
 import ph.jiln.attendance.data.Profile
 import ph.jiln.attendance.export.QrCardLayout
 import ph.jiln.attendance.export.QrCardPdfWriter
@@ -390,10 +390,10 @@ fun QrCardsPreviewScreen(
     val scope = rememberCoroutineScope()
     val busy by viewModel.busy.collectAsState()
 
-    var members by remember(spec) { mutableStateOf<List<Member>>(emptyList()) }
+    var members by remember(spec) { mutableStateOf<List<Pair<Person, String>>>(emptyList()) }
     var loaded by remember(spec) { mutableStateOf(false) }
     LaunchedEffect(spec) {
-        members = viewModel.loadQrMembers(spec)
+        members = viewModel.loadQrCards(spec)
         loaded = true
     }
     val logoBitmap = remember {
@@ -702,7 +702,7 @@ fun QrCardsPreviewScreen(
 
 /** Print adapter: renders the same PDF bytes the export writes. */
 private class QrPrintAdapter(
-    private val members: List<Member>,
+    private val cards: List<Pair<Person, String>>,
     private val spec: QrExportSpec,
     private val logo: Bitmap?
 ) : PrintDocumentAdapter() {
@@ -716,7 +716,7 @@ private class QrPrintAdapter(
         callback: LayoutResultCallback,
         extras: Bundle?
     ) {
-        val painter = QrCardPainter(members, spec.layout, logo)
+        val painter = QrCardPainter(cards, spec.layout, logo)
         val info = PrintDocumentInfo.Builder(spec.fileName)
             .setContentType(PrintDocumentInfo.CONTENT_TYPE_DOCUMENT)
             .setPageCount(painter.pageCount())
@@ -730,7 +730,7 @@ private class QrPrintAdapter(
         cancellationSignal: CancellationSignal?,
         callback: WriteResultCallback
     ) {
-        val bytes = pdfBytes ?: QrCardPdfWriter.write(members, spec.layout, logo).also { pdfBytes = it }
+        val bytes = pdfBytes ?: QrCardPdfWriter.write(cards, spec.layout, logo).also { pdfBytes = it }
         try {
             FileOutputStream(destination!!.fileDescriptor).use { out -> out.write(bytes) }
             callback.onWriteFinished(arrayOf(PageRange.ALL_PAGES))

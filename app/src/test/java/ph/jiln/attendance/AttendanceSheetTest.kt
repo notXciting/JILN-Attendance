@@ -4,9 +4,9 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import ph.jiln.attendance.data.AttendanceRecord
+import ph.jiln.attendance.data.LegacyAttendance
 import ph.jiln.attendance.data.DateUtils
-import ph.jiln.attendance.data.Member
+import ph.jiln.attendance.data.Person
 import ph.jiln.attendance.data.Profile
 import ph.jiln.attendance.export.AttendanceSheetBuilder
 import ph.jiln.attendance.export.DocxWriter
@@ -20,7 +20,7 @@ import java.util.zip.ZipInputStream
 class AttendanceSheetTest {
 
     private fun member(
-        id: Long,
+        id: Int,
         name: String,
         profile: Profile,
         birthdate: LocalDate? = null,
@@ -29,8 +29,8 @@ class AttendanceSheetTest {
         archivedAt: Long? = null,
         isArchived: Boolean = false,
         manualAge: Int? = null
-    ) = Member(
-        id = id,
+    ) = Person(
+        uuid = "person-$id",
         name = name,
         phone = phone,
         birthdateEpochDay = birthdate?.toEpochDay(),
@@ -52,7 +52,7 @@ class AttendanceSheetTest {
             member(5, "Kid One", Profile.KIDS)
         )
         val sunday = LocalDate.of(2026, 12, 6).toEpochDay()
-        val attendance = members.map { AttendanceRecord(memberId = it.id, dateEpochDay = sunday) }
+        val attendance = members.map { LegacyAttendance(personUuid = it.uuid, dateEpochDay = sunday) }
         val rows = AttendanceSheetBuilder.buildRows(
             members, attendance, ExportPeriod.Monthly(YearMonth.of(2026, 12))
         )
@@ -63,7 +63,7 @@ class AttendanceSheetTest {
     }
 
     @Test
-    fun rowsExcludeMembersNotActiveDuringMonth() {
+    fun rowsExcludePersonsNotActiveDuringMonth() {
         fun millis(date: LocalDate): Long =
             date.atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
 
@@ -84,8 +84,8 @@ class AttendanceSheetTest {
             )
         )
         val sunday = LocalDate.of(2026, 12, 6).toEpochDay()
-        val attendance = listOf(1L, 3L, 4L).map {
-            AttendanceRecord(memberId = it, dateEpochDay = sunday)
+        val attendance = listOf(1, 3, 4).map {
+            LegacyAttendance(personUuid = "person-$it", dateEpochDay = sunday)
         }
         val rows = AttendanceSheetBuilder.buildRows(
             members, attendance, ExportPeriod.Monthly(YearMonth.of(2026, 12))
@@ -99,9 +99,9 @@ class AttendanceSheetTest {
             member(1, "Maria Santos", Profile.W, birthdate = LocalDate.of(1990, 6, 15), phone = "0917 111 2222")
         )
         val attendance = listOf(
-            AttendanceRecord(memberId = 1, dateEpochDay = LocalDate.of(2026, 12, 6).toEpochDay()),
-            AttendanceRecord(memberId = 1, dateEpochDay = LocalDate.of(2026, 12, 20).toEpochDay()),
-            AttendanceRecord(memberId = 1, dateEpochDay = LocalDate.of(2026, 11, 29).toEpochDay())
+            LegacyAttendance(personUuid = "person-1", dateEpochDay = LocalDate.of(2026, 12, 6).toEpochDay()),
+            LegacyAttendance(personUuid = "person-1", dateEpochDay = LocalDate.of(2026, 12, 20).toEpochDay()),
+            LegacyAttendance(personUuid = "person-1", dateEpochDay = LocalDate.of(2026, 11, 29).toEpochDay())
         )
         val rows = AttendanceSheetBuilder.buildRows(
             members, attendance, ExportPeriod.Monthly(YearMonth.of(2026, 12))
@@ -113,30 +113,30 @@ class AttendanceSheetTest {
     }
 
     @Test
-    fun monthlyRowsExcludeMembersWithNoAttendance() {
+    fun monthlyRowsExcludePersonsWithNoAttendance() {
         val members = listOf(
-            member(1, "Present Member", Profile.M),
-            member(2, "Absent Member", Profile.W)
+            member(1, "Present Person", Profile.M),
+            member(2, "Absent Person", Profile.W)
         )
         val attendance = listOf(
-            AttendanceRecord(memberId = 1, dateEpochDay = LocalDate.of(2026, 12, 6).toEpochDay())
+            LegacyAttendance(personUuid = "person-1", dateEpochDay = LocalDate.of(2026, 12, 6).toEpochDay())
         )
         val rows = AttendanceSheetBuilder.buildRows(
             members, attendance, ExportPeriod.Monthly(YearMonth.of(2026, 12))
         )
-        assertEquals(listOf("Present Member"), rows.map { it.name })
+        assertEquals(listOf("Present Person"), rows.map { it.name })
     }
 
     @Test
-    fun weeklyRowsIncludeOnlyMembersPresentOnSelectedSunday() {
+    fun weeklyRowsIncludeOnlyPersonsPresentOnSelectedSunday() {
         val members = listOf(
             member(1, "Present First Week", Profile.M, createdAt = 0L),
             member(2, "Present Second Week", Profile.W, createdAt = 0L),
             member(3, "Never Present", Profile.YA, createdAt = 0L)
         )
         val attendance = listOf(
-            AttendanceRecord(memberId = 1, dateEpochDay = LocalDate.of(2026, 12, 6).toEpochDay()),
-            AttendanceRecord(memberId = 2, dateEpochDay = LocalDate.of(2026, 12, 13).toEpochDay())
+            LegacyAttendance(personUuid = "person-1", dateEpochDay = LocalDate.of(2026, 12, 6).toEpochDay()),
+            LegacyAttendance(personUuid = "person-2", dateEpochDay = LocalDate.of(2026, 12, 13).toEpochDay())
         )
         val firstWeek = AttendanceSheetBuilder.buildRows(
             members, attendance, ExportPeriod.Weekly(LocalDate.of(2026, 12, 6))
@@ -152,7 +152,7 @@ class AttendanceSheetTest {
     }
 
     @Test
-    fun weeklyRowsIncludeMemberAddedAfterSelectedSunday() {
+    fun weeklyRowsIncludePersonAddedAfterSelectedSunday() {
         fun millis(date: LocalDate): Long =
             date.atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
 
@@ -163,7 +163,7 @@ class AttendanceSheetTest {
             )
         )
         val attendance = listOf(
-            AttendanceRecord(memberId = 1, dateEpochDay = LocalDate.of(2026, 12, 13).toEpochDay())
+            LegacyAttendance(personUuid = "person-1", dateEpochDay = LocalDate.of(2026, 12, 13).toEpochDay())
         )
         val rows = AttendanceSheetBuilder.buildRows(
             members, attendance, ExportPeriod.Weekly(LocalDate.of(2026, 12, 13))
@@ -178,8 +178,8 @@ class AttendanceSheetTest {
             member(2, "Juan Dela Cruz", Profile.M, createdAt = 0L)
         )
         val attendance = listOf(
-            AttendanceRecord(memberId = 1, dateEpochDay = LocalDate.of(2026, 12, 6).toEpochDay()),
-            AttendanceRecord(memberId = 2, dateEpochDay = LocalDate.of(2026, 12, 13).toEpochDay())
+            LegacyAttendance(personUuid = "person-1", dateEpochDay = LocalDate.of(2026, 12, 6).toEpochDay()),
+            LegacyAttendance(personUuid = "person-2", dateEpochDay = LocalDate.of(2026, 12, 13).toEpochDay())
         )
         val period = ExportPeriod.Weekly(LocalDate.of(2026, 12, 6))
         assertEquals("JILN_Attendance_December_2026_Week_1.docx", period.fileName)
@@ -261,7 +261,7 @@ class AttendanceSheetTest {
             member(1, "Maria Clara Santos", Profile.W, createdAt = 0L)
         )
         val attendance = listOf(
-            AttendanceRecord(memberId = 1, dateEpochDay = LocalDate.of(2026, 12, 6).toEpochDay())
+            LegacyAttendance(personUuid = "person-1", dateEpochDay = LocalDate.of(2026, 12, 6).toEpochDay())
         )
         val period = ExportPeriod.Monthly(YearMonth.of(2026, 12))
         val rows = AttendanceSheetBuilder.buildRows(members, attendance, period)
@@ -292,10 +292,10 @@ class AttendanceSheetTest {
             member(3, "Kid Andres", Profile.KIDS, birthdate = LocalDate.of(2018, 3, 9), createdAt = 0L)
         )
         val attendance = listOf(
-            AttendanceRecord(memberId = 1, dateEpochDay = LocalDate.of(2026, 12, 6).toEpochDay()),
-            AttendanceRecord(memberId = 1, dateEpochDay = LocalDate.of(2026, 12, 27).toEpochDay()),
-            AttendanceRecord(memberId = 2, dateEpochDay = LocalDate.of(2026, 12, 13).toEpochDay()),
-            AttendanceRecord(memberId = 3, dateEpochDay = LocalDate.of(2026, 12, 6).toEpochDay())
+            LegacyAttendance(personUuid = "person-1", dateEpochDay = LocalDate.of(2026, 12, 6).toEpochDay()),
+            LegacyAttendance(personUuid = "person-1", dateEpochDay = LocalDate.of(2026, 12, 27).toEpochDay()),
+            LegacyAttendance(personUuid = "person-2", dateEpochDay = LocalDate.of(2026, 12, 13).toEpochDay()),
+            LegacyAttendance(personUuid = "person-3", dateEpochDay = LocalDate.of(2026, 12, 6).toEpochDay())
         )
         val period = ExportPeriod.Monthly(YearMonth.of(2026, 12))
         val rows = AttendanceSheetBuilder.buildRows(members, attendance, period)
@@ -327,7 +327,7 @@ class AttendanceSheetTest {
             member(1, "Maria Clara Santos", Profile.W, createdAt = 0L)
         )
         val attendance = listOf(
-            AttendanceRecord(memberId = 1, dateEpochDay = LocalDate.of(2026, 12, 6).toEpochDay())
+            LegacyAttendance(personUuid = "person-1", dateEpochDay = LocalDate.of(2026, 12, 6).toEpochDay())
         )
         val period = ExportPeriod.Monthly(YearMonth.of(2026, 12))
         val rows = AttendanceSheetBuilder.buildRows(members, attendance, period)
@@ -358,12 +358,12 @@ class AttendanceSheetTest {
     fun docxMultiPageContinuesNumbering() {
         val members = (1..25).map { i ->
             member(
-                i.toLong(), "Member %02d".format(i), Profile.M,
+                i, "Person %02d".format(i), Profile.M,
                 birthdate = LocalDate.of(1990, 1, i.coerceAtMost(28)), createdAt = 0L
             )
         }
         val attendance = members.map {
-            AttendanceRecord(memberId = it.id, dateEpochDay = LocalDate.of(2026, 12, 6).toEpochDay())
+            LegacyAttendance(personUuid = it.uuid, dateEpochDay = LocalDate.of(2026, 12, 6).toEpochDay())
         }
         val period = ExportPeriod.Monthly(YearMonth.of(2026, 12))
         val rows = AttendanceSheetBuilder.buildRows(members, attendance, period)
@@ -400,17 +400,17 @@ class AttendanceSheetTest {
         )
         val members = names.mapIndexed { index, (name, profile, birth) ->
             member(
-                (index + 1).toLong(), name, profile, birthdate = birth,
+                (index + 1), name, profile, birthdate = birth,
                 phone = if (birth != null) "0917 100 200${index}" else "",
                 createdAt = 0L
             )
         }
         val sundays = DateUtils.sundaysOf(YearMonth.of(2026, 12))
-        val attendance = mutableListOf<AttendanceRecord>()
+        val attendance = mutableListOf<LegacyAttendance>()
         members.forEachIndexed { idx, m ->
             sundays.forEachIndexed { weekIdx, date ->
                 if ((idx + weekIdx) % 3 != 0) {
-                    attendance += AttendanceRecord(memberId = m.id, dateEpochDay = date.toEpochDay())
+                    attendance += LegacyAttendance(personUuid = m.uuid, dateEpochDay = date.toEpochDay())
                 }
             }
         }
@@ -428,8 +428,8 @@ class AttendanceSheetTest {
     fun generatesThreePageSampleDocxForVisualCheck() {
         // 60 dummy members -> 3 printed pages (24 + 24 + 12), so page 2
         // and page 3 continuation can be inspected visually in Word.
-        val members = mutableListOf<Member>()
-        val attendance = mutableListOf<AttendanceRecord>()
+        val members = mutableListOf<Person>()
+        val attendance = mutableListOf<LegacyAttendance>()
         val sundays = DateUtils.sundaysOf(YearMonth.of(2026, 12))
         val surnames = listOf(
             "Dela Cruz", "Santos", "Reyes", "Garcia", "Mendoza",
@@ -443,13 +443,13 @@ class AttendanceSheetTest {
             birthdate: LocalDate?,
             phone: String
         ) {
-            val id = (members.size + 1).toLong()
+            val id = members.size + 1
             val fullName = "${firstNames[index % firstNames.size]} " +
                 surnames[index % surnames.size]
             members += member(id, fullName, profile, birthdate = birthdate, phone = phone, createdAt = 0L)
             sundays.forEachIndexed { weekIdx, date ->
                 if ((id.toInt() + weekIdx) % 3 != 0) {
-                    attendance += AttendanceRecord(memberId = id, dateEpochDay = date.toEpochDay())
+                    attendance += LegacyAttendance(personUuid = "person-$id", dateEpochDay = date.toEpochDay())
                 }
             }
         }

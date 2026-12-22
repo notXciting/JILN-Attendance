@@ -17,7 +17,7 @@ import ph.jiln.attendance.data.BackupFrequency
 import ph.jiln.attendance.data.AttendanceRecord
 import ph.jiln.attendance.data.BackupFileInfo
 import ph.jiln.attendance.data.BackupSummary
-import ph.jiln.attendance.data.Member
+import ph.jiln.attendance.data.Person
 import ph.jiln.attendance.data.QrScanResult
 import ph.jiln.attendance.export.ExportPeriod
 import ph.jiln.attendance.export.QrExportSpec
@@ -31,12 +31,25 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     val repository = AppRepository(application)
 
-    val members: StateFlow<List<Member>> = repository.members.stateIn(
+    val people: StateFlow<List<Person>> = repository.people.stateIn(
         viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList()
     )
+    val members: StateFlow<List<Person>> = people
     val attendance: StateFlow<List<AttendanceRecord>> = repository.attendance.stateIn(
         viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList()
     )
+    val gatherings: StateFlow<List<ph.jiln.attendance.data.Gathering>> =
+        repository.gatherings.stateIn(
+            viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList()
+        )
+    val locations: StateFlow<List<ph.jiln.attendance.data.Location>> =
+        repository.locations.stateIn(
+            viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList()
+        )
+    val gatheringTypes: StateFlow<List<ph.jiln.attendance.data.GatheringType>> =
+        repository.gatheringTypes.stateIn(
+            viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList()
+        )
     // Null until DataStore first emits, so the UI never flashes onboarding
     // defaults on cold start.
     val settings: StateFlow<AppSettings?> = repository.settings.stateIn(
@@ -203,22 +216,24 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    // ---------- Members ----------
+    // ---------- Members / people ----------
 
-    fun addMember(member: Member, onDone: ((Long) -> Unit)? = null) {
+    fun addPerson(person: Person, onDone: ((String) -> Unit)? = null) {
         viewModelScope.launch {
-            runCatching { repository.addMember(member) }
-                .onSuccess { id ->
-                    showMessage("${member.name} added.")
-                    onDone?.invoke(id)
+            runCatching { repository.addPerson(person) }
+                .onSuccess { uuid ->
+                    showMessage("${person.name} added.")
+                    onDone?.invoke(uuid)
                 }
                 .onFailure { showMessage(it.message ?: "Could not save member.") }
         }
     }
 
-    fun updateMember(member: Member, onDone: (() -> Unit)? = null) {
+    fun addMember(member: Person, onDone: ((String) -> Unit)? = null) = addPerson(member, onDone)
+
+    fun updatePerson(person: Person, onDone: (() -> Unit)? = null) {
         viewModelScope.launch {
-            runCatching { repository.updateMember(member) }
+            runCatching { repository.updatePerson(person) }
                 .onSuccess {
                     showMessage("Member updated.")
                     onDone?.invoke()
@@ -227,16 +242,18 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun setArchived(id: Long, archived: Boolean) {
+    fun updateMember(member: Person, onDone: (() -> Unit)? = null) = updatePerson(member, onDone)
+
+    fun setArchived(personUuid: String, archived: Boolean) {
         viewModelScope.launch {
-            runCatching { repository.setArchived(id, archived) }
+            runCatching { repository.setArchived(personUuid, archived) }
                 .onFailure { showMessage(it.message ?: "Could not update member.") }
         }
     }
 
-    fun deleteMember(id: Long, onDone: (() -> Unit)? = null) {
+    fun deletePerson(personUuid: String, onDone: (() -> Unit)? = null) {
         viewModelScope.launch {
-            runCatching { repository.deleteMember(id) }
+            runCatching { repository.deletePerson(personUuid) }
                 .onSuccess {
                     showMessage("Member deleted.")
                     onDone?.invoke()
@@ -245,10 +262,21 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    /** Issues a new QR token; previously printed cards for this member stop working. */
-    fun regenerateQr(memberId: Long, onDone: (() -> Unit)? = null) {
+    fun deleteMember(personUuid: String, onDone: (() -> Unit)? = null) =
+        deletePerson(personUuid, onDone)
+
+    fun promoteGuest(personUuid: String) {
         viewModelScope.launch {
-            runCatching { repository.regenerateQrToken(memberId) }
+            runCatching { repository.promoteGuest(personUuid) }
+                .onSuccess { showMessage("Guest promoted to member.") }
+                .onFailure { showMessage(it.message ?: "Could not promote guest.") }
+        }
+    }
+
+    /** Issues a new QR token; previously printed cards for this person stop working. */
+    fun regenerateQr(personUuid: String, onDone: (() -> Unit)? = null) {
+        viewModelScope.launch {
+            runCatching { repository.regenerateQrToken(personUuid) }
                 .onSuccess {
                     showMessage("QR code regenerated. Print a new card from the Export tab.")
                     onDone?.invoke()
@@ -257,24 +285,192 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    suspend fun findDuplicate(name: String, excludeId: Long): Member? =
-        repository.findDuplicate(name, excludeId)
+    suspend fun findDuplicate(name: String, excludeUuid: String): Person? =
+        repository.findDuplicate(name, excludeUuid)
 
-    fun checkDuplicateThen(name: String, excludeId: Long, callback: (Member?) -> Unit) {
+    fun checkDuplicateThen(name: String, excludeUuid: String, callback: (Person?) -> Unit) {
         viewModelScope.launch {
-            callback(runCatching { repository.findDuplicate(name, excludeId) }.getOrNull())
+            callback(runCatching { repository.findDuplicate(name, excludeUuid) }.getOrNull())
+        }
+    }
+
+    // ---------- Phase 4: sync & duplicate review ----------
+
+    fun setDeviceRole(role: String, assignedLocationUuid: String? = null) {
+        viewModelScope.launch {
+            repository.settingsRepository.setDeviceRole(role, assignedLocationUuid)
+            showMessage(if (role == "TEAM") "This phone is now a team phone." else "This phone is the main phone.")
+        }
+    }
+
+    fun setAssignedLocation(locationUuid: String) {
+        viewModelScope.launch {
+            repository.settingsRepository.setAssignedLocation(locationUuid)
+            showMessage("Assigned location updated.")
+        }
+    }
+
+    fun prepareSyncShare(callback: (File?, String?) -> Unit) {
+        viewModelScope.launch {
+            _busy.value = true
+            val result = runCatching {
+                withContext(Dispatchers.IO) { repository.writeSyncTempFile() }
+            }
+            _busy.value = false
+            result.onSuccess { file -> callback(file, null) }
+                .onFailure { error -> callback(null, error.message ?: "Could not prepare sync file.") }
+        }
+    }
+
+    fun summarizeSyncImport(uri: Uri, callback: (ph.jiln.attendance.data.SyncSummary?) -> Unit) {
+        viewModelScope.launch {
+            val summary = runCatching {
+                withContext(Dispatchers.IO) { repository.summarizeSyncImport(uri) }
+            }.getOrNull()
+            callback(summary)
+        }
+    }
+
+    fun applySyncImport(uri: Uri, callback: (ph.jiln.attendance.data.SyncSummary?) -> Unit) {
+        viewModelScope.launch {
+            _busy.value = true
+            val result = runCatching {
+                withContext(Dispatchers.IO) { repository.applySyncImport(uri) }
+            }
+            _busy.value = false
+            result.onSuccess { summary ->
+                showMessage("Sync applied.")
+                callback(summary)
+            }.onFailure { error ->
+                showMessage(error.message ?: "Sync import failed.")
+                callback(null)
+            }
+        }
+    }
+
+    fun loadDuplicateCandidates(callback: (List<Pair<Person, Person>>) -> Unit) {
+        viewModelScope.launch {
+            val list = runCatching {
+                withContext(Dispatchers.IO) { repository.duplicateCandidates() }
+            }.getOrDefault(emptyList())
+            callback(list)
+        }
+    }
+
+    fun combinePeople(survivorUuid: String, duplicateUuid: String, onDone: (() -> Unit)? = null) {
+        viewModelScope.launch {
+            runCatching { repository.combinePeople(survivorUuid, duplicateUuid) }
+                .onSuccess {
+                    showMessage("People combined.")
+                    onDone?.invoke()
+                }
+                .onFailure { showMessage(it.message ?: "Could not combine people.") }
+        }
+    }
+
+    // ---------- Phase 2: locations / types / gatherings ----------
+
+    fun saveLocation(location: ph.jiln.attendance.data.Location, onDone: (() -> Unit)? = null) {
+        viewModelScope.launch {
+            runCatching { repository.saveLocation(location) }
+                .onSuccess { showMessage("Location saved."); onDone?.invoke() }
+                .onFailure { showMessage(it.message ?: "Could not save location.") }
+        }
+    }
+
+    fun deleteLocation(locationUuid: String) {
+        viewModelScope.launch {
+            runCatching { repository.deleteLocation(locationUuid) }
+                .onSuccess { showMessage("Location removed.") }
+                .onFailure { showMessage(it.message ?: "Could not remove location.") }
+        }
+    }
+
+    fun saveGatheringType(type: ph.jiln.attendance.data.GatheringType, onDone: (() -> Unit)? = null) {
+        viewModelScope.launch {
+            runCatching { repository.saveGatheringType(type) }
+                .onSuccess { showMessage("Gathering type saved."); onDone?.invoke() }
+                .onFailure { showMessage(it.message ?: "Could not save gathering type.") }
+        }
+    }
+
+    fun deleteGatheringType(typeUuid: String) {
+        viewModelScope.launch {
+            runCatching { repository.deleteGatheringType(typeUuid) }
+                .onSuccess { showMessage("Gathering type removed.") }
+                .onFailure { showMessage(it.message ?: "Could not remove gathering type.") }
+        }
+    }
+
+    fun saveGathering(gathering: ph.jiln.attendance.data.Gathering, onDone: ((String) -> Unit)? = null) {
+        viewModelScope.launch {
+            runCatching { repository.saveGathering(gathering) }
+                .onSuccess { uuid -> showMessage("Gathering saved."); onDone?.invoke(uuid) }
+                .onFailure { showMessage(it.message ?: "Could not save gathering.") }
+        }
+    }
+
+    fun ensureSundayGathering(locationUuid: String, dateEpochDay: Long) {
+        viewModelScope.launch {
+            runCatching { repository.ensureSundayGathering(locationUuid, dateEpochDay) }
+        }
+    }
+
+    fun deleteGathering(gatheringUuid: String, onDone: (() -> Unit)? = null) {
+        viewModelScope.launch {
+            runCatching { repository.deleteGathering(gatheringUuid) }
+                .onSuccess { showMessage("Gathering removed."); onDone?.invoke() }
+                .onFailure { showMessage(it.message ?: "Could not remove gathering.") }
+        }
+    }
+
+    fun setAttendance(
+        personUuid: String,
+        gatheringUuid: String,
+        present: Boolean,
+        role: ph.jiln.attendance.data.AttendanceRole
+    ) {
+        viewModelScope.launch {
+            repository.setAttendanceInGathering(personUuid, gatheringUuid, present, role)
+        }
+    }
+
+    fun markAllInGathering(personUuids: List<String>, gatheringUuid: String) {
+        viewModelScope.launch {
+            repository.markAllPresentInGathering(personUuids, gatheringUuid)
+            showMessage("Everyone marked present.")
+        }
+    }
+
+    fun clearGathering(gatheringUuid: String) {
+        viewModelScope.launch {
+            repository.clearGathering(gatheringUuid)
+            showMessage("Attendance cleared for this gathering.")
+        }
+    }
+
+    /** Door scan for a specific gathering: marks [token]'s person present (idempotent). */
+    fun scanQrInGathering(
+        token: String,
+        gatheringUuid: String,
+        callback: (QrScanResult) -> Unit
+    ) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val result = runCatching { repository.scanQrTokenInGathering(token, gatheringUuid) }
+                .getOrElse { QrScanResult(ph.jiln.attendance.data.QrScanStatus.UNKNOWN) }
+            withContext(Dispatchers.Main) { callback(result) }
         }
     }
 
     // ---------- Attendance ----------
 
-    fun setPresent(memberId: Long, dateEpochDay: Long, present: Boolean) {
-        viewModelScope.launch { repository.setPresent(memberId, dateEpochDay, present) }
+    fun setPresent(personUuid: String, dateEpochDay: Long, present: Boolean) {
+        viewModelScope.launch { repository.setPresent(personUuid, dateEpochDay, present) }
     }
 
-    fun markAllPresent(memberIds: List<Long>, dateEpochDay: Long) {
+    fun markAllPresent(personUuids: List<String>, dateEpochDay: Long) {
         viewModelScope.launch {
-            repository.markAllPresent(memberIds, dateEpochDay)
+            repository.markAllPresent(personUuids, dateEpochDay)
             showMessage("Everyone marked present.")
         }
     }
@@ -321,6 +517,50 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     suspend fun loadReport(spec: ReportSpec): ReportDocument =
         withContext(Dispatchers.IO) { repository.buildReport(spec) }
 
+    suspend fun loadReportPresets(): List<ph.jiln.attendance.data.ReportPreset> =
+        withContext(Dispatchers.IO) { repository.listReportPresets() }
+
+    fun saveReportPreset(
+        name: String,
+        state: ph.jiln.attendance.report.ReportSetupState,
+        onDone: (() -> Unit)? = null
+    ) {
+        viewModelScope.launch {
+            runCatching { withContext(Dispatchers.IO) { repository.saveReportPreset(name, state) } }
+                .onSuccess { showMessage("Report preset saved."); onDone?.invoke() }
+                .onFailure { showMessage(it.message ?: "Could not save preset.") }
+        }
+    }
+
+    fun deleteReportPreset(uuid: String, onDone: (() -> Unit)? = null) {
+        viewModelScope.launch {
+            runCatching { withContext(Dispatchers.IO) { repository.deleteReportPreset(uuid) } }
+                .onSuccess { onDone?.invoke() }
+        }
+    }
+
+    fun exportEventList(
+        gatheringUuid: String,
+        format: ReportFormat,
+        onDone: ((String) -> Unit)? = null
+    ) {
+        viewModelScope.launch {
+            _busy.value = true
+            runCatching {
+                withContext(Dispatchers.IO) { repository.exportEventList(gatheringUuid, format) }
+            }
+                .onSuccess { fileName ->
+                    _busy.value = false
+                    showMessage("Event list saved: $fileName")
+                    onDone?.invoke(fileName)
+                }
+                .onFailure { error ->
+                    _busy.value = false
+                    showMessage(error.message ?: "Event list export failed.")
+                }
+        }
+    }
+
     fun exportReport(spec: ReportSpec, format: ReportFormat, onDone: ((String) -> Unit)? = null) {
         viewModelScope.launch {
             _busy.value = true
@@ -358,8 +598,14 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     // ---------- QR cards / stickers ----------
 
-    suspend fun loadQrMembers(spec: QrExportSpec): List<Member> =
+    suspend fun loadQrMembers(spec: QrExportSpec): List<Person> =
         withContext(Dispatchers.IO) { repository.loadQrMembers(spec) }
+
+    suspend fun loadQrCards(spec: QrExportSpec): List<Pair<Person, String>> =
+        withContext(Dispatchers.IO) { repository.loadQrCards(spec) }
+
+    suspend fun primaryTokenFor(personUuid: String): String? =
+        withContext(Dispatchers.IO) { repository.primaryTokenForPerson(personUuid) }
 
     fun exportQrCards(spec: QrExportSpec, onDone: ((String) -> Unit)? = null) {
         viewModelScope.launch {

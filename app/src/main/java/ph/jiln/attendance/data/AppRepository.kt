@@ -13,6 +13,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import ph.jiln.attendance.export.AttendanceSheetBuilder
 import ph.jiln.attendance.export.DocxWriter
@@ -27,12 +28,13 @@ import ph.jiln.attendance.report.ReportBuilder
 import ph.jiln.attendance.report.ReportCsv
 import ph.jiln.attendance.report.ReportDocument
 import ph.jiln.attendance.report.ReportFormat
+import ph.jiln.attendance.report.ReportLocationLabel
 import ph.jiln.attendance.report.ReportSpec
 import java.io.File
 import java.time.LocalDate
 import java.util.concurrent.atomic.AtomicBoolean
 
-/** Outcome of scanning one member QR code at the door. Scanning never toggles. */
+/** Outcome of scanning one person's QR code at the door. Scanning never toggles. */
 enum class QrScanStatus {
     /** Marked present by this scan. */
     PRESENT,
@@ -40,7 +42,7 @@ enum class QrScanStatus {
     /** Already marked present for the selected Sunday; nothing changed. */
     ALREADY_PRESENT,
 
-    /** Token belongs to an archived member; not marked. */
+    /** Token belongs to an archived person; not marked. */
     INACTIVE,
 
     /** Token not recognized (unknown, retired by regeneration, or not a JILN code). */
@@ -52,36 +54,53 @@ data class QrScanResult(
     val memberName: String? = null
 )
 
+/**
+ * Phase 1 repository: v3 schema underneath, existing main-church Sunday
+ * flows on top. One canonical Sunday gathering per date at Main Church.
+ * Existing QR token strings are never altered by normalization; missing
+ * tokens are newly generated only for people who have none.
+ */
 class AppRepository(private val context: Context) {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
-    private val database: JilnDatabase = Room.databaseBuilder(
-        context.applicationContext,
-        JilnDatabase::class.java,
-        "jiln_attendance.db"
-    ).addMigrations(JilnDatabase.MIGRATION_1_2)
-        .build()
+    private val database: JilnDatabase = run {
+        // Safety copy must succeed before Room opens/migrates.
+        DbSafetyCopier.copyBeforeMigrationIfNeeded(context.applicationContext)
+        Room.databaseBuilder(
+            context.applicationContext,
+            JilnDatabase::class.java,
+            DbSafetyCopier.DB_FILE_NAME
+        ).addMigrations(JilnDatabase.MIGRATION_1_2, JilnDatabase.MIGRATION_2_3)
+            .build()
+    }
 
     val settingsRepository = SettingsRepository(context)
     val backupManager = BackupManager(context)
 
     private val dirty = AtomicBoolean(false)
     private var backupJob: Job? = null
+    @Volatile private var cachedDeviceId: String? = null
 
     val settings: Flow<AppSettings> = settingsRepository.settings
-    val members: Flow<List<Member>> = database.memberDao().observeAll()
-    val attendance: Flow<List<AttendanceRecord>> = database.attendanceDao().observeAll()
 
-    /**
-     * One-time housekeeping right after (possible) v1→v2 migration: assign
-     * QR tokens to members that have none and re-derive birthdate-based
-     * profiles. Runs immediately; [awaitStartupNormalization] lets startup,
-     * scanning and card export wait for it so a freshly migrated member can
-     * never be scanned "unknown" just because housekeeping is still running.
-     */
+    /** Active (non-tombstoned) people, name-ordered as before. */
+    val people: Flow<List<Person>> = database.personDao().observeActive()
+        .map { list -> list.filter { it.deletedAt == null } }
+
+    // Back-compat aliases used by existing screens/tests during Phase 1.
+    val members: Flow<List<Person>> = people
+    val attendance: Flow<List<AttendanceRecord>> = database.attendanceDao().observeActive()
+    val gatherings: Flow<List<Gathering>> = database.gatheringDao().observeAll()
+        .map { list -> list.filter { it.deletedAt == null } }
+    val locations: Flow<List<Location>> = database.locationDao().observeAll()
+        .map { list -> list.filter { it.deletedAt == null } }
+    val gatheringTypes: Flow<List<GatheringType>> = database.gatheringTypeDao().observeAll()
+        .map { list -> list.filter { it.deletedAt == null } }
+
     private val startupNormalization: Deferred<Unit> = scope.async {
-        runCatching { normalizeAllMembers() }
+        runCatching { seedDefaultsIfNeeded() }
+        runCatching { normalizeAllPeople() }
         Unit
     }
 
@@ -89,51 +108,272 @@ class AppRepository(private val context: Context) {
         startupNormalization.await()
     }
 
-    // ---------- Members ----------
+    // ---------- identity / version helpers ----------
 
-    /**
-     * Applies [ProfileRules] plus token guarantees for a single write:
-     * birthdate-derived primary, sanitized FT/VISIT secondary, a valid QR
-     * token (preserving the member's existing token on edit), unique
-     * against every other member.
-     */
-    private suspend fun normalizedForWrite(member: Member): Member {
-        val existing = if (member.id > 0) database.memberDao().getById(member.id) else null
-        val withToken = member.copy(
-            qrToken = QrTokens.validTokenOrNull(member.qrToken)
-                ?: existing?.qrToken
-                ?: member.qrToken
-        )
-        var normalized = ProfileRules.normalize(withToken, LocalDate.now())
-        var token = normalized.qrToken
-        var guard = 0
-        while (token == null ||
-            database.memberDao().findByQrTokenExcluding(token, member.id) != null
-        ) {
-            token = QrTokens.generate()
-            guard++
-            if (guard > 100) break
-        }
-        if (token != normalized.qrToken) {
-            normalized = normalized.copy(qrToken = token)
-        }
-        return normalized
+    suspend fun deviceId(): String {
+        cachedDeviceId?.let { return it }
+        val generated = settingsRepository.ensureDeviceId()
+        cachedDeviceId = generated
+        return generated
     }
 
     /**
-     * Re-derives every member's birthdate-based profile and fills in any
-     * missing/invalid/duplicate QR tokens. Returns how many rows changed.
-     * Runs once at startup (post-migration) and before QR card exports.
+     * Bumps this device's counter in [currentVector] and returns the new
+     * encoded vector plus the counter value used.
      */
-    suspend fun normalizeAllMembers(today: LocalDate = LocalDate.now()): Int {
-        val all = database.memberDao().getAllOnce().sortedBy { it.id }
-        val normalized = ProfileRules.normalizeCollection(all, today)
+    private suspend fun bumpedVector(current: Map<String, Long>): Pair<String, Long> {
+        val device = deviceId()
+        val base = current[device] ?: 0L
+        val next = settingsRepository.bumpLocalCounter(base)
+        val updated = current.toMutableMap()
+        updated[device] = next
+        return VersionVector.encode(updated) to next
+    }
+
+    suspend fun seedDefaultsIfNeeded() {
+        val now = System.currentTimeMillis()
+        database.withTransaction {
+            if (database.locationDao().getAllOnce().isEmpty()) {
+                database.locationDao().insertAll(
+                    listOf(
+                        Location.mainChurch(now),
+                        Location(uuid = SyncIds.topasSogodUuid, name = "Topas Sogod", sortOrder = 1, createdAt = now, updatedAt = now, versionVector = VersionVector.encode(mapOf(LEGACY_DEVICE_ID to 1L))),
+                        Location(uuid = SyncIds.stoDomingoUuid, name = "Sto. Domingo", sortOrder = 2, createdAt = now, updatedAt = now, versionVector = VersionVector.encode(mapOf(LEGACY_DEVICE_ID to 1L))),
+                        Location(uuid = SyncIds.dolorosaUuid, name = "Dolorosa", sortOrder = 3, createdAt = now, updatedAt = now, versionVector = VersionVector.encode(mapOf(LEGACY_DEVICE_ID to 1L)))
+                    )
+                )
+            }
+            if (database.gatheringTypeDao().getAllOnce().isEmpty()) {
+                database.gatheringTypeDao().insertAll(GatheringType.defaults(now))
+            }
+        }
+    }
+
+    /** Creates the canonical Sunday gathering for a location/date if it does not exist yet. */
+    suspend fun ensureSundayGathering(locationUuid: String, dateEpochDay: Long): Gathering {
+        seedDefaultsIfNeeded()
+        val canonicalUuid = SyncIds.sundayGatheringUuid(locationUuid, dateEpochDay)
+        val existing = database.gatheringDao().getByUuid(canonicalUuid)
+        if (existing != null && existing.deletedAt == null) return existing
+        val now = System.currentTimeMillis()
+        val device = deviceId()
+        val (vector, _) = bumpedVector(existing?.versionMap ?: emptyMap())
+        val gathering = Gathering(
+            uuid = canonicalUuid,
+            typeUuid = SyncIds.sundayServiceTypeUuid,
+            locationUuid = locationUuid,
+            dateEpochDay = dateEpochDay,
+            timeMinutes = null,
+            title = "Sunday Service",
+            notes = "",
+            createdAt = existing?.createdAt ?: now,
+            updatedAt = now,
+            updatedByDevice = device,
+            versionVector = vector,
+            deletedAt = null
+        )
+        database.gatheringDao().upsert(gathering)
+        markDirtyAndScheduleBackup()
+        return gathering
+    }
+
+    suspend fun mainSundayGathering(dateEpochDay: Long): Gathering {
+        seedDefaultsIfNeeded()
+        val uuid = SyncIds.sundayGatheringUuid(SyncIds.mainChurchUuid, dateEpochDay)
+        database.gatheringDao().getByUuid(uuid)?.let { return it }
+        val gathering = Gathering.mainSundayService(dateEpochDay, System.currentTimeMillis())
+        database.gatheringDao().upsert(gathering)
+        return gathering
+    }
+
+    // ---------- Phase 2: locations, types, gatherings ----------
+
+    suspend fun saveLocation(location: Location): String {
+        val now = System.currentTimeMillis()
+        val device = deviceId()
+        seedDefaultsIfNeeded()
+        val existingUuid = location.uuid.takeIf { it.isNotBlank() }
+        val existing = existingUuid?.let { database.locationDao().getByUuid(it) }
+        val (vector, _) = bumpedVector(existing?.versionMap ?: location.versionMap)
+        val stored = location.copy(
+            uuid = existing?.uuid ?: SyncIds.newUuid(),
+            createdAt = existing?.createdAt ?: if (location.createdAt == 0L) now else location.createdAt,
+            updatedAt = now,
+            updatedByDevice = device,
+            versionVector = vector,
+            deletedAt = if (existing == null) null else existing.deletedAt
+        )
+        database.locationDao().upsert(stored)
+        markDirtyAndScheduleBackup()
+        return stored.uuid
+    }
+
+    /** Soft-delete (tombstone) a location; history stays readable. */
+    suspend fun deleteLocation(locationUuid: String) {
+        val existing = database.locationDao().getByUuid(locationUuid) ?: return
+        val now = System.currentTimeMillis()
+        val device = deviceId()
+        val (vector, _) = bumpedVector(existing.versionMap)
+        database.locationDao().upsert(
+            existing.copy(deletedAt = now, updatedAt = now, updatedByDevice = device, versionVector = vector)
+        )
+        markDirtyAndScheduleBackup()
+    }
+
+    suspend fun saveGatheringType(type: GatheringType): String {
+        val now = System.currentTimeMillis()
+        val device = deviceId()
+        seedDefaultsIfNeeded()
+        val existingUuid = type.uuid.takeIf { it.isNotBlank() }
+        val existing = existingUuid?.let { database.gatheringTypeDao().getByUuid(it) }
+        val (vector, _) = bumpedVector(existing?.versionMap ?: type.versionMap)
+        val stored = type.copy(
+            uuid = existing?.uuid ?: SyncIds.newUuid(),
+            createdAt = existing?.createdAt ?: if (type.createdAt == 0L) now else type.createdAt,
+            updatedAt = now,
+            updatedByDevice = device,
+            versionVector = vector,
+            deletedAt = if (existing == null) null else existing.deletedAt
+        )
+        database.gatheringTypeDao().upsert(stored)
+        markDirtyAndScheduleBackup()
+        return stored.uuid
+    }
+
+    suspend fun deleteGatheringType(typeUuid: String) {
+        val existing = database.gatheringTypeDao().getByUuid(typeUuid) ?: return
+        val now = System.currentTimeMillis()
+        val device = deviceId()
+        val (vector, _) = bumpedVector(existing.versionMap)
+        database.gatheringTypeDao().upsert(
+            existing.copy(deletedAt = now, updatedAt = now, updatedByDevice = device, versionVector = vector)
+        )
+        markDirtyAndScheduleBackup()
+    }
+
+    /**
+     * Creates or updates a gathering. For Sunday Service, the first service
+     * at a location+date gets the deterministic canonical UUID; additional
+     * services are random. Moving a canonical gathering to another
+     * location/date frees the old canonical ID (old row is tombstoned under
+     * it) and the moved gathering gets a fresh random UUID.
+     */
+    suspend fun saveGathering(gathering: Gathering): String {
+        seedDefaultsIfNeeded()
+        val now = System.currentTimeMillis()
+        val device = deviceId()
+        val type = database.gatheringTypeDao().getByUuid(gathering.typeUuid)
+        val isSunday = type?.isSundayService == true
+        val existingUuid = gathering.uuid.takeIf { it.isNotBlank() }
+        val existing = existingUuid?.let { database.gatheringDao().getByUuid(it) }
+
+        // Rows currently holding the canonical slot for the target date.
+        val occupants = database.gatheringDao()
+            .getActiveForLocationDate(gathering.locationUuid, gathering.dateEpochDay)
+        val canonicalUuid = SyncIds.sundayGatheringUuid(gathering.locationUuid, gathering.dateEpochDay)
+        val occupiedByOther = occupants.any { it.uuid == canonicalUuid && it.uuid != existingUuid } ||
+            (database.gatheringDao().getByUuid(canonicalUuid)?.deletedAt == null &&
+                occupants.any { it.uuid == canonicalUuid })
+
+        val resolvedUuid = if (isSunday) {
+            SyncIds.uuidForSundayGathering(
+                existingUuid = existing?.uuid,
+                existingLocationUuid = existing?.locationUuid,
+                existingDateEpochDay = existing?.dateEpochDay,
+                locationUuid = gathering.locationUuid,
+                dateEpochDay = gathering.dateEpochDay,
+                canonicalOccupiedByOther = occupiedByOther
+            )
+        } else {
+            existing?.uuid ?: SyncIds.newUuid()
+        }
+        val movedFromCanonical = existing != null && isSunday &&
+            existing.uuid == SyncIds.sundayGatheringUuid(existing.locationUuid, existing.dateEpochDay) &&
+            (existing.locationUuid != gathering.locationUuid || existing.dateEpochDay != gathering.dateEpochDay)
+
+        val (vector, _) = bumpedVector(existing?.versionMap ?: gathering.versionMap)
+        database.withTransaction {
+            if (movedFromCanonical) {
+                // Tombstone the canonical row so the slot is freed and the
+                // old ID can never be silently overwritten by the move.
+                database.gatheringDao().upsert(
+                    existing.copy(
+                        deletedAt = now, updatedAt = now,
+                        updatedByDevice = device, versionVector = vector
+                    )
+                )
+            }
+            database.gatheringDao().upsert(
+                gathering.copy(
+                    uuid = resolvedUuid,
+                    createdAt = if (movedFromCanonical) now else (existing?.createdAt ?: gathering.createdAt.takeIf { it != 0L } ?: now),
+                    updatedAt = now,
+                    updatedByDevice = device,
+                    versionVector = vector,
+                    deletedAt = null
+                )
+            )
+        }
+        markDirtyAndScheduleBackup()
+        return resolvedUuid
+    }
+
+    /** Soft-delete a gathering; its attendance rows are tombstoned too. */
+    suspend fun deleteGathering(gatheringUuid: String) {
+        val existing = database.gatheringDao().getByUuid(gatheringUuid) ?: return
+        val now = System.currentTimeMillis()
+        val device = deviceId()
+        database.withTransaction {
+            val (gVector, _) = bumpedVector(existing.versionMap)
+            database.gatheringDao().upsert(
+                existing.copy(deletedAt = now, updatedAt = now, updatedByDevice = device, versionVector = gVector)
+            )
+            for (row in database.attendanceDao().getActiveForGathering(gatheringUuid)) {
+                val (vector, _) = bumpedVector(row.versionMap)
+                database.attendanceDao().upsert(
+                    row.copy(updatedAt = now, updatedByDevice = device, versionVector = vector, deletedAt = now)
+                )
+            }
+        }
+        markDirtyAndScheduleBackup()
+    }
+
+    suspend fun getGathering(gatheringUuid: String): Gathering? =
+        database.gatheringDao().getByUuid(gatheringUuid)
+
+    suspend fun gatheringsForDate(locationUuid: String, dateEpochDay: Long): List<Gathering> =
+        database.gatheringDao().getActiveForLocationDate(locationUuid, dateEpochDay)
+            .filter { it.deletedAt == null }
+
+    // ---------- People ----------
+    // Existing screens call these with Person objects and UUID strings in Phase 1.
+
+    suspend fun normalizeAllPeople(today: LocalDate = LocalDate.now()): Int {
+        val device = runCatching { deviceId() }.getOrDefault(LEGACY_DEVICE_ID)
+        val all = database.personDao().getActiveOnce()
+        if (all.isEmpty()) return 0
+        val existingTokens = database.personQrTokenDao().getActiveOnce()
+            .groupBy { it.personUuid }
+        val (normalized, tokens) = ProfileRules.normalizeCollectionWithTokens(
+            people = all,
+            today = today,
+            existingTokens = existingTokens,
+            now = System.currentTimeMillis(),
+            deviceId = device
+        )
         var changed = 0
         val now = System.currentTimeMillis()
         database.withTransaction {
+            // Preserve existing tokens exactly; only insert missing rows.
+            val existingTokenStrings = database.personQrTokenDao().getAllOnce().map { it.token }.toSet()
+            for (token in tokens) {
+                if (token.token !in existingTokenStrings) {
+                    database.personQrTokenDao().insert(token)
+                }
+            }
             for ((before, after) in all.zip(normalized)) {
                 if (before != after) {
-                    database.memberDao().update(after.copy(updatedAt = now))
+                    database.personDao().update(after.copy(updatedAt = now))
                     changed++
                 }
             }
@@ -142,94 +382,282 @@ class AppRepository(private val context: Context) {
         return changed
     }
 
-    suspend fun addMember(member: Member): Long {
-        val id = database.memberDao().insert(normalizedForWrite(member))
-        markDirtyAndScheduleBackup()
-        return id
-    }
+    /** Back-compat name used during Phase 1. */
+    suspend fun normalizeAllMembers(today: LocalDate = LocalDate.now()): Int =
+        normalizeAllPeople(today)
 
-    suspend fun updateMember(member: Member) {
-        val normalized = normalizedForWrite(member)
-        database.memberDao().update(normalized.copy(updatedAt = System.currentTimeMillis()))
-        markDirtyAndScheduleBackup()
-    }
-
-    /**
-     * Issues a brand-new QR token for [memberId]. Every previously printed
-     * card/sticker for that member stops working immediately.
-     */
-    suspend fun regenerateQrToken(memberId: Long) {
-        val member = database.memberDao().getById(memberId) ?: return
-        var token = QrTokens.generate()
-        var guard = 0
-        while (database.memberDao().findByQrTokenExcluding(token, memberId) != null && guard < 100) {
-            token = QrTokens.generate()
-            guard++
+    suspend fun addPerson(person: Person): String {
+        val now = System.currentTimeMillis()
+        val device = deviceId()
+        val normalized = ProfileRules.normalize(person, LocalDate.now())
+        var stored = normalized.copy(
+            uuid = normalized.uuid.ifBlank { SyncIds.newUuid() },
+            createdAt = if (normalized.createdAt == 0L) now else normalized.createdAt,
+            updatedAt = now,
+            updatedByDevice = device,
+            versionVector = bumpedVector(normalized.versionMap).first
+        )
+        // Ensure at least one QR token without touching existing ones.
+        val existing = database.personQrTokenDao().getActiveForPerson(stored.uuid)
+        database.withTransaction {
+            database.personDao().insert(stored)
+            if (existing.isEmpty()) {
+                database.personQrTokenDao().insert(
+                    PersonQrToken(
+                        token = QrTokens.generate(),
+                        personUuid = stored.uuid,
+                        isPrimary = true,
+                        createdAt = now,
+                        updatedAt = now,
+                        updatedByDevice = device,
+                        versionVector = VersionVector.encode(mapOf(device to 1L))
+                    )
+                )
+            }
         }
-        val normalized = ProfileRules.normalize(member, LocalDate.now())
-        database.memberDao().update(
-            normalized.copy(qrToken = token, updatedAt = System.currentTimeMillis())
+        markDirtyAndScheduleBackup()
+        return stored.uuid
+    }
+
+    suspend fun updatePerson(person: Person) {
+        val now = System.currentTimeMillis()
+        val device = deviceId()
+        val existing = database.personDao().getByUuid(person.uuid) ?: return
+        val normalized = ProfileRules.normalize(person, LocalDate.now())
+        val (vector, _) = bumpedVector(existing.versionMap)
+        database.personDao().update(
+            normalized.copy(
+                uuid = existing.uuid,
+                createdAt = existing.createdAt,
+                updatedAt = now,
+                updatedByDevice = device,
+                versionVector = vector,
+                // Local edits never resurrect a tombstone here; restore/sync
+                // handle undelete explicitly in later phases.
+                deletedAt = existing.deletedAt,
+                mergedIntoUuid = existing.mergedIntoUuid
+            )
+        )
+        // Guarantee a token for people created before tokens existed,
+        // preserving any existing token strings.
+        if (database.personQrTokenDao().getActiveForPerson(person.uuid).isEmpty()) {
+            database.personQrTokenDao().insert(
+                PersonQrToken(
+                    token = QrTokens.generate(),
+                    personUuid = person.uuid,
+                    isPrimary = true,
+                    createdAt = now,
+                    updatedAt = now,
+                    updatedByDevice = device,
+                    versionVector = VersionVector.encode(mapOf(device to 1L))
+                )
+            )
+        }
+        markDirtyAndScheduleBackup()
+    }
+
+    suspend fun regenerateQrToken(personUuid: String) {
+        val person = database.personDao().getByUuid(personUuid) ?: return
+        val now = System.currentTimeMillis()
+        val device = deviceId()
+        val (vector, _) = bumpedVector(person.versionMap)
+        database.withTransaction {
+            // Retire every active token for this person (tombstone), then
+            // issue one fresh primary token. Old printed cards stop working.
+            val active = database.personQrTokenDao().getActiveForPerson(personUuid)
+            for (row in active) {
+                database.personQrTokenDao().insert(
+                    row.copy(deletedAt = now, updatedAt = now, updatedByDevice = device, versionVector = vector)
+                )
+            }
+            database.personQrTokenDao().insert(
+                PersonQrToken(
+                    token = QrTokens.generate(),
+                    personUuid = personUuid,
+                    isPrimary = true,
+                    createdAt = now,
+                    updatedAt = now,
+                    updatedByDevice = device,
+                    versionVector = vector
+                )
+            )
+            database.personDao().update(
+                ProfileRules.normalize(person, LocalDate.now()).copy(
+                    updatedAt = now, updatedByDevice = device, versionVector = vector
+                )
+            )
+        }
+        markDirtyAndScheduleBackup()
+    }
+
+    suspend fun setArchived(personUuid: String, archived: Boolean) {
+        val now = System.currentTimeMillis()
+        val device = deviceId()
+        val existing = database.personDao().getByUuid(personUuid) ?: return
+        val (vector, _) = bumpedVector(existing.versionMap)
+        database.personDao().setArchived(
+            uuid = personUuid,
+            archived = archived,
+            archivedAt = if (archived) now else null,
+            updatedAt = now,
+            updatedByDevice = device,
+            versionVector = vector
         )
         markDirtyAndScheduleBackup()
     }
 
-    suspend fun setArchived(id: Long, archived: Boolean) {
+    /** Phase 1 tombstones the person (no hard delete, no attendance cascade). */
+    suspend fun deletePerson(personUuid: String) {
         val now = System.currentTimeMillis()
-        database.memberDao().setArchived(id, archived, if (archived) now else null, now)
+        val device = deviceId()
+        val existing = database.personDao().getByUuid(personUuid) ?: return
+        val (vector, _) = bumpedVector(existing.versionMap)
+        database.personDao().update(
+            existing.copy(
+                deletedAt = now,
+                updatedAt = now,
+                updatedByDevice = device,
+                versionVector = vector
+            )
+        )
         markDirtyAndScheduleBackup()
     }
 
-    suspend fun deleteMember(id: Long) {
-        database.memberDao().deleteById(id)
-        markDirtyAndScheduleBackup()
+    suspend fun getPerson(personUuid: String): Person? =
+        database.personDao().getByUuid(personUuid)
+
+    /** Promotes a GUEST to MEMBER keeping UUID, QR tokens and attendance history. */
+    suspend fun promoteGuest(personUuid: String) {
+        val existing = database.personDao().getByUuid(personUuid) ?: return
+        if (!existing.isGuest) return
+        val promoted = existing.copy(
+            status = PersonStatus.MEMBER.name,
+            homeLocationUuid = existing.homeLocationUuid ?: SyncIds.mainChurchUuid
+        )
+        updatePerson(promoted)
     }
 
-    suspend fun getMember(id: Long): Member? = database.memberDao().getById(id)
+    suspend fun findDuplicate(name: String, excludeUuid: String): Person? =
+        database.personDao().findDuplicate(name.trim(), excludeUuid)
 
-    suspend fun findDuplicate(name: String, excludeId: Long): Member? =
-        database.memberDao().findDuplicate(name.trim(), excludeId)
+    // ---------- Attendance (Phase 1: canonical Main Sunday gathering) ----------
 
-    // ---------- Attendance ----------
+    suspend fun setPresent(personUuid: String, dateEpochDay: Long, present: Boolean) {
+        val gathering = mainSundayGathering(dateEpochDay)
+        setAttendanceInGathering(personUuid, gathering.uuid, present, AttendanceRole.ATTENDEE)
+    }
 
-    suspend fun setPresent(memberId: Long, dateEpochDay: Long, present: Boolean) {
-        if (present) {
-            database.attendanceDao().insert(
-                AttendanceRecord(memberId = memberId, dateEpochDay = dateEpochDay)
+    suspend fun setAttendanceInGathering(
+        personUuid: String,
+        gatheringUuid: String,
+        present: Boolean,
+        role: AttendanceRole
+    ) {
+        // Never write attendance for a gathering row that does not exist yet.
+        if (database.gatheringDao().getByUuid(gatheringUuid) == null) return
+        val now = System.currentTimeMillis()
+        val device = deviceId()
+        val uuid = SyncIds.attendanceUuid(personUuid, gatheringUuid)
+        val existing = database.attendanceDao().getByPersonAndGathering(personUuid, gatheringUuid)
+        if (existing == null) {
+            if (!present) return
+            val (vector, _) = bumpedVector(emptyMap())
+            database.attendanceDao().upsert(
+                AttendanceRecord(
+                    uuid = uuid,
+                    personUuid = personUuid,
+                    gatheringUuid = gatheringUuid,
+                    role = role.name,
+                    createdAt = now,
+                    updatedAt = now,
+                    updatedByDevice = device,
+                    versionVector = vector
+                )
             )
         } else {
-            database.attendanceDao().delete(memberId, dateEpochDay)
+            val (vector, _) = bumpedVector(existing.versionMap)
+            database.attendanceDao().upsert(
+                existing.copy(
+                    uuid = existing.uuid,
+                    role = if (present) role.name else existing.role,
+                    updatedAt = now,
+                    updatedByDevice = device,
+                    versionVector = vector,
+                    deletedAt = if (present) null else now
+                )
+            )
         }
         markDirtyAndScheduleBackup()
     }
 
-    suspend fun markAllPresent(memberIds: List<Long>, dateEpochDay: Long) {
-        val records = memberIds.map { AttendanceRecord(memberId = it, dateEpochDay = dateEpochDay) }
-        database.attendanceDao().insertAll(records)
+    suspend fun markAllPresent(personUuids: List<String>, dateEpochDay: Long) {
+        val gathering = mainSundayGathering(dateEpochDay)
+        markAllPresentInGathering(personUuids, gathering.uuid)
+    }
+
+    suspend fun markAllPresentInGathering(personUuids: List<String>, gatheringUuid: String) {
+        val now = System.currentTimeMillis()
+        val device = deviceId()
+        database.withTransaction {
+            for (personUuid in personUuids) {
+                val existing = database.attendanceDao()
+                    .getByPersonAndGathering(personUuid, gatheringUuid)
+                val (vector, _) = bumpedVector(existing?.versionMap ?: emptyMap())
+                database.attendanceDao().upsert(
+                    AttendanceRecord(
+                        uuid = SyncIds.attendanceUuid(personUuid, gatheringUuid),
+                        personUuid = personUuid,
+                        gatheringUuid = gatheringUuid,
+                        role = existing?.takeIf { it.deletedAt == null }?.role ?: AttendanceRole.ATTENDEE.name,
+                        createdAt = existing?.createdAt ?: now,
+                        updatedAt = now,
+                        updatedByDevice = device,
+                        versionVector = vector,
+                        deletedAt = null
+                    )
+                )
+            }
+        }
         markDirtyAndScheduleBackup()
     }
 
-    /**
-     * Door scan: looks the member up by QR token and marks them present for
-     * [dateEpochDay] in one transaction. A repeat scan reports
-     * [QrScanStatus.ALREADY_PRESENT] and never toggles the mark off (the
-     * insert-ignore against the unique member+date index makes this
-     * race-proof even if the same card is scanned twice in a row).
-     */
     suspend fun scanQrToken(token: String, dateEpochDay: Long): QrScanResult {
+        val gathering = mainSundayGathering(dateEpochDay)
+        return scanQrTokenInGathering(token, gathering.uuid)
+    }
+
+    suspend fun scanQrTokenInGathering(token: String, gatheringUuid: String): QrScanResult {
         awaitStartupNormalization()
         return database.withTransaction {
-            val member = database.memberDao().findByQrToken(token)
+            val tokenRow = database.personQrTokenDao().findActiveByToken(token)
                 ?: return@withTransaction QrScanResult(QrScanStatus.UNKNOWN)
-            if (member.isArchived) {
-                return@withTransaction QrScanResult(QrScanStatus.INACTIVE, member.name)
+            val person = database.personDao().getByUuid(tokenRow.personUuid)
+                ?: return@withTransaction QrScanResult(QrScanStatus.UNKNOWN)
+            if (person.isArchived || person.deletedAt != null) {
+                return@withTransaction QrScanResult(QrScanStatus.INACTIVE, person.name)
             }
-            val inserted = database.attendanceDao().insertIfAbsent(
-                AttendanceRecord(memberId = member.id, dateEpochDay = dateEpochDay)
-            )
-            if (inserted == -1L) {
-                QrScanResult(QrScanStatus.ALREADY_PRESENT, member.name)
+            val existing = database.attendanceDao()
+                .getByPersonAndGathering(person.uuid, gatheringUuid)
+            if (existing != null && existing.deletedAt == null) {
+                QrScanResult(QrScanStatus.ALREADY_PRESENT, person.name)
             } else {
-                QrScanResult(QrScanStatus.PRESENT, member.name)
+                val now = System.currentTimeMillis()
+                val device = deviceId()
+                val (vector, _) = bumpedVector(existing?.versionMap ?: emptyMap())
+                database.attendanceDao().upsert(
+                    AttendanceRecord(
+                        uuid = SyncIds.attendanceUuid(person.uuid, gatheringUuid),
+                        personUuid = person.uuid,
+                        gatheringUuid = gatheringUuid,
+                        role = AttendanceRole.ATTENDEE.name,
+                        createdAt = existing?.createdAt ?: now,
+                        updatedAt = now,
+                        updatedByDevice = device,
+                        versionVector = vector,
+                        deletedAt = null
+                    )
+                )
+                QrScanResult(QrScanStatus.PRESENT, person.name)
             }
         }.also { result ->
             if (result.status == QrScanStatus.PRESENT) markDirtyAndScheduleBackup()
@@ -237,7 +665,249 @@ class AppRepository(private val context: Context) {
     }
 
     suspend fun clearDate(dateEpochDay: Long) {
-        database.attendanceDao().deleteByDate(dateEpochDay)
+        val gathering = database.gatheringDao()
+            .getByUuid(SyncIds.sundayGatheringUuid(SyncIds.mainChurchUuid, dateEpochDay))
+            ?: return
+        clearGathering(gathering.uuid)
+    }
+
+    /** Tombstones every active attendance row in this gathering. */
+    suspend fun clearGathering(gatheringUuid: String) {
+        val now = System.currentTimeMillis()
+        val device = deviceId()
+        database.withTransaction {
+            for (row in database.attendanceDao().getActiveForGathering(gatheringUuid)) {
+                val (vector, _) = bumpedVector(row.versionMap)
+                database.attendanceDao().upsert(
+                    row.copy(updatedAt = now, updatedByDevice = device, versionVector = vector, deletedAt = now)
+                )
+            }
+        }
+        markDirtyAndScheduleBackup()
+    }
+
+    // ---------- Phase 4: sync & duplicate review ----------
+
+    private suspend fun localFullSyncPayload(): SyncPayload {
+        seedDefaultsIfNeeded()
+        val current = settingsRepository.settings.first()
+        val role = current.deviceRole ?: "MAIN"
+        val epoch = settingsRepository.getOrCreateSyncEpoch()
+        return SyncPayload(
+            sourceDeviceId = deviceId(),
+            sourceDeviceName = when (role) {
+                "TEAM" -> current.assignedLocationUuid?.let { loc ->
+                    database.locationDao().getByUuid(loc)?.name?.let { "Team phone · $it" }
+                } ?: "Team phone"
+                else -> "Main phone"
+            },
+            sourceRole = role,
+            sourceAssignedLocationUuid = current.assignedLocationUuid,
+            syncEpoch = epoch,
+            locations = database.locationDao().getAllOnce(),
+            gatheringTypes = database.gatheringTypeDao().getAllOnce(),
+            people = database.personDao().getAllOnce(),
+            qrTokens = database.personQrTokenDao().getAllOnce(),
+            gatherings = database.gatheringDao().getAllOnce(),
+            attendance = database.attendanceDao().getAllOnce()
+        )
+    }
+
+    /** Export payload: main sends all; a team phone sends its own location's gatherings/attendance plus people/tokens. */
+    suspend fun buildSyncExportPayload(): SyncPayload {
+        val payload = localFullSyncPayload()
+        val current = settingsRepository.settings.first()
+        if (payload.sourceRole == "TEAM" && current.assignedLocationUuid != null) {
+            val loc = current.assignedLocationUuid
+            val allowedGatherings = payload.gatherings.filter { it.locationUuid == loc }
+            val allowedIds = allowedGatherings.map { it.uuid }.toSet()
+            return payload.copy(
+                gatherings = allowedGatherings,
+                attendance = payload.attendance.filter { it.gatheringUuid in allowedIds }
+            )
+        }
+        return payload
+    }
+
+    suspend fun writeSyncTempFile(): File {
+        val payload = buildSyncExportPayload()
+        val json = SyncCodec.build(payload)
+        val dir = File(context.cacheDir, "shared_reports")
+        if (!dir.exists()) dir.mkdirs()
+        val stamp = java.time.LocalDateTime.now()
+            .format(java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd_HHmmss"))
+        val role = payload.sourceRole.lowercase()
+        val file = File(dir, "JILN_Sync_${role}_$stamp.json")
+        file.writeText(json)
+        return file
+    }
+
+    private suspend fun mergeSyncText(text: String): SyncMergeOutcome {
+        val incoming = SyncCodec.parse(text)
+        val local = localFullSyncPayload()
+        val current = settingsRepository.settings.first()
+        return SyncMerger.merge(
+            local = local,
+            incoming = incoming,
+            nowMillis = System.currentTimeMillis(),
+            currentRole = current.deviceRole ?: "MAIN",
+            localAssignedLocationUuid = current.assignedLocationUuid,
+            localEpoch = current.syncEpoch,
+            localBaselineLoaded = current.teamBaselineLoaded
+        )
+    }
+
+    suspend fun summarizeSyncImport(uri: Uri): SyncSummary =
+        mergeSyncText(FolderAccess.readText(context, uri)).summary
+
+    private suspend fun replaceFromSync(payload: SyncPayload) {
+        database.withTransaction {
+            database.attendanceDao().deleteAll()
+            database.personQrTokenDao().deleteAll()
+            database.gatheringDao().deleteAll()
+            database.personDao().deleteAll()
+            database.gatheringTypeDao().deleteAll()
+            database.locationDao().deleteAll()
+            database.locationDao().insertAll(payload.locations)
+            database.gatheringTypeDao().insertAll(payload.gatheringTypes)
+            database.personDao().insertAll(payload.people)
+            database.personQrTokenDao().insertAll(payload.qrTokens)
+            database.gatheringDao().insertAll(payload.gatherings)
+            database.attendanceDao().insertAll(payload.attendance)
+        }
+    }
+
+    /** Applies a sync file as a MERGE (never wipes missing records). */
+    suspend fun applySyncImport(uri: Uri): SyncSummary {
+        val text = FolderAccess.readText(context, uri)
+        val current = settingsRepository.settings.first()
+        val outcome = mergeSyncText(text)
+        val summary = outcome.summary
+        if (current.hasFolder) {
+            runCatching { writeBackupNow() }
+        }
+        val role = current.deviceRole ?: "MAIN"
+        if (summary.requiresBaselineRefresh && role == "TEAM") {
+            // Main phone was restored/reset (or this is a fresh team phone):
+            // replace the local synced baseline with main's snapshot.
+            val baseline = SyncMerger.baselineRefreshData(outcome.incomingRaw, current.assignedLocationUuid)
+            replaceFromSync(baseline)
+            settingsRepository.setSyncMeta(
+                epoch = baseline.syncEpoch,
+                baselineLoaded = true,
+                needsRefresh = false
+            )
+        } else {
+            replaceFromSync(outcome.merged)
+            if (role == "MAIN") settingsRepository.getOrCreateSyncEpoch()
+            if (role == "TEAM" && outcome.incomingRaw.sourceRole == "MAIN") {
+                settingsRepository.setSyncMeta(
+                    epoch = outcome.merged.syncEpoch,
+                    baselineLoaded = true,
+                    needsRefresh = false
+                )
+            }
+        }
+        // Never reuse own vector counters seen in imported records.
+        val device = deviceId()
+        val maxOwn = listOf(
+            outcome.merged.locations, outcome.merged.people, outcome.merged.qrTokens,
+            outcome.merged.gatherings, outcome.merged.attendance
+        ).flatMap { list ->
+            list.flatMap { item ->
+                (item as? Person)?.versionMap?.entries.orEmpty() +
+                    (item as? Location)?.versionMap?.entries.orEmpty() +
+                    (item as? Gathering)?.versionMap?.entries.orEmpty() +
+                    (item as? AttendanceRecord)?.versionMap?.entries.orEmpty() +
+                    (item as? PersonQrToken)?.versionMap?.entries.orEmpty() +
+                    (item as? GatheringType)?.versionMap?.entries.orEmpty()
+            }
+        }.filter { it.key == device }.maxOfOrNull { it.value } ?: 0L
+        settingsRepository.raiseLocalCounter(maxOwn)
+        dirty.set(true)
+        scheduleAutoBackup()
+        return summary
+    }
+
+    suspend fun duplicateCandidates(): List<Pair<Person, Person>> =
+        SyncMerger.duplicateCandidates(database.personDao().getActiveOnce())
+
+    /**
+     * Combines a confirmed duplicate into [survivorUuid]: reassigns QR
+     * tokens and attendance history (merging duplicate marks for the same
+     * gathering), tombstones the duplicate with mergedIntoUuid so later
+     * sync files using the old id are redirected.
+     */
+    suspend fun combinePeople(survivorUuid: String, duplicateUuid: String) {
+        if (survivorUuid == duplicateUuid) return
+        val survivor = database.personDao().getByUuid(survivorUuid) ?: return
+        val duplicate = database.personDao().getByUuid(duplicateUuid) ?: return
+        if (survivor.deletedAt != null || duplicate.deletedAt != null) return
+        val now = System.currentTimeMillis()
+        val device = deviceId()
+        database.withTransaction {
+            // QR tokens -> survivor (keep both cards working).
+            val dupTokens = database.personQrTokenDao().getAllOnce().filter { it.personUuid == duplicateUuid }
+            for (t in dupTokens) {
+                val (vv, _) = bumpedVector(t.versionMap)
+                database.personQrTokenDao().insert(
+                    t.copy(
+                        personUuid = survivorUuid,
+                        updatedAt = now,
+                        updatedByDevice = device,
+                        versionVector = vv
+                    )
+                )
+            }
+            // Attendance -> canonical survivor+gathering rows.
+            val dupAttendance = database.attendanceDao().getAllOnce().filter { it.personUuid == duplicateUuid }
+            for (row in dupAttendance) {
+                val newUuid = SyncIds.attendanceUuid(survivorUuid, row.gatheringUuid)
+                val existing = database.attendanceDao()
+                    .getByPersonAndGathering(survivorUuid, row.gatheringUuid)
+                if (existing == null) {
+                    val (vv, _) = bumpedVector(row.versionMap)
+                    database.attendanceDao().upsert(
+                        row.copy(
+                            uuid = newUuid, personUuid = survivorUuid,
+                            updatedAt = now, updatedByDevice = device, versionVector = vv
+                        )
+                    )
+                } else {
+                    val same = existing.roleEnum == row.roleEnum && existing.deletedAt == row.deletedAt
+                    val existingMeta = VersionedMeta(
+                        existing.versionMap, existing.updatedAt, existing.updatedByDevice, existing.deletedAt
+                    )
+                    val rowMeta = VersionedMeta(
+                        row.versionMap, row.updatedAt, row.updatedByDevice, row.deletedAt
+                    )
+                    val res = VersionMerge.decide(existingMeta, rowMeta, same, now)
+                    val winnerRole = if (res.chooseIncoming) row.roleEnum else existing.roleEnum
+                    val winnerDeleted = if (res.chooseIncoming) row.deletedAt else existing.deletedAt
+                    database.attendanceDao().upsert(
+                        existing.copy(
+                            role = winnerRole.name,
+                            deletedAt = winnerDeleted,
+                            updatedAt = now,
+                            updatedByDevice = device,
+                            versionVector = VersionVector.encode(res.joinedVersionVector)
+                        )
+                    )
+                }
+                if (row.uuid != newUuid) database.attendanceDao().deleteByUuid(row.uuid)
+            }
+            // Tombstone duplicate with redirect alias.
+            val (dupVv, _) = bumpedVector(duplicate.versionMap)
+            database.personDao().update(
+                duplicate.copy(
+                    deletedAt = now,
+                    mergedIntoUuid = survivorUuid,
+                    updatedAt = now,
+                    updatedByDevice = device,
+                    versionVector = dupVv
+                )
+            )
+        }
         markDirtyAndScheduleBackup()
     }
 
@@ -248,7 +918,6 @@ class AppRepository(private val context: Context) {
         scheduleAutoBackup()
     }
 
-    /** A settings-only change (appearance/backup options) so the next auto-backup captures it. */
     fun markSettingsChanged() = markDirtyAndScheduleBackup()
 
     private fun scheduleAutoBackup() {
@@ -270,16 +939,10 @@ class AppRepository(private val context: Context) {
         runCatching { writeBackupNow() }
     }
 
-    /**
-     * Called when the app opens. For Daily/Weekly frequencies this takes
-     * the scheduled backup if one is due (first open of the day/week),
-     * without needing any background service.
-     */
     suspend fun checkScheduledBackup() {
         runAutoBackup()
     }
 
-    /** Deletes older backups in Backups/ beyond the configured retention. */
     suspend fun pruneToRetention() {
         val current = settingsRepository.settings.first()
         val folderUri = current.folderUriString ?: return
@@ -288,15 +951,26 @@ class AppRepository(private val context: Context) {
         FolderAccess.pruneOldBackups(context, backupsDir, keep = current.keepBackups)
     }
 
-    /** Immediate backup. Returns the file name written. */
+    suspend fun snapshotPayload(): BackupPayload {
+        val epoch = settingsRepository.getOrCreateSyncEpoch()
+        return BackupPayload(
+            version = BackupManager.CURRENT_VERSION,
+            locations = database.locationDao().getAllOnce(),
+            gatheringTypes = database.gatheringTypeDao().getAllOnce(),
+            people = database.personDao().getAllOnce(),
+            qrTokens = database.personQrTokenDao().getAllOnce(),
+            gatherings = database.gatheringDao().getAllOnce(),
+            attendance = database.attendanceDao().getAllOnce(),
+            syncEpoch = epoch
+        )
+    }
+
     suspend fun writeBackupNow(): String {
         val current = settingsRepository.settings.first()
         val folderUri = current.folderUriString
             ?: throw BackupException("No backup folder selected yet. Choose a folder in Settings.")
-        val membersOnce = database.memberDao().getAllOnce()
-        val attendanceOnce = database.attendanceDao().getAllOnce()
         val fileName = backupManager.writeBackupToTree(
-            folderUri, membersOnce, attendanceOnce, keep = current.keepBackups, settings = current
+            folderUri, snapshotPayload(), keep = current.keepBackups, settings = current
         )
         dirty.set(false)
         settingsRepository.recordBackup(System.currentTimeMillis(), fileName)
@@ -305,8 +979,6 @@ class AppRepository(private val context: Context) {
 
     fun backupsInFolderBlocking(folderUriString: String): List<BackupFileInfo> {
         val tree = FolderAccess.tree(context, folderUriString) ?: return emptyList()
-        // New backups live in Backups/; the root listing keeps backups made
-        // by older versions (written directly in the chosen folder) visible.
         val backupsDir = FolderAccess.childDirectory(context, tree, BackupManager.BACKUPS_DIR)
         val fromBackups = FolderAccess.listBackups(context, backupsDir)
         val fromRoot = if (backupsDir.uri == tree.uri) emptyList()
@@ -333,34 +1005,126 @@ class AppRepository(private val context: Context) {
     /**
      * Replaces all current data with the backup contents. A safety backup of
      * the current data is written first when a folder is available.
+     * Device identity/role/assignment are local-only and never overwritten.
+     * On the main device a restore mints a new sync epoch (Phase 4 will use
+     * it to reject stale team files); on a team device it requires a fresh
+     * main baseline before recording again.
      */
     suspend fun restoreFromUri(uri: Uri) {
         val text = backupManager.readBackupFile(uri)
         val payload = backupManager.parseBackup(text)
-        // Restored members go through the same rules as any write: old
-        // backups (no tokens, single profile) gain fresh tokens and
-        // birthdate-derived primaries; duplicates are re-issued tokens.
-        val members = ProfileRules.normalizeCollection(payload.members, LocalDate.now())
-        val records = payload.attendance
-
-        runCatching {
-            if (settingsRepository.settings.first().hasFolder) {
-                writeBackupNow()
-            }
+        val hasFolder = settingsRepository.settings.first().hasFolder
+        if (hasFolder) {
+            // Safety backup is mandatory here: fail restore if it cannot be
+            // written, rather than silently proceeding without one.
+            writeBackupNow()
         }
+
+        // Normalize profiles (existing valid tokens are kept verbatim).
+        val existingByPerson = payload.qrTokens
+            .filter { it.deletedAt == null }
+            .groupBy { it.personUuid }
+        val device = deviceId()
+        val (normalizedPeople, normalizedTokens) = ProfileRules.normalizeCollectionWithTokens(
+            people = payload.people,
+            today = LocalDate.now(),
+            existingTokens = existingByPerson,
+            now = System.currentTimeMillis(),
+            deviceId = device
+        )
+        // Retain tombstoned token rows too so revocations survive restore.
+        val tombstonedTokens = payload.qrTokens.filter { it.deletedAt != null }
+        val finalTokens = (normalizedTokens + tombstonedTokens).distinctBy { it.token }
 
         database.withTransaction {
             database.attendanceDao().deleteAll()
-            database.memberDao().deleteAll()
-            database.memberDao().insertAll(members)
-            database.attendanceDao().insertAll(records)
+            database.personQrTokenDao().deleteAll()
+            database.gatheringDao().deleteAll()
+            database.personDao().deleteAll()
+            database.gatheringTypeDao().deleteAll()
+            database.locationDao().deleteAll()
+            database.locationDao().insertAll(payload.locations.ifEmpty { listOf(Location.mainChurch()) })
+            database.gatheringTypeDao().insertAll(
+                payload.gatheringTypes.ifEmpty { GatheringType.defaults() }
+            )
+            database.personDao().insertAll(normalizedPeople)
+            database.personQrTokenDao().insertAll(finalTokens)
+            database.gatheringDao().insertAll(payload.gatherings)
+            database.attendanceDao().insertAll(payload.attendance)
         }
         payload.settings?.let { settingsRepository.applyBackupSettings(it) }
+
+        // Keep the local counter ahead of anything restored for this device.
+        val maxOwn = payload.people.flatMap { it.versionMap.entries }
+            .filter { it.key == device }.maxOfOrNull { it.value } ?: 0L
+        settingsRepository.raiseLocalCounter(maxOwn)
+
+        // Restore/epoch handling (Phase 1 records the state; Phase 4 enforces
+        // the full team refresh / stale-file rejection UI).
+        val role = settingsRepository.settings.first().deviceRole
+        if (role == "TEAM") {
+            settingsRepository.setSyncMeta(
+                epoch = payload.syncEpoch,
+                baselineLoaded = false,
+                needsRefresh = true
+            )
+        } else {
+            settingsRepository.regenerateSyncEpoch()
+        }
         dirty.set(true)
         scheduleAutoBackup()
     }
 
-    // ---------- Export ----------
+    // ---------- Export helpers (Phase 5: location/event scoping) ----------
+
+    /**
+     * Builds legacy (date-only) inputs for a location's Sunday-service
+     * gatherings. Guests are included for Sunday sheets/reports; serving
+     * marks are excluded unless [includeServing] is set.
+     */
+    private suspend fun legacyData(
+        locationUuid: String?,
+        sundayOnly: Boolean = true,
+        gatheringUuid: String? = null,
+        includeServing: Boolean = false,
+        includeGuests: Boolean = true,
+        homeLocationOnly: Boolean = false
+    ): Pair<List<Person>, List<LegacyAttendance>> {
+        seedDefaultsIfNeeded()
+        val loc = locationUuid ?: SyncIds.mainChurchUuid
+        val sundayTypeUuids = database.gatheringTypeDao().getAllOnce()
+            .filter { it.deletedAt == null && it.isSundayService }
+            .map { it.uuid }.toSet()
+        val gatherings = database.gatheringDao().getAllOnce()
+            .filter {
+                it.deletedAt == null &&
+                    it.locationUuid == loc &&
+                    (gatheringUuid == null || it.uuid == gatheringUuid) &&
+                    (!sundayOnly || gatheringUuid != null || it.typeUuid in sundayTypeUuids)
+            }
+            .associateBy { it.uuid }
+        val people = database.personDao().getAllOnce().filter { person ->
+            person.deletedAt == null &&
+                (includeGuests || !person.isGuest) &&
+                (!homeLocationOnly || person.homeLocationUuid == loc || person.homeLocationUuid == null)
+        }
+        val legacy = database.attendanceDao().getActiveOnce()
+            .filter { includeServing || !it.isServing }
+            .mapNotNull { record ->
+                val gathering = gatherings[record.gatheringUuid] ?: return@mapNotNull null
+                LegacyAttendance(personUuid = record.personUuid, dateEpochDay = gathering.dateEpochDay)
+            }
+        return people to legacy
+    }
+
+    private suspend fun sheetLegacyData(period: ExportPeriod): Pair<List<Person>, List<LegacyAttendance>> =
+        legacyData(
+            locationUuid = period.locationUuid,
+            sundayOnly = true,
+            gatheringUuid = period.gatheringUuid,
+            includeServing = false,
+            includeGuests = true
+        )
 
     suspend fun exportDocx(period: ExportPeriod): String {
         val current = settingsRepository.settings.first()
@@ -369,9 +1133,8 @@ class AppRepository(private val context: Context) {
         val tree = FolderAccess.tree(context, folderUri)
             ?: throw BackupException("The selected folder is no longer available. Please choose it again in Settings.")
 
-        val membersOnce = database.memberDao().getAllOnce()
-        val attendanceOnce = database.attendanceDao().getAllOnce()
-        val rows = AttendanceSheetBuilder.buildRows(membersOnce, attendanceOnce, period)
+        val (people, legacyAttendance) = sheetLegacyData(period)
+        val rows = AttendanceSheetBuilder.buildRows(people, legacyAttendance, period)
         val pages = AttendanceSheetBuilder.chunkPages(rows)
 
         val templateBytes = context.assets.open("JILN_Attendance_Sheet.docx").use { it.readBytes() }
@@ -390,22 +1153,166 @@ class AppRepository(private val context: Context) {
     }
 
     suspend fun buildSheetRows(period: ExportPeriod): List<ph.jiln.attendance.export.SheetRow> {
-        val membersOnce = database.memberDao().getAllOnce()
-        val attendanceOnce = database.attendanceDao().getAllOnce()
-        return AttendanceSheetBuilder.buildRows(membersOnce, attendanceOnce, period)
+        val (people, legacyAttendance) = sheetLegacyData(period)
+        return AttendanceSheetBuilder.buildRows(people, legacyAttendance, period)
     }
 
-    // ---------- Reports ----------
+    /** Authoritative location label from the DB (renames/deletes reflected). */
+    private suspend fun resolveReportSpec(spec: ReportSpec): ReportSpec {
+        seedDefaultsIfNeeded()
+        val locations = database.locationDao().getAllOnce()
+        return spec.copy(locationLabel = ReportLocationLabel.forSpec(spec, locations))
+    }
 
     suspend fun buildReport(spec: ReportSpec): ReportDocument {
-        val membersOnce = database.memberDao().getAllOnce()
-        val attendanceOnce = database.attendanceDao().getAllOnce()
-        return ReportBuilder.build(
-            spec = spec,
-            members = membersOnce,
-            attendance = attendanceOnce,
-            today = java.time.LocalDate.now()
+        val resolvedSpec = resolveReportSpec(spec)
+        val today = LocalDate.now()
+        if (resolvedSpec.kind == ph.jiln.attendance.report.ReportKind.OVERALL) {
+            seedDefaultsIfNeeded()
+            return ph.jiln.attendance.report.OverallReportBuilder.build(
+                spec = resolvedSpec,
+                people = database.personDao().getAllOnce(),
+                gatherings = database.gatheringDao().getAllOnce(),
+                locations = database.locationDao().getAllOnce(),
+                types = database.gatheringTypeDao().getAllOnce(),
+                attendance = database.attendanceDao().getAllOnce(),
+                generatedAtMillis = today.atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
+            )
+        }
+        val locationUuid = resolvedSpec.locationUuid ?: SyncIds.mainChurchUuid
+        val isRoster = resolvedSpec.kind == ph.jiln.attendance.report.ReportKind.ROSTER
+        val (people, legacyAttendance) = legacyData(
+            locationUuid = locationUuid,
+            sundayOnly = true,
+            includeServing = resolvedSpec.includeServing,
+            includeGuests = true,
+            homeLocationOnly = isRoster
         )
+        return ReportBuilder.build(
+            spec = resolvedSpec,
+            members = people,
+            attendance = legacyAttendance,
+            today = today
+        )
+    }
+
+    /** Event name list marked Member or Guest (PDF/CSV), including roles. */
+    suspend fun buildEventList(gatheringUuid: String): ReportDocument {
+        seedDefaultsIfNeeded()
+        val gathering = database.gatheringDao().getByUuid(gatheringUuid)
+            ?: throw BackupException("Gathering not found.")
+        val location = database.locationDao().getByUuid(gathering.locationUuid)
+        val type = database.gatheringTypeDao().getByUuid(gathering.typeUuid)
+        val people = database.personDao().getAllOnce().filter { it.deletedAt == null }.associateBy { it.uuid }
+        val records = database.attendanceDao().getActiveOnce()
+            .filter { it.gatheringUuid == gatheringUuid }
+            .mapNotNull { record -> people[record.personUuid]?.let { it to record } }
+            .sortedWith(compareBy({ it.first.name.lowercase() }))
+        val rows = records.mapIndexed { index, (person, record) ->
+            listOf(
+                (index + 1).toString(),
+                person.name,
+                if (person.isGuest) "Guest" else "Member",
+                if (record.isServing) "Serving" else "Attendee",
+                person.phone.ifBlank { "—" }
+            )
+        }
+        val membersCount = records.count { !it.first.isGuest && !it.second.isServing }
+        val guestsCount = records.count { it.first.isGuest }
+        val servingCount = records.count { it.second.isServing }
+        val date = DateUtils.fromEpochDay(gathering.dateEpochDay)
+        return ReportDocument(
+            kind = ph.jiln.attendance.report.ReportKind.OVERALL,
+            title = "Attendance List — ${gathering.title}",
+            subtitle = buildString {
+                append(DateUtils.formatDisplay(date))
+                append(" · ").append(location?.name ?: "Location")
+                append(" · ").append(type?.name ?: "Gathering")
+            },
+            generatedAtMillis = System.currentTimeMillis(),
+            sections = listOf(
+                ph.jiln.attendance.report.KpiSection(
+                    listOf(
+                        ph.jiln.attendance.report.Kpi("Total listed", records.size.toString()),
+                        ph.jiln.attendance.report.Kpi("Members", membersCount.toString()),
+                        ph.jiln.attendance.report.Kpi("Guests", guestsCount.toString()),
+                        ph.jiln.attendance.report.Kpi("Serving", servingCount.toString())
+                    )
+                ),
+                if (rows.isEmpty()) {
+                    ph.jiln.attendance.report.ParagraphSection("No one is listed for this gathering yet.")
+                } else {
+                    ph.jiln.attendance.report.TableSection(
+                        title = "Name list",
+                        headers = listOf("No.", "Name", "Member/Guest", "Role", "Cellphone"),
+                        rows = rows,
+                        columnWeights = listOf(0.5f, 2.2f, 1.1f, 0.9f, 1.2f),
+                        aligns = listOf(
+                            ph.jiln.attendance.report.CellAlign.CENTER,
+                            ph.jiln.attendance.report.CellAlign.LEFT,
+                            ph.jiln.attendance.report.CellAlign.CENTER,
+                            ph.jiln.attendance.report.CellAlign.CENTER,
+                            ph.jiln.attendance.report.CellAlign.LEFT
+                        )
+                    )
+                }
+            ),
+            footnotes = listOf("Guests are marked Guest and included on event lists; serving team members are labelled Serving."),
+            glossary = listOf(
+                ph.jiln.attendance.report.GlossaryEntry("Total listed", "Everyone marked for this gathering, attendees and serving team combined."),
+                ph.jiln.attendance.report.GlossaryEntry("Members", "Non-guest people marked as Attendee (serving team members are not counted here)."),
+                ph.jiln.attendance.report.GlossaryEntry("Guests", "Guest-status people marked for this gathering, attendee or serving."),
+                ph.jiln.attendance.report.GlossaryEntry("Serving", "People marked with the Serving role instead of Attendee."),
+                ph.jiln.attendance.report.GlossaryEntry("Member/Guest", "Whether the person is a member or a guest in the app."),
+                ph.jiln.attendance.report.GlossaryEntry("Role", "Attendee (came to the gathering) or Serving (team member serving that day)."),
+                ph.jiln.attendance.report.GlossaryEntry("Cellphone", "The person's phone number on file; “—” means none recorded.")
+            ),
+            locationLabel = location?.name
+        )
+    }
+
+    suspend fun exportEventList(gatheringUuid: String, format: ReportFormat): String {
+        val current = settingsRepository.settings.first()
+        val folderUri = current.folderUriString
+            ?: throw BackupException("No export folder selected yet. Choose a folder in Settings.")
+        val tree = FolderAccess.tree(context, folderUri)
+            ?: throw BackupException("The selected folder is no longer available. Please choose it again in Settings.")
+        val document = buildEventList(gatheringUuid)
+        val bytes = when (format) {
+            ReportFormat.PDF -> PdfWriter.write(document, loadLogoBitmap())
+            ReportFormat.CSV -> ReportCsv.write(document)
+        }
+        val gathering = database.gatheringDao().getByUuid(gatheringUuid)
+        val safeTitle = (gathering?.title ?: "Event").trim().replace(Regex("[^A-Za-z0-9]+"), "_").trim('_')
+        val locationName = gathering?.let { database.locationDao().getByUuid(it.locationUuid)?.name }
+        val safeLocation = ReportLocationLabel.fileSafe(locationName ?: "Location")
+        val date = gathering?.let { DateUtils.fromEpochDay(it.dateEpochDay) } ?: LocalDate.now()
+        val fileName = "JILN_Event_${safeTitle}_${safeLocation}_${date}.${format.extension}"
+        val exportsDir = FolderAccess.childDirectory(context, tree, BackupManager.EXPORTS_DIR)
+        val uri = FolderAccess.createOrReplaceFile(context, exportsDir, format.mimeType, fileName)
+        FolderAccess.writeBytes(context, uri, bytes)
+        return fileName
+    }
+
+    // ---------- Report presets (Phase 6) ----------
+
+    suspend fun listReportPresets(): List<ReportPreset> = database.reportPresetDao().getAllOnce()
+
+    suspend fun saveReportPreset(name: String, state: ph.jiln.attendance.report.ReportSetupState): ReportPreset {
+        val now = System.currentTimeMillis()
+        val preset = ReportPreset(
+            uuid = SyncIds.newPresetUuid(),
+            name = name.trim().ifBlank { "Preset" },
+            specJson = ReportPresetCodec.encode(state),
+            createdAt = now,
+            updatedAt = now
+        )
+        database.reportPresetDao().upsert(preset)
+        return preset
+    }
+
+    suspend fun deleteReportPreset(uuid: String) {
+        database.reportPresetDao().deleteByUuid(uuid)
     }
 
     private fun loadLogoBitmap(): android.graphics.Bitmap? =
@@ -415,7 +1322,6 @@ class AppRepository(private val context: Context) {
             }
         }.getOrNull()
 
-    /** Renders a report to bytes in the chosen format (for share/export). */
     suspend fun reportBytes(spec: ReportSpec, format: ReportFormat): ByteArray {
         val document = buildReport(spec)
         return when (format) {
@@ -424,10 +1330,6 @@ class AppRepository(private val context: Context) {
         }
     }
 
-    /**
-     * Writes a report into the Exports subfolder of the chosen folder.
-     * Returns the file name written.
-     */
     suspend fun exportReport(spec: ReportSpec, format: ReportFormat): String {
         val current = settingsRepository.settings.first()
         val folderUri = current.folderUriString
@@ -435,46 +1337,56 @@ class AppRepository(private val context: Context) {
         val tree = FolderAccess.tree(context, folderUri)
             ?: throw BackupException("The selected folder is no longer available. Please choose it again in Settings.")
 
-        val bytes = reportBytes(spec, format)
+        val resolvedSpec = resolveReportSpec(spec)
+        val bytes = reportBytes(resolvedSpec, format)
         val exportsDir = FolderAccess.childDirectory(context, tree, BackupManager.EXPORTS_DIR)
-        val fileName = spec.fileName(format)
+        val fileName = resolvedSpec.fileName(format)
         val uri = FolderAccess.createOrReplaceFile(context, exportsDir, format.mimeType, fileName)
         FolderAccess.writeBytes(context, uri, bytes)
         return fileName
     }
 
-    /**
-     * Writes a temporary copy of a report into the app cache for sharing via
-     * FileProvider. Returns the file (caller turns it into a content URI).
-     */
     suspend fun writeReportTempFile(spec: ReportSpec, format: ReportFormat): File {
-        val bytes = reportBytes(spec, format)
+        val resolvedSpec = resolveReportSpec(spec)
+        val bytes = reportBytes(resolvedSpec, format)
         val dir = File(context.cacheDir, "shared_reports")
         if (!dir.exists()) dir.mkdirs()
-        val file = File(dir, spec.fileName(format))
+        val file = File(dir, resolvedSpec.fileName(format))
         file.writeBytes(bytes)
         return file
     }
 
     // ---------- QR cards / stickers ----------
 
-    /**
-     * Active members selected for [spec] (optional profile filter matches
-     * either check), alphabetical, with profiles/tokens guaranteed current.
-     */
-    suspend fun loadQrMembers(spec: QrExportSpec): List<Member> {
+    suspend fun loadQrMembers(spec: QrExportSpec): List<Person> {
         awaitStartupNormalization()
-        normalizeAllMembers()
-        val all = database.memberDao().getAllOnce()
-        return QrCardSelection.select(all, spec)
+        normalizeAllPeople()
+        val people = database.personDao().getActiveOnce()
+        return QrCardSelection.select(people, spec)
     }
+
+    suspend fun loadQrCards(spec: QrExportSpec): List<Pair<Person, String>> {
+        awaitStartupNormalization()
+        normalizeAllPeople()
+        val people = database.personDao().getActiveOnce()
+        val tokens = database.personQrTokenDao().getActiveOnce()
+        return QrCardSelection.selectWithTokens(people, tokens, spec)
+    }
+
+    suspend fun primaryTokenForPerson(personUuid: String): String? = primaryTokenFor(personUuid)
+
+    private suspend fun primaryTokenFor(personUuid: String): String? =
+        database.personQrTokenDao().getPrimaryForPerson(personUuid)?.token
+            ?: database.personQrTokenDao().getActiveForPerson(personUuid).firstOrNull()?.token
 
     suspend fun qrCardBytes(spec: QrExportSpec): ByteArray {
         val members = loadQrMembers(spec)
-        return QrCardPdfWriter.write(members, spec.layout, loadLogoBitmap())
+        val cards = members.mapNotNull { person ->
+            primaryTokenFor(person.uuid)?.let { person to it }
+        }
+        return QrCardPdfWriter.write(cards, spec.layout, loadLogoBitmap())
     }
 
-    /** Writes the ID-card/sticker PDF into the Exports subfolder. Returns the file name. */
     suspend fun exportQrCards(spec: QrExportSpec): String {
         val current = settingsRepository.settings.first()
         val folderUri = current.folderUriString
@@ -490,10 +1402,6 @@ class AppRepository(private val context: Context) {
         return fileName
     }
 
-    /**
-     * Writes one PNG per selected member into Exports/[folder], each rendered
-     * with the same card/sticker layout as the PDF. Returns the folder name.
-     */
     suspend fun exportQrCardImages(spec: QrExportSpec): String {
         val current = settingsRepository.settings.first()
         val folderUri = current.folderUriString
@@ -506,16 +1414,18 @@ class AppRepository(private val context: Context) {
         val exportsDir = FolderAccess.childDirectory(context, tree, BackupManager.EXPORTS_DIR)
         val baseDir = FolderAccess.childDirectory(context, exportsDir, QrCardImageFiles.folderName(spec))
         val logo = loadLogoBitmap()
-        members.forEachIndexed { index, member ->
-            val bytes = QrCardImageWriter.writeCard(member, spec.layout, logo)
-            val fileName = QrCardImageFiles.imageName(index, member)
+        val cards = members.mapNotNull { person ->
+            primaryTokenFor(person.uuid)?.let { person to it }
+        }
+        cards.forEachIndexed { index, (person, token) ->
+            val bytes = QrCardImageWriter.writeCard(person, token, spec.layout, logo)
+            val fileName = QrCardImageFiles.imageName(index, person)
             val uri = FolderAccess.createOrReplaceFile(context, baseDir, "image/png", fileName)
             FolderAccess.writeBytes(context, uri, bytes)
         }
         return QrCardImageFiles.folderName(spec)
     }
 
-    /** Temporary QR-card PDF in the shared cache folder (for the share sheet). */
     suspend fun writeQrCardsTempFile(spec: QrExportSpec): File {
         val bytes = qrCardBytes(spec)
         val dir = File(context.cacheDir, "shared_reports")
@@ -524,4 +1434,12 @@ class AppRepository(private val context: Context) {
         file.writeBytes(bytes)
         return file
     }
+}
+
+/** Legacy date-based attendance view fed to the existing builders in Phase 1. */
+data class LegacyAttendance(
+    val personUuid: String,
+    val dateEpochDay: Long
+) {
+    val memberUuid: String get() = personUuid
 }

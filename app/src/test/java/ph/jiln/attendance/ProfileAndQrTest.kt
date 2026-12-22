@@ -4,9 +4,10 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import ph.jiln.attendance.data.AttendanceRecord
 import ph.jiln.attendance.data.Gender
-import ph.jiln.attendance.data.Member
+import ph.jiln.attendance.data.LegacyAttendance
+import ph.jiln.attendance.data.Person
+import ph.jiln.attendance.data.PersonQrToken
 import ph.jiln.attendance.data.Profile
 import ph.jiln.attendance.data.ProfileRules
 import ph.jiln.attendance.data.QrTokens
@@ -34,8 +35,8 @@ class ProfileAndQrTest {
     private val tokenC = "C".repeat(22)
 
     private fun member(
-        id: Long = 1,
-        name: String = "Test Member",
+        id: Int = 1,
+        name: String = "Test Person",
         profile: Profile = Profile.YA,
         secondary: Profile? = null,
         birthdate: LocalDate? = null,
@@ -44,8 +45,8 @@ class ProfileAndQrTest {
         qrToken: String? = tokenA,
         isArchived: Boolean = false,
         createdAt: Long = 0L
-    ) = Member(
-        id = id,
+    ) = Person(
+        uuid = "person-$id",
         name = name,
         phone = "",
         birthdateEpochDay = birthdate?.toEpochDay(),
@@ -53,30 +54,33 @@ class ProfileAndQrTest {
         gender = gender?.name,
         profile = profile.code,
         secondaryProfile = secondary?.code,
-        qrToken = qrToken,
         isArchived = isArchived,
         createdAt = createdAt,
         updatedAt = createdAt
     )
 
-    private fun ageMember(age: Int, gender: Gender? = null, profile: Profile = Profile.YA) =
+    private fun agePerson(age: Int, gender: Gender? = null, profile: Profile = Profile.YA) =
         member(profile = profile, birthdate = today.minusYears(age.toLong()), gender = gender)
 
-    private fun normalize(m: Member) = ProfileRules.normalize(m, today) { tokenB }
+    private fun normalize(m: Person) = ProfileRules.normalize(m, today)
+
+    private fun tokenRow(person: Person, token: String?) = token?.let {
+        PersonQrToken(token = it, personUuid = person.uuid, isPrimary = true)
+    }
 
     // ------------------------------------------------------------- profiles
 
     @Test
     fun birthdateDerivesPrimaryAtEveryBandBoundary() {
-        assertEquals(Profile.KIDS, normalize(ageMember(2)).profileEnum)
-        assertEquals(Profile.KIDS, normalize(ageMember(3)).profileEnum)
-        assertEquals(Profile.KIDS, normalize(ageMember(12)).profileEnum)
-        assertEquals(Profile.KKB, normalize(ageMember(13)).profileEnum)
-        assertEquals(Profile.KKB, normalize(ageMember(22)).profileEnum)
-        assertEquals(Profile.YA, normalize(ageMember(23)).profileEnum)
-        assertEquals(Profile.YA, normalize(ageMember(35)).profileEnum)
-        assertEquals(Profile.M, normalize(ageMember(36, Gender.MALE)).profileEnum)
-        assertEquals(Profile.W, normalize(ageMember(36, Gender.FEMALE)).profileEnum)
+        assertEquals(Profile.KIDS, normalize(agePerson(2)).profileEnum)
+        assertEquals(Profile.KIDS, normalize(agePerson(3)).profileEnum)
+        assertEquals(Profile.KIDS, normalize(agePerson(12)).profileEnum)
+        assertEquals(Profile.KKB, normalize(agePerson(13)).profileEnum)
+        assertEquals(Profile.KKB, normalize(agePerson(22)).profileEnum)
+        assertEquals(Profile.YA, normalize(agePerson(23)).profileEnum)
+        assertEquals(Profile.YA, normalize(agePerson(35)).profileEnum)
+        assertEquals(Profile.M, normalize(agePerson(36, Gender.MALE)).profileEnum)
+        assertEquals(Profile.W, normalize(agePerson(36, Gender.FEMALE)).profileEnum)
     }
 
     @Test
@@ -91,17 +95,22 @@ class ProfileAndQrTest {
     fun adultWithoutGenderKeepsStoredPrimary() {
         // Derivation is impossible at 36+ with no gender; the stored profile
         // stands until the form forces an explicit M/W choice.
-        assertEquals(Profile.YA, normalize(ageMember(40, null, Profile.YA)).profileEnum)
-        assertEquals(Profile.M, normalize(ageMember(40, null, Profile.M)).profileEnum)
-        assertEquals(Profile.FT, normalize(ageMember(40, null, Profile.FT)).profileEnum)
+        assertEquals(Profile.YA, normalize(agePerson(40, null, Profile.YA)).profileEnum)
+        assertEquals(Profile.M, normalize(agePerson(40, null, Profile.M)).profileEnum)
+        assertEquals(Profile.FT, normalize(agePerson(40, null, Profile.FT)).profileEnum)
     }
 
     @Test
-    fun noBirthdateNeverAutoAdjustsEvenWithManualAge() {
-        val m = member(profile = Profile.YA, manualAge = 16, gender = Gender.MALE)
-        val normalized = normalize(m)
-        assertEquals(Profile.YA, normalized.profileEnum)
-        assertNull(normalized.secondaryProfileEnum)
+    fun manualAgeDerivesPrimaryLikeBirthdate() {
+        assertEquals(Profile.KIDS, normalize(member(profile = Profile.YA, manualAge = 2)).profileEnum)
+        assertEquals(Profile.KIDS, normalize(member(profile = Profile.YA, manualAge = 8)).profileEnum)
+        assertEquals(Profile.KKB, normalize(member(profile = Profile.YA, manualAge = 16, gender = Gender.MALE)).profileEnum)
+        assertEquals(Profile.YA, normalize(member(profile = Profile.KIDS, manualAge = 30, gender = Gender.FEMALE)).profileEnum)
+        assertEquals(Profile.M, normalize(member(profile = Profile.YA, manualAge = 40, gender = Gender.MALE)).profileEnum)
+        assertEquals(Profile.W, normalize(member(profile = Profile.YA, manualAge = 40, gender = Gender.FEMALE)).profileEnum)
+        // 36+ without a gender cannot derive M/W, so the stored primary stands.
+        assertEquals(Profile.YA, normalize(member(profile = Profile.YA, manualAge = 40)).profileEnum)
+        assertEquals(Profile.M, normalize(member(profile = Profile.M, manualAge = 45)).profileEnum)
     }
 
     @Test
@@ -118,8 +127,22 @@ class ProfileAndQrTest {
     }
 
     @Test
-    fun legacyGuestWithoutBirthdateStaysSingleCheck() {
+    fun manualAgeGuestPrimaryMigratesToSecondary() {
         val normalized = normalize(member(profile = Profile.FT, manualAge = 30))
+        assertEquals(Profile.YA, normalized.profileEnum)
+        assertEquals(Profile.FT, normalized.secondaryProfileEnum)
+    }
+
+    @Test
+    fun manualAgeGuestWithGenderMigratesGuestToSecondary() {
+        val normalized = normalize(member(profile = Profile.VISIT, manualAge = 45, gender = Gender.FEMALE))
+        assertEquals(Profile.W, normalized.profileEnum)
+        assertEquals(Profile.VISIT, normalized.secondaryProfileEnum)
+    }
+
+    @Test
+    fun guestWithoutAnyAgeStaysSingleCheck() {
+        val normalized = normalize(member(profile = Profile.FT))
         assertEquals(Profile.FT, normalized.profileEnum)
         assertNull(normalized.secondaryProfileEnum)
     }
@@ -193,37 +216,50 @@ class ProfileAndQrTest {
     }
 
     @Test
-    fun collectionNormalizationIssuesMissingTokensAndFixesDuplicates() {
-        val members = listOf(
-            member(id = 1, qrToken = tokenA),
-            member(id = 2, qrToken = tokenA), // duplicate of #1
-            member(id = 3, qrToken = null),   // missing (pre-migration row)
-            member(id = 4, qrToken = "junk")  // invalid
-        )
+    fun collectionNormalizationPreservesExistingTokensAndIssuesMissingOnes() {
+        val p1 = member(id = 1)
+        val p2 = member(id = 2)
+        val p3 = member(id = 3, qrToken = null)
+        val p4 = member(id = 4, qrToken = "junk")
+        val people = listOf(p1, p2, p3, p4)
         val generated = listOf(tokenB, tokenC, "D".repeat(22)).iterator()
-        val normalized = ProfileRules.normalizeCollection(members, today) { generated.next() }
-
-        assertEquals(tokenA, normalized[0].qrToken) // first holder keeps it
-        assertEquals(4, normalized.map { it.qrToken }.toSet().size)
-        assertTrue(normalized.all { QrTokens.isValid(it.qrToken) })
+        // p1 holds tokenA once; p2 also tries tokenA but duplicate is dropped
+        // and p2 gets a fresh token only because its existing row is a dup.
+        val existing = mapOf(
+            p1.uuid to listOfNotNull(tokenRow(p1, tokenA)),
+            p2.uuid to listOfNotNull(tokenRow(p2, tokenA)),
+            p4.uuid to listOfNotNull(tokenRow(p4, "junk"))
+        )
+        val (_, tokens) = ProfileRules.normalizeCollectionWithTokens(
+            people = people,
+            today = today,
+            existingTokens = existing,
+            generateToken = { generated.next() }
+        )
+        val byPerson = tokens.groupBy { it.personUuid }
+        // First holder keeps the printed token exactly.
+        assertEquals(tokenA, byPerson[p1.uuid]!!.single().token)
+        assertEquals(4, tokens.map { it.token }.toSet().size)
+        assertTrue(tokens.all { QrTokens.isValid(it.token) })
+        // Nobody lost a valid token; missing/invalid got fresh valid ones.
+        assertTrue(byPerson[p3.uuid]!!.single().token != tokenA)
     }
 
     @Test
-    fun restoreOfOldBackupRowsGainsTokensAndDerivedProfiles() {
-        // Simulates a version-1 backup payload: single FT profile, no token.
-        val restored = ProfileRules.normalizeCollection(
-            listOf(
-                member(id = 7, profile = Profile.FT, birthdate = today.minusYears(28), qrToken = null),
-                member(id = 8, profile = Profile.W, manualAge = 50, qrToken = null)
-            ),
-            today
+    fun restoreOfOldPeopleGainsTokensAndDerivedProfiles() {
+        val p1 = member(id = 7, profile = Profile.FT, birthdate = today.minusYears(28), qrToken = null)
+        val p2 = member(id = 8, profile = Profile.W, manualAge = 50, qrToken = null)
+        val (restored, tokens) = ProfileRules.normalizeCollectionWithTokens(
+            people = listOf(p1, p2),
+            today = today,
+            existingTokens = emptyMap()
         ) { QrTokens.generate() }
         assertEquals(Profile.YA, restored[0].profileEnum)
         assertEquals(Profile.FT, restored[0].secondaryProfileEnum)
-        assertTrue(QrTokens.isValid(restored[0].qrToken))
+        assertTrue(tokens.any { it.personUuid == p1.uuid && QrTokens.isValid(it.token) })
         assertEquals(Profile.W, restored[1].profileEnum)
-        assertTrue(QrTokens.isValid(restored[1].qrToken))
-        assertTrue(restored[0].qrToken != restored[1].qrToken)
+        assertTrue(tokens.any { it.personUuid == p2.uuid && QrTokens.isValid(it.token) })
+        assertEquals(2, tokens.map { it.token }.toSet().size)
     }
 
     // ------------------------------------------------------------ sheet (DOCX)
@@ -250,13 +286,13 @@ class ProfileAndQrTest {
     }
 
     @Test
-    fun sheetTicksBothChecksForDualProfileMember() {
+    fun sheetTicksBothChecksForDualProfilePerson() {
         val dual = member(
             profile = Profile.YA, secondary = Profile.FT,
             birthdate = LocalDate.of(1996, 5, 4), createdAt = 0L
         )
         val sunday = LocalDate.of(2026, 12, 6)
-        val attendance = listOf(AttendanceRecord(memberId = dual.id, dateEpochDay = sunday.toEpochDay()))
+        val attendance = listOf(LegacyAttendance(personUuid = dual.uuid, dateEpochDay = sunday.toEpochDay()))
         val period = ExportPeriod.Monthly(YearMonth.of(2026, 12))
 
         val rows = AttendanceSheetBuilder.buildRows(listOf(dual), attendance, period)
@@ -274,7 +310,7 @@ class ProfileAndQrTest {
     fun sheetStaysSingleCheckWhenNoSecondary() {
         val single = member(profile = Profile.YA, birthdate = LocalDate.of(1996, 5, 4), createdAt = 0L)
         val sunday = LocalDate.of(2026, 12, 6)
-        val attendance = listOf(AttendanceRecord(memberId = single.id, dateEpochDay = sunday.toEpochDay()))
+        val attendance = listOf(LegacyAttendance(personUuid = single.uuid, dateEpochDay = sunday.toEpochDay()))
         val period = ExportPeriod.Monthly(YearMonth.of(2026, 12))
         val rows = AttendanceSheetBuilder.buildRows(listOf(single), attendance, period)
         assertNull(rows[0].secondaryProfile)
@@ -289,12 +325,12 @@ class ProfileAndQrTest {
     @Test
     fun reportsCountGuestChecksInEitherPosition() {
         val dual = member(
-            id = 1, name = "Dual Member", profile = Profile.W, secondary = Profile.FT,
+            id = 1, name = "Dual Person", profile = Profile.W, secondary = Profile.FT,
             manualAge = 38, gender = Gender.FEMALE, createdAt = millis(LocalDate.of(2026, 11, 1))
         )
         val members = listOf(dual)
         val attendance = listOf(
-            AttendanceRecord(memberId = 1, dateEpochDay = LocalDate.of(2026, 12, 6).toEpochDay())
+            LegacyAttendance(personUuid = "person-1", dateEpochDay = LocalDate.of(2026, 12, 6).toEpochDay())
         )
 
         val monthly = ReportBuilder.build(
@@ -377,7 +413,7 @@ class ProfileAndQrTest {
     }
 
     @Test
-    fun qrImageFilesUseOneFolderPerExportAndSafePerMemberNames() {
+    fun qrImageFilesUseOneFolderPerExportAndSafePerPersonNames() {
         val date = LocalDate.of(2026, 12, 20)
         val wallet = QrExportSpec(QrCardLayout.WALLET, asOf = date)
         val stickers = QrExportSpec(QrCardLayout.STICKER, profileFilter = Profile.FT, asOf = date)

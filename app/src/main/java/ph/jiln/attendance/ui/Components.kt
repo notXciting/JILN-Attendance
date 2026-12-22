@@ -3,6 +3,8 @@ package ph.jiln.attendance.ui
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -13,10 +15,12 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.ChevronLeft
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material3.AlertDialog
@@ -30,10 +34,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import ph.jiln.attendance.data.Member
+import ph.jiln.attendance.data.Person
 import ph.jiln.attendance.data.Profile
 
 @Composable
@@ -62,7 +67,7 @@ fun initialsOf(name: String): String {
 }
 
 @Composable
-fun MemberAvatar(member: Member, sizeDp: Int = 52, modifier: Modifier = Modifier) {
+fun MemberAvatar(member: Person, sizeDp: Int = 52, modifier: Modifier = Modifier) {
     val colors = profileColors(member.profileEnum, dark = LocalIsDark.current)
     Box(
         modifier = modifier
@@ -247,7 +252,92 @@ fun SelectableChip(
         Text(
             text = text,
             color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.primary,
-            style = MaterialTheme.typography.labelLarge
+            style = MaterialTheme.typography.labelLarge,
+            maxLines = 1,
+            softWrap = false
         )
+    }
+}
+
+/** Fixed brand colors for a chip shown on the navy hero card. */
+data class HeroChipStyle(val container: Color, val content: Color, val border: Color)
+
+/**
+ * Chip style for use on [JilnColors.Navy] (the Home "This Sunday" card).
+ * Selected stands out as a solid gold pill with navy text (plus a check
+ * glyph, see [HeroSelectableChip]); unselected is a faint ghost pill with
+ * light text, so it recedes behind the selected one. Fixed brand colors —
+ * not theme colors — so it reads correctly in every accent/dark combination.
+ */
+fun heroChipStyle(selected: Boolean): HeroChipStyle =
+    if (selected) {
+        HeroChipStyle(
+            container = JilnColors.Gold,
+            content = JilnColors.Navy,
+            border = JilnColors.GoldLight
+        )
+    } else {
+        HeroChipStyle(
+            container = Color.White.copy(alpha = 0.08f),
+            content = JilnColors.HeaderBlue,
+            border = Color.White.copy(alpha = 0.35f)
+        )
+    }
+
+/** [SelectableChip] variant for dark brand surfaces (navy hero). */
+@Composable
+fun HeroSelectableChip(
+    text: String,
+    selected: Boolean,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    val style = heroChipStyle(selected)
+    Row(
+        modifier = modifier
+            .clip(RoundedCornerShape(50))
+            .background(style.container)
+            .border(1.dp, style.border, RoundedCornerShape(50))
+            .selectable(selected = selected, onClick = onClick, role = Role.RadioButton)
+            .padding(horizontal = 14.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        if (selected) {
+            Icon(
+                Icons.Filled.Check,
+                contentDescription = null,
+                tint = style.content,
+                modifier = Modifier.size(16.dp)
+            )
+            Spacer(Modifier.width(6.dp))
+        }
+        Text(
+            text = text,
+            color = style.content,
+            style = MaterialTheme.typography.labelLarge,
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold,
+            maxLines = 1,
+            softWrap = false
+        )
+    }
+}
+
+/**
+ * Single-row, horizontally scrollable chip strip used for location pickers so
+ * four locations never wrap into an uneven second row.
+ */
+@Composable
+fun HorizontalChipRow(
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit
+) {
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        content()
     }
 }

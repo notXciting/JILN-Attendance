@@ -101,30 +101,20 @@ class ReportPainter(
         for (section in document.sections) {
             when (section) {
                 is KpiSection -> {
-                    val cols = 3
-                    val tileW = (CONTENT_W - (cols - 1) * 10f) / cols
-                    val tileH = 60f
-                    var index = 0
-                    while (index < section.items.size) {
-                        ensureSpace(tileH)
-                        if (drawNow()) {
-                            var col = 0
-                            while (col < cols && index + col < section.items.size) {
-                                drawKpiTile(
-                                    canvas!!,
-                                    x = MARGIN + col * (tileW + 10f),
-                                    y = cursor.y,
-                                    w = tileW,
-                                    h = tileH,
-                                    kpi = section.items[index + col]
-                                )
-                                col++
+                    if (section.items.isNotEmpty()) {
+                        val plans = kpiPlans(section, cursor.y)
+                        val cols = KpiGrid.columnsFor(section.items.size)
+                        for (rowTiles in plans.chunked(cols)) {
+                            val tileH = rowTiles.first().tile.height
+                            ensureSpace(tileH)
+                            if (drawNow()) {
+                                val dy = cursor.y - rowTiles.first().tile.y
+                                for (plan in rowTiles) drawKpiTile(canvas!!, plan, dy)
                             }
+                            cursor.y += tileH + KpiGrid.GAP
                         }
-                        cursor.y += tileH + 10f
-                        index += cols
+                        cursor.y += SECTION_GAP - KpiGrid.GAP
                     }
-                    cursor.y += SECTION_GAP - 10f
                 }
 
                 is ParagraphSection -> {
@@ -167,6 +157,33 @@ class ReportPainter(
             cursor.y += h + 2f
         }
 
+        if (document.includeGlossary && document.glossary.isNotEmpty()) {
+            cursor.y += 6f
+            ensureSpace(42f)
+            if (drawNow()) {
+                canvas!!.drawText("What the numbers mean", MARGIN, cursor.y + 13f, paint(12.5f, NAVY_TEXT, bold = true))
+            }
+            cursor.y += 22f
+            val termW = 150f
+            for (entry in document.glossary) {
+                val termLayout = makeLayout(entry.term, NAVY_TEXT, 9.5f, termW.toInt(), bold = true)
+                val meaningLayout = makeLayout(entry.meaning, BODY, 9.5f, (CONTENT_W - termW - 10f).toInt())
+                val h = maxOf(termLayout.height, meaningLayout.height).toFloat() + 4f
+                ensureSpace(h)
+                if (drawNow()) {
+                    canvas!!.save()
+                    canvas.translate(MARGIN, cursor.y)
+                    termLayout.draw(canvas)
+                    canvas.restore()
+                    canvas!!.save()
+                    canvas.translate(MARGIN + termW + 10f, cursor.y)
+                    meaningLayout.draw(canvas)
+                    canvas.restore()
+                }
+                cursor.y += h + 2f
+            }
+        }
+
         if (canvas != null && cursor.page == targetPage) {
             drawFooter(canvas, targetPage)
         }
@@ -197,7 +214,16 @@ class ReportPainter(
         }
         y += 26f
         if (canvas != null) {
-            drawCentered(canvas, document.subtitle, PAGE_WIDTH / 2, y + 12f, paint(11.5f, MUTED))
+            // Long subtitles (e.g. Follow-up with location) shrink, then ellipsize.
+            val subPaint = paint(
+                fittedTextSize(document.subtitle, 11.5f, 9f, CONTENT_W, bold = false),
+                MUTED
+            )
+            drawCentered(
+                canvas,
+                ellipsize(document.subtitle, subPaint, CONTENT_W),
+                PAGE_WIDTH / 2, y + 12f, subPaint
+            )
         }
         y += 16f
         if (canvas != null) {
@@ -224,23 +250,93 @@ class ReportPainter(
         val y = PAGE_HEIGHT - 36f
         drawRule(canvas, y - 8f, BORDER, 0.8f)
         val p = paint(9f, MUTED)
-        canvas.drawText("JILN Attendance", MARGIN, y + 4f, p)
-        val text = "Page ${page + 1} of ${pageCount()}"
-        canvas.drawText(text, PAGE_WIDTH - MARGIN - p.measureText(text), y + 4f, p)
+        val leftText = document.locationLabel?.takeIf { it.isNotBlank() }
+            ?.let { "JILN Attendance · $it" } ?: "JILN Attendance"
+        val pageText = "Page ${page + 1} of ${pageCount()}"
+        val leftMax = (PAGE_WIDTH - 2 * MARGIN - p.measureText(pageText) - 12f).coerceAtLeast(0f)
+        canvas.drawText(ellipsize(leftText, p, leftMax), MARGIN, y + 4f, p)
+        canvas.drawText(pageText, PAGE_WIDTH - MARGIN - p.measureText(pageText), y + 4f, p)
     }
 
     // ---------- blocks ----------
 
-    private fun drawKpiTile(canvas: Canvas, x: Float, y: Float, w: Float, h: Float, kpi: Kpi) {
+    private data class KpiPlan(
+        val tile: KpiGrid.Tile,
+        val labelLines: List<String>,
+        val labelSize: Float,
+        val value: String,
+        val valueSize: Float
+    )
+
+    private fun kpiPlans(section: KpiSection, originY: Float): List<KpiPlan> {
+        val probe = KpiGrid.layout(section.items.size, CONTENT_W, MARGIN, originY)
+        val plans = section.items.mapIndexed { index, kpi ->
+            val tile = probe[index]
+            val innerW = (tile.width - 16f).coerceAtLeast(24f)
+            val labelUpper = kpi.label.uppercase(Locale.US)
+            val labelSize = fittedTextSize(labelUpper, 7.5f, 6.2f, innerW, bold = true)
+            val wraps = paint(6.2f, MUTED, bold = true).measureText(labelUpper) > innerW
+            val lines = if (wraps) wrapLabel(labelUpper, 7f, innerW) else listOf(labelUpper)
+            val valueSize = fittedTextSize(kpi.value, 14f, 9f, innerW, bold = true)
+            val value = if (paint(9f, NAVY_TEXT, bold = true).measureText(kpi.value) > innerW) {
+                ellipsize(kpi.value, paint(9f, NAVY_TEXT, bold = true), innerW)
+            } else kpi.value
+            KpiPlan(tile, lines, if (wraps) 7f else labelSize, value, valueSize)
+        }
+        val tall = plans.any { it.labelLines.size > 1 }
+        if (!tall) return plans
+        val height = KpiGrid.TALL_TILE_HEIGHT
+        val relaid = KpiGrid.layout(section.items.size, CONTENT_W, MARGIN, plans.firstOrNull()?.tile?.y ?: 0f, height)
+        return plans.mapIndexed { index, plan -> plan.copy(tile = relaid[index]) }
+    }
+
+    private fun fittedTextSize(text: String, maxSize: Float, minSize: Float, maxWidth: Float, bold: Boolean): Float {
+        if (maxWidth <= 0f || text.isEmpty()) return maxSize
+        val measured = paint(maxSize, NAVY_TEXT, bold).measureText(text)
+        if (measured <= maxWidth) return maxSize
+        return (maxSize * maxWidth / measured).coerceAtLeast(minSize)
+    }
+
+    private fun wrapLabel(text: String, size: Float, maxWidth: Float): List<String> {
+        val p = paint(size, MUTED, bold = true)
+        val lines = mutableListOf<String>()
+        var current = ""
+        for (word in text.split(" ")) {
+            if (word.isEmpty()) continue
+            val candidate = if (current.isEmpty()) word else "$current $word"
+            if (p.measureText(candidate) <= maxWidth) {
+                current = candidate
+            } else {
+                if (current.isNotEmpty()) lines += current
+                current = if (p.measureText(word) > maxWidth) ellipsize(word, p, maxWidth) else word
+            }
+        }
+        if (current.isNotEmpty()) lines += current
+        if (lines.size <= 2) return lines
+        val merged = (lines.drop(1).joinToString(" "))
+        return listOf(lines.first(), ellipsize(merged, p, maxWidth))
+    }
+
+    private fun drawKpiTile(canvas: Canvas, plan: KpiPlan, yOffset: Float = 0f) {
+        val x = plan.tile.x
+        val y = plan.tile.y + yOffset
+        val w = plan.tile.width
+        val h = plan.tile.height
         val fill = paint(1f, TILE_FILL)
-        canvas.drawRoundRect(RectF(x, y, x + w, y + h), 10f, 10f, fill)
+        canvas.drawRoundRect(RectF(x, y, x + w, y + h), 8f, 8f, fill)
         val border = paint(1f, BORDER).apply { style = Paint.Style.STROKE; strokeWidth = 0.8f }
-        canvas.drawRoundRect(RectF(x, y, x + w, y + h), 10f, 10f, border)
-        val labelPaint = paint(8.5f, MUTED, bold = true)
-        canvas.drawText(kpi.label.uppercase(Locale.US), x + 12f, y + 20f, labelPaint)
-        val valuePaint = paint(16f, NAVY_TEXT, bold = true)
-        val value = ellipsize(kpi.value, valuePaint, w - 24f)
-        canvas.drawText(value, x + 12f, y + 44f, valuePaint)
+        canvas.drawRoundRect(RectF(x, y, x + w, y + h), 8f, 8f, border)
+        val labelPaint = paint(plan.labelSize, MUTED, bold = true)
+        if (plan.labelLines.size > 1) {
+            canvas.drawText(plan.labelLines[0], x + 8f, y + 14f, labelPaint)
+            canvas.drawText(plan.labelLines.getOrElse(1) { "" }, x + 8f, y + 24f, labelPaint)
+            val valuePaint = paint(plan.valueSize, NAVY_TEXT, bold = true)
+            canvas.drawText(plan.value, x + 8f, y + h - 10f, valuePaint)
+        } else {
+            canvas.drawText(plan.labelLines.firstOrNull().orEmpty(), x + 8f, y + 16f, labelPaint)
+            val valuePaint = paint(plan.valueSize, NAVY_TEXT, bold = true)
+            canvas.drawText(plan.value, x + 8f, y + h - 9f, valuePaint)
+        }
     }
 
     private fun drawTable(
@@ -398,13 +494,13 @@ class ReportPainter(
         return if (t.isEmpty()) "…" else "$t…"
     }
 
-    private fun makeLayout(text: String, color: Int, sizeSp: Float): StaticLayout {
+    private fun makeLayout(text: String, color: Int, sizeSp: Float, widthPx: Int = CONTENT_W.toInt(), bold: Boolean = false): StaticLayout {
         val tp = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
             textSize = sizeSp
             this.color = color
-            typeface = Typeface.SANS_SERIF
+            typeface = if (bold) Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD) else Typeface.SANS_SERIF
         }
-        val builder = StaticLayout.Builder.obtain(text, 0, text.length, tp, CONTENT_W.toInt())
+        val builder = StaticLayout.Builder.obtain(text, 0, text.length, tp, widthPx)
         builder.setAlignment(Layout.Alignment.ALIGN_NORMAL)
         builder.setLineSpacing(2f, 1.05f)
         return builder.build()

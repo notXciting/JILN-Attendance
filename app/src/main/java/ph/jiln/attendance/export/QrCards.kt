@@ -1,6 +1,7 @@
 package ph.jiln.attendance.export
 
-import ph.jiln.attendance.data.Member
+import ph.jiln.attendance.data.Person
+import ph.jiln.attendance.data.PersonQrToken
 import ph.jiln.attendance.data.Profile
 import java.time.LocalDate
 
@@ -41,14 +42,34 @@ data class QrExportSpec(
         get() = "JILN_QR_${layout.fileLabel}_$asOf.pdf"
 }
 
-/** Member selection for QR printing: active only, optional either-check profile filter, A–Z. */
+/** Person selection for QR printing: active only, optional either-check profile filter, A–Z. */
 object QrCardSelection {
 
-    fun select(members: List<Member>, spec: QrExportSpec): List<Member> =
-        members
-            .filter { !it.isArchived }
+    fun select(people: List<Person>, spec: QrExportSpec): List<Person> =
+        people
+            .filter { !it.isArchived && it.deletedAt == null }
             .filter { spec.profileFilter == null || it.hasProfile(spec.profileFilter) }
             .sortedBy { it.name.lowercase() }
+
+    /**
+     * Selects people and pairs each with its primary active token.
+     * Existing token strings are used verbatim.
+     */
+    fun selectWithTokens(
+        people: List<Person>,
+        tokens: List<PersonQrToken>,
+        spec: QrExportSpec
+    ): List<Pair<Person, String>> {
+        val primaryByPerson = tokens
+            .filter { it.deletedAt == null }
+            .groupBy { it.personUuid }
+            .mapValues { (_, rows) ->
+                (rows.firstOrNull { it.isPrimary } ?: rows.firstOrNull())?.token
+            }
+        return select(people, spec).mapNotNull { person ->
+            primaryByPerson[person.uuid]?.let { person to it }
+        }
+    }
 }
 
 /** File and folder names for the one-PNG-per-member card export. */
@@ -64,6 +85,6 @@ object QrCardImageFiles {
     }
 
     /** Image file name, numbered so cards stay in alphabetical order. */
-    fun imageName(index: Int, member: Member): String =
-        "%02d_%s.png".format(index + 1, safeMemberName(member.name))
+    fun imageName(index: Int, person: Person): String =
+        "%02d_%s.png".format(index + 1, safeMemberName(person.name))
 }

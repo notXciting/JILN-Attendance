@@ -10,7 +10,7 @@ import com.google.zxing.BarcodeFormat
 import com.google.zxing.EncodeHintType
 import com.google.zxing.qrcode.QRCodeWriter
 import com.google.zxing.qrcode.decoder.ErrorCorrectionLevel
-import ph.jiln.attendance.data.Member
+import ph.jiln.attendance.data.Person
 import ph.jiln.attendance.data.QrTokens
 import java.io.ByteArrayOutputStream
 import java.util.EnumMap
@@ -21,7 +21,7 @@ import java.util.EnumMap
  * so what is previewed is exactly what prints.
  */
 class QrCardPainter(
-    private val members: List<Member>,
+    private val cards: List<Pair<Person, String>>,
     private val layout: QrCardLayout,
     @Suppress("unused") private val logo: Bitmap? = null
 ) {
@@ -45,7 +45,7 @@ class QrCardPainter(
     // re-encoding the same QR bitmaps on every frame would jank badly.
     private val qrCache = linkedMapOf<String, Bitmap>()
 
-    fun pageCount(): Int = layout.pageCount(members.size)
+    fun pageCount(): Int = layout.pageCount(cards.size)
 
     fun drawPage(canvas: Canvas, pageIndex: Int) {
         val paint = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -58,30 +58,30 @@ class QrCardPainter(
         val marginX = (PAGE_WIDTH - cardW * layout.columns) / 2f
         val marginY = (PAGE_HEIGHT - cardH * layout.rows) / 2f
 
-        val slice = members
+        val slice = cards
             .drop(pageIndex * layout.perPage)
             .take(layout.perPage)
 
-        slice.forEachIndexed { index, member ->
+        slice.forEachIndexed { index, (person, token) ->
             val col = index % layout.columns
             val row = index / layout.columns
             val x = marginX + col * cardW
             val y = marginY + row * cardH
-            drawCard(canvas, member, x, y, cardW, cardH)
+            drawCard(canvas, person, token, x, y, cardW, cardH)
         }
     }
 
-    /** Draws one member's card/sticker at the given rect (used by PDF and PNG export). */
-    fun drawCard(canvas: Canvas, member: Member, x: Float, y: Float, w: Float, h: Float) {
+    /** Draws one person's card/sticker at the given rect (used by PDF and PNG export). */
+    fun drawCard(canvas: Canvas, person: Person, token: String, x: Float, y: Float, w: Float, h: Float) {
         when (layout) {
-            QrCardLayout.WALLET -> drawWalletCard(canvas, member, x, y, w, h)
-            QrCardLayout.STICKER -> drawSticker(canvas, member, x, y, w, h)
+            QrCardLayout.WALLET -> drawWalletCard(canvas, person, token, x, y, w, h)
+            QrCardLayout.STICKER -> drawSticker(canvas, person, token, x, y, w, h)
         }
     }
 
     // ---------------------------------------------------------------- wallet
 
-    private fun drawWalletCard(canvas: Canvas, member: Member, x: Float, y: Float, w: Float, h: Float) {
+    private fun drawWalletCard(canvas: Canvas, person: Person, token: String, x: Float, y: Float, w: Float, h: Float) {
         fillRect(canvas, x, y, w, h, WHITE)
         strokeRect(canvas, x, y, w, h, BORDER, 0.9f)
 
@@ -101,20 +101,20 @@ class QrCardPainter(
         val qrX = x + w - qrSize - 12f
         val qrY = y + 50f
         strokeRect(canvas, qrX - 5f, qrY - 5f, qrSize + 10f, qrSize + 10f, BORDER, 0.6f)
-        drawQr(canvas, member, qrX, qrY, qrSize)
+        drawQr(canvas, token, qrX, qrY, qrSize)
 
         // Name + profile pill on the left.
         val nameMaxWidth = qrX - x - 22f
         val namePaint = fittedPaint(
-            text = member.name, maxWidth = nameMaxWidth,
+            text = person.name, maxWidth = nameMaxWidth,
             initialSize = 16f, minSize = 8.5f, bold = true, color = NAVY_DARK
         )
         canvas.drawText(
-            ellipsize(member.name, namePaint, nameMaxWidth),
+            ellipsize(person.name, namePaint, nameMaxWidth),
             x + 12f, y + 70f, namePaint
         )
 
-        drawProfilePill(canvas, member.profileDisplayCode, x + 12f, y + 82f, pillHeight = 20f, textSize = 9.5f)
+        drawProfilePill(canvas, person.profileDisplayCode, x + 12f, y + 82f, pillHeight = 20f, textSize = 9.5f)
 
         val footer = "Sunday check-in · please present at the door"
         val footerPaint = fittedPaint(
@@ -126,7 +126,7 @@ class QrCardPainter(
 
     // --------------------------------------------------------------- sticker
 
-    private fun drawSticker(canvas: Canvas, member: Member, x: Float, y: Float, w: Float, h: Float) {
+    private fun drawSticker(canvas: Canvas, person: Person, token: String, x: Float, y: Float, w: Float, h: Float) {
         fillRect(canvas, x, y, w, h, WHITE)
         strokeRect(canvas, x, y, w, h, BORDER, 0.8f)
         fillRect(canvas, x + 1f, y + 1f, 4f, h - 2f, NAVY)
@@ -135,19 +135,19 @@ class QrCardPainter(
         val qrX = x + 11f
         val qrY = y + (h - qrSize) / 2f
         strokeRect(canvas, qrX - 3f, qrY - 3f, qrSize + 6f, qrSize + 6f, BORDER, 0.5f)
-        drawQr(canvas, member, qrX, qrY, qrSize)
+        drawQr(canvas, token, qrX, qrY, qrSize)
 
         val textX = qrX + qrSize + 14f
         val nameMaxWidth = x + w - textX - 10f
         val namePaint = fittedPaint(
-            text = member.name, maxWidth = nameMaxWidth,
+            text = person.name, maxWidth = nameMaxWidth,
             initialSize = 13f, minSize = 7.5f, bold = true, color = NAVY_DARK
         )
         canvas.drawText(
-            ellipsize(member.name, namePaint, nameMaxWidth),
+            ellipsize(person.name, namePaint, nameMaxWidth),
             textX, y + 30f, namePaint
         )
-        drawProfilePill(canvas, member.profileDisplayCode, textX, y + 40f, pillHeight = 17f, textSize = 8.5f)
+        drawProfilePill(canvas, person.profileDisplayCode, textX, y + 40f, pillHeight = 17f, textSize = 8.5f)
     }
 
     // ---------------------------------------------------------------- pieces
@@ -176,15 +176,15 @@ class QrCardPainter(
         canvas.drawText(label, x + pillWidth / 2f, baseline, textPaint)
     }
 
-    private fun drawQr(canvas: Canvas, member: Member, x: Float, y: Float, size: Float) {
-        val bitmap = qrBitmapFor(member)
+    private fun drawQr(canvas: Canvas, token: String, x: Float, y: Float, size: Float) {
+        val bitmap = qrBitmapFor(token)
         val dest = RectF(x, y, x + size, y + size)
         val paint = Paint(Paint.FILTER_BITMAP_FLAG)
         canvas.drawBitmap(bitmap, null, dest, paint)
     }
 
-    private fun qrBitmapFor(member: Member): Bitmap {
-        val token = QrTokens.validTokenOrNull(member.qrToken) ?: QrTokens.generate()
+    private fun qrBitmapFor(rawToken: String): Bitmap {
+        val token = QrTokens.validTokenOrNull(rawToken) ?: QrTokens.generate()
         qrCache[token]?.let { return it }
 
         val hints = EnumMap<EncodeHintType, Any>(EncodeHintType::class.java).apply {
@@ -270,7 +270,7 @@ object QrCardImageWriter {
     /** 300 DPI keeps printed cards sharp (3.5 x 2.25 in = 1050 x 675 px). */
     const val DPI = 300f
 
-    fun writeCard(member: Member, layout: QrCardLayout, logo: Bitmap? = null): ByteArray {
+    fun writeCard(person: Person, token: String, layout: QrCardLayout, logo: Bitmap? = null): ByteArray {
         val scale = DPI / 72f
         val width = (layout.cardWidthPt * scale).toInt().coerceAtLeast(1)
         val height = (layout.cardHeightPt * scale).toInt().coerceAtLeast(1)
@@ -279,8 +279,8 @@ object QrCardImageWriter {
             val canvas = Canvas(bitmap)
             canvas.drawColor(android.graphics.Color.WHITE)
             canvas.scale(scale, scale)
-            val painter = QrCardPainter(listOf(member), layout, logo)
-            painter.drawCard(canvas, member, 0f, 0f, layout.cardWidthPt, layout.cardHeightPt)
+            val painter = QrCardPainter(listOf(person to token), layout, logo)
+            painter.drawCard(canvas, person, token, 0f, 0f, layout.cardWidthPt, layout.cardHeightPt)
             val out = ByteArrayOutputStream()
             bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
             return out.toByteArray()
@@ -293,8 +293,8 @@ object QrCardImageWriter {
 /** Renders QR cards/stickers to a Letter PDF using the platform renderer. */
 object QrCardPdfWriter {
 
-    fun write(members: List<Member>, layout: QrCardLayout, logo: Bitmap? = null): ByteArray {
-        val painter = QrCardPainter(members, layout, logo)
+    fun write(cards: List<Pair<Person, String>>, layout: QrCardLayout, logo: Bitmap? = null): ByteArray {
+        val painter = QrCardPainter(cards, layout, logo)
         val pdf = PdfDocument()
         try {
             for (page in 0 until painter.pageCount()) {

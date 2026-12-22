@@ -77,17 +77,27 @@ enum class Tab(val label: String) {
 
 sealed interface Route {
     data object Main : Route
-    data class AddMember(val presetProfile: String? = null, val presentDateEpochDay: Long? = null) : Route
-    data class MemberDetail(val memberId: Long) : Route
-    data class EditMember(val memberId: Long) : Route
+    data class AddMember(
+        val presetProfile: String? = null,
+        val presentDateEpochDay: Long? = null,
+        val presentGatheringUuid: String? = null,
+        val presetHomeLocationUuid: String? = null,
+        val createGuest: Boolean = false
+    ) : Route
+    data class MemberDetail(val personUuid: String) : Route
+    data class EditMember(val personUuid: String) : Route
     data class ExportPreview(val period: ExportPeriod) : Route
     data object Appearance : Route
+    data object Locations : Route
+    data object GatheringTypes : Route
+    data object Gatherings : Route
+    data class AttendanceGathering(val gatheringUuid: String) : Route
     data class ReportSetup(
         val kind: ph.jiln.attendance.report.ReportKind,
         val state: ph.jiln.attendance.report.ReportSetupState = ph.jiln.attendance.report.ReportSetupState()
     ) : Route
     data class ReportPreview(val spec: ph.jiln.attendance.report.ReportSpec) : Route
-    data class ScanQr(val dateEpochDay: Long) : Route
+    data class ScanQr(val gatheringUuid: String, val gatheringTitle: String? = null) : Route
     data class QrCardsPreview(val spec: QrExportSpec) : Route
 }
 
@@ -131,6 +141,7 @@ fun AppRoot(viewModel: AppViewModel) {
 
     var tab by remember { mutableStateOf(Tab.HOME) }
     var exportSelection by remember { mutableStateOf(ExportSelection()) }
+    var attendanceSelection by remember { mutableStateOf(AttendanceSelection()) }
     val backStack = remember { mutableStateListOf<Route>(Route.Main) }
     val currentRoute = backStack.last()
 
@@ -199,6 +210,7 @@ fun AppRoot(viewModel: AppViewModel) {
                         Tab.HOME -> HomeScreen(
                             viewModel = viewModel,
                             onTakeAttendance = { goTab(Tab.ATTENDANCE) },
+                            onTakeAttendanceForGathering = { uuid -> push(Route.AttendanceGathering(uuid)) },
                             onAddMember = { push(Route.AddMember()) },
                             onExport = { goTab(Tab.EXPORT) }
                         )
@@ -209,10 +221,20 @@ fun AppRoot(viewModel: AppViewModel) {
                         )
                         Tab.ATTENDANCE -> AttendanceScreen(
                             viewModel = viewModel,
-                            onQuickAdd = { profileCode, dateEpochDay ->
-                                push(Route.AddMember(presetProfile = profileCode, presentDateEpochDay = dateEpochDay))
+                            selection = attendanceSelection,
+                            onSelectionChange = { attendanceSelection = it },
+                            onQuickAddGathering = { profileCode, gatheringUuid ->
+                                push(
+                                    Route.AddMember(
+                                        presetProfile = profileCode,
+                                        presentGatheringUuid = gatheringUuid,
+                                        createGuest = true
+                                    )
+                                )
                             },
-                            onScanQr = { dateEpochDay -> push(Route.ScanQr(dateEpochDay)) }
+                            onScanQr = { gatheringUuid -> push(Route.ScanQr(gatheringUuid)) },
+                            onNewGathering = { push(Route.Gatherings) },
+                            onOpenSettings = { goTab(Tab.SETTINGS) }
                         )
                         Tab.EXPORT -> ExportScreen(
                             viewModel = viewModel,
@@ -226,17 +248,28 @@ fun AppRoot(viewModel: AppViewModel) {
                         Tab.SETTINGS -> SettingsScreen(
                             viewModel = viewModel,
                             onChooseFolder = chooseFolder,
-                            onOpenAppearance = { push(Route.Appearance) }
+                            onOpenAppearance = { push(Route.Appearance) },
+                            onOpenLocations = { push(Route.Locations) },
+                            onOpenGatheringTypes = { push(Route.GatheringTypes) },
+                            onOpenGatherings = { push(Route.Gatherings) }
                         )
                     }
                 }
                 is Route.AddMember -> MemberFormScreen(
                     viewModel = viewModel,
-                    existingMemberId = null,
+                    existingPersonUuid = null,
                     presetProfile = route.presetProfile,
-                    onDone = { newId ->
-                        if (route.presentDateEpochDay != null && newId > 0) {
-                            viewModel.setPresent(newId, route.presentDateEpochDay, true)
+                    presetHomeLocationUuid = route.presetHomeLocationUuid,
+                    guestMode = route.createGuest,
+                    onDone = { newUuid ->
+                        when {
+                            route.presentGatheringUuid != null && newUuid.isNotBlank() ->
+                                viewModel.setAttendance(
+                                    newUuid, route.presentGatheringUuid, true,
+                                    ph.jiln.attendance.data.AttendanceRole.ATTENDEE
+                                )
+                            route.presentDateEpochDay != null && newUuid.isNotBlank() ->
+                                viewModel.setPresent(newUuid, route.presentDateEpochDay, true)
                         }
                         pop()
                     },
@@ -244,14 +277,14 @@ fun AppRoot(viewModel: AppViewModel) {
                 )
                 is Route.MemberDetail -> MemberDetailScreen(
                     viewModel = viewModel,
-                    memberId = route.memberId,
+                    personUuid = route.personUuid,
                     onBack = { pop() },
                     onEdit = { push(Route.EditMember(it)) },
                     onDeleted = { pop() }
                 )
                 is Route.EditMember -> MemberFormScreen(
                     viewModel = viewModel,
-                    existingMemberId = route.memberId,
+                    existingPersonUuid = route.personUuid,
                     presetProfile = null,
                     onDone = { pop() },
                     onCancel = { pop() }
@@ -264,6 +297,31 @@ fun AppRoot(viewModel: AppViewModel) {
                 is Route.Appearance -> AppearanceScreen(
                     viewModel = viewModel,
                     onBack = { pop() }
+                )
+                is Route.Locations -> LocationsScreen(viewModel = viewModel, onBack = { pop() })
+                is Route.GatheringTypes -> GatheringTypesScreen(viewModel = viewModel, onBack = { pop() })
+                is Route.Gatherings -> GatheringsScreen(
+                    viewModel = viewModel,
+                    onBack = { pop() },
+                    onOpenGathering = { goTab(Tab.ATTENDANCE) }
+                )
+                is Route.AttendanceGathering -> AttendanceScreen(
+                    viewModel = viewModel,
+                    selection = attendanceSelection,
+                    onSelectionChange = { attendanceSelection = it },
+                    onQuickAddGathering = { profileCode, gatheringUuid ->
+                        push(
+                            Route.AddMember(
+                                presetProfile = profileCode,
+                                presentGatheringUuid = gatheringUuid,
+                                createGuest = true
+                            )
+                        )
+                    },
+                    onScanQr = { gatheringUuid -> push(Route.ScanQr(gatheringUuid)) },
+                    onNewGathering = { push(Route.Gatherings) },
+                    onOpenSettings = { goTab(Tab.SETTINGS) },
+                    presetGatheringUuid = route.gatheringUuid
                 )
                 is Route.ReportSetup -> ReportSetupScreen(
                     viewModel = viewModel,
@@ -282,7 +340,8 @@ fun AppRoot(viewModel: AppViewModel) {
                 )
                 is Route.ScanQr -> ScanQrScreen(
                     viewModel = viewModel,
-                    dateEpochDay = route.dateEpochDay,
+                    gatheringUuid = route.gatheringUuid,
+                    gatheringTitle = route.gatheringTitle,
                     onBack = { pop() }
                 )
                 is Route.QrCardsPreview -> QrCardsPreviewScreen(

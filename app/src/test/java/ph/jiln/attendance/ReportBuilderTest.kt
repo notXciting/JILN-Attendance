@@ -3,10 +3,10 @@ package ph.jiln.attendance
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import ph.jiln.attendance.data.AttendanceRecord
+import ph.jiln.attendance.data.LegacyAttendance
 import ph.jiln.attendance.data.DateUtils
 import ph.jiln.attendance.data.Gender
-import ph.jiln.attendance.data.Member
+import ph.jiln.attendance.data.Person
 import ph.jiln.attendance.data.Profile
 import ph.jiln.attendance.report.CellAlign
 import ph.jiln.attendance.report.ChartSection
@@ -24,28 +24,28 @@ class ReportBuilderTest {
     private fun millis(date: LocalDate): Long =
         date.atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
 
-    private val ana = Member(
-        id = 1, name = "Ana Reyes", phone = "09170000001",
+    private val ana = Person(
+        uuid = "person-1", name = "Ana Reyes", phone = "09170000001",
         manualAge = 38, gender = Gender.FEMALE.name, profile = Profile.W.code,
         createdAt = millis(LocalDate.of(2026, 11, 1))
     )
-    private val juan = Member(
-        id = 2, name = "Juan Dela Cruz", phone = "09170000002",
+    private val juan = Person(
+        uuid = "person-2", name = "Juan Dela Cruz", phone = "09170000002",
         manualAge = 40, gender = Gender.MALE.name, profile = Profile.M.code,
         createdAt = millis(LocalDate.of(2026, 11, 1))
     )
-    private val kid = Member(
-        id = 3, name = "Kid One", phone = "",
+    private val kid = Person(
+        uuid = "person-3", name = "Kid One", phone = "",
         manualAge = 9, profile = Profile.KIDS.code,
         createdAt = millis(LocalDate.of(2026, 11, 1))
     )
-    private val newGuy = Member(
-        id = 4, name = "New Guy", phone = "09170000004",
+    private val newGuy = Person(
+        uuid = "person-4", name = "New Guy", phone = "09170000004",
         profile = Profile.FT.code,
         createdAt = millis(LocalDate.of(2026, 12, 14))
     )
-    private val oldArchived = Member(
-        id = 5, name = "Old Archived", phone = "09170000005",
+    private val oldArchived = Person(
+        uuid = "person-5", name = "Old Archived", phone = "09170000005",
         manualAge = 55, gender = Gender.MALE.name, profile = Profile.M.code,
         createdAt = millis(LocalDate.of(2026, 11, 1)),
         isArchived = true,
@@ -54,8 +54,8 @@ class ReportBuilderTest {
     private val members = listOf(ana, juan, kid, newGuy, oldArchived)
 
     private fun sunday(day: Int) = LocalDate.of(2026, 12, day)
-    private fun rec(memberId: Long, day: Int) =
-        AttendanceRecord(memberId = memberId, dateEpochDay = sunday(day).toEpochDay())
+    private fun rec(personUuid: Int, day: Int) =
+        LegacyAttendance(personUuid = "person-$personUuid", dateEpochDay = sunday(day).toEpochDay())
 
     // Dec 6: Ana, Juan, Old | Dec 13: Ana, Juan | Dec 20: Ana | Dec 27: nobody
     private val attendance = listOf(
@@ -124,17 +124,17 @@ class ReportBuilderTest {
     @Test
     fun `sunday service counts members who attended before their creation date`() {
         // Restored/seeded members can carry attendance from before createdAt.
-        val restored = Member(
-            id = 9, name = "Restored Member", phone = "09170000009",
+        val restored = Person(
+            uuid = "person-9", name = "Restored Person", phone = "09170000009",
             manualAge = 40, gender = Gender.FEMALE.name, profile = Profile.W.code,
             createdAt = millis(LocalDate.of(2026, 12, 15))
         )
         val restoredAttendance = listOf(
-            AttendanceRecord(memberId = 9, dateEpochDay = sunday(6).toEpochDay()),
-            AttendanceRecord(memberId = 9, dateEpochDay = sunday(13).toEpochDay())
+            LegacyAttendance(personUuid = "person-9", dateEpochDay = sunday(6).toEpochDay()),
+            LegacyAttendance(personUuid = "person-9", dateEpochDay = sunday(13).toEpochDay())
         )
 
-        fun sundayKpis(sundayDate: LocalDate, member: Member = restored) =
+        fun sundayKpis(sundayDate: LocalDate, member: Person = restored) =
             kpis(
                 ph.jiln.attendance.report.ReportBuilder.build(
                     ReportSpec(ReportKind.SUNDAY_SERVICE, month = dec, sunday = sundayDate, asOf = today),
@@ -259,15 +259,15 @@ class ReportBuilderTest {
     @Test
     fun `file names follow the report naming scheme`() {
         assertEquals(
-            "JILN_Report_Monthly_Summary_December_2026.pdf",
+            "JILN_Report_Monthly_Summary_Main_Church_December_2026.pdf",
             ReportSpec(ReportKind.MONTHLY_SUMMARY, month = dec).fileName(ph.jiln.attendance.report.ReportFormat.PDF)
         )
         assertEquals(
-            "JILN_Report_Sunday_2026-12-13.csv",
+            "JILN_Report_Sunday_Main_Church_2026-12-13.csv",
             ReportSpec(ReportKind.SUNDAY_SERVICE, month = dec, sunday = sunday(13)).fileName(ph.jiln.attendance.report.ReportFormat.CSV)
         )
         assertEquals(
-            "JILN_Report_Trends_July_2026_to_December_2026.pdf",
+            "JILN_Report_Trends_Main_Church_July_2026_to_December_2026.pdf",
             ReportSpec(ReportKind.TRENDS, month = dec, monthsBack = 6).fileName(ph.jiln.attendance.report.ReportFormat.PDF)
         )
         // DateUtils helpers the names rely on

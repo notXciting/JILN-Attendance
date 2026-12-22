@@ -12,13 +12,26 @@ All data stays on the device, plus the backup and export files in the folder
 you choose.
 
 - Package: `ph.jiln.attendance`
-- Latest release: **v2.1.0** (`versionCode 9`; see [Releases](https://github.com/notXciting/JILN-Attendance/releases))
+- Latest release: **v3.0.0** (`versionCode 10`; see [Releases](https://github.com/notXciting/JILN-Attendance/releases))
 - Minimum Android: 8.0 (API 26)
+
+## What's new in v3.0.0
+
+- **Locations & gathering types** — editable Main Church + extension locations (Topas Sogod, Sto. Domingo, Dolorosa) and gathering types. Gatherings have type, location, date, time and title; several can share a day.
+- **Gathering-centric attendance with roles** — choose location and gathering; mark Attendee or Serving. Serving team members are excluded from default headcounts.
+- **People status & guests** — Member/Guest status separate from FT/VISIT. Guests quick-added at any gathering are excluded from member lists, roster and absentee reports, appear on Sunday sheets under FT/VISIT, and can be promoted without losing history or QR cards.
+- **Offline sync** — send/import sync files via Quick Share or Bluetooth. Version vectors detect concurrent edits; merging never wipes and is idempotent. Deletions are tombstones, duplicate people are flagged for confirmation, and combining redirects old IDs. Team phones must import main data before recording attendance and have an assigned location.
+- **Sheets & reports by location/event** — Sunday DOCX sheets include the location name; event gatherings export Member/Guest name lists (PDF/CSV).
+- **Overall report builder** — weekly, monthly, yearly or custom range with location, gathering-type, guest and serving filters, total attendance + unique people, and savable presets.
+- **Migration safety & backups** — old database is copied automatically before upgrading; backup v2 stores the full schema while version 1 backups still restore. Existing QR tokens remain unchanged.
+- **Reports show their location** — every report header and PDF footer names the selected location (or locations), and file names carry it too: `JILN_Report_Monthly_Summary_Topas_Sogod_December_2026.pdf`. Overall exports use `All_Locations` when unfiltered.
+- **Report explanations & compact KPI tiles** — the gold **?** button on a report preview opens a wide, height-capped "What the numbers mean" dialog explaining every tile and column; turn on **Include explanations in PDF** to print the same page. KPI tiles are smaller, fill each row flush, and headers were renamed for clarity ("Attendances", "Unique people", "Attendance rate").
+- **Single-row filters & clearer Home filter** — location/type/gathering chip rows scroll sideways on one row instead of wrapping; on Home's navy "This Sunday" card the selected location is now a solid gold pill with a check mark.
 
 ## Download & install
 
-1. Download `JILN-Attendance-2.1.0.apk` from the
-   [v2.1.0 release](https://github.com/notXciting/JILN-Attendance/releases/tag/v2.1.0).
+1. Download `JILN-Attendance-3.0.0.apk` from the
+   [v3.0.0 release](https://github.com/notXciting/JILN-Attendance/releases/tag/v3.0.0).
 2. Copy it to the phone and tap it (allow installation from unknown sources
    if prompted). Updates install right over previous versions.
 3. On first launch, choose the folder where backups and exports will be
@@ -26,11 +39,11 @@ you choose.
 
 ## What's new in v2.1.0
 
-- **Age-based profiles with a second check** — when a birthdate is present,
-  the primary profile is derived automatically from age/gender and moves
-  when a birthday crosses a band. A member may also carry a second
-  **First Timer (FT)** or **Visitor (VISIT)** check beside an age profile.
-  Without a birthdate, profiles stay manual (age remains only a suggestion)
+- **Age-based profiles with a second check** — when a birthdate **or a
+  manual age** is present, the main profile is derived automatically from
+  age/gender and (with a birthdate) moves when a birthday crosses a band.
+  Age bands are the **Main profile**; **First Timer (FT)** and
+  **Visitor (VISIT)** are optional checks that ride beside any main profile
 - **QR check-in** — every member gets a random QR code (no name/details in
   the code). Tap **Scan QR** at the bottom-right of Attendance to scan a
   card at the door: it marks the member present, beeps/vibrates, and shows
@@ -85,10 +98,10 @@ you choose.
   filters: **M, W, YA, KKB, KIDS, FT, VISIT** (filters/search match either
   check on dual-profile members)
 - Add/edit form with birthdate picker and automatic age. **With a
-  birthdate, the primary profile is derived from age/gender** and not
-  hand-picked; without one it stays manual, with the age **suggestion**
-  chip. Either way, an age-band profile may add a second **FT** or
-  **VISIT** check
+  birthdate or a manual age, the Main profile is derived from
+  age/gender** and not hand-picked; without any age it stays manual.
+  Either way, any main profile may also carry an optional **First
+  Timer** or **Visitor** check
 - Archive/unarchive members without losing their history, and regenerate a
   member's QR code from Member detail when a card is lost
 
@@ -307,15 +320,19 @@ versions cannot be installed as updates on phones that already have the app.
 
 ```
 app/src/main/java/ph/jiln/attendance/
-├── data/     Room database, members/attendance, settings (DataStore),
-│             SAF folder access, JSON backup/restore, backup scheduling
+├── data/     Room database, members/attendance, locations/gatherings,
+│             settings (DataStore), SAF folder access, JSON backup/restore
+│             (v1 + v2) and database safety copy, backup scheduling,
+│             offline sync (version vectors, merge, export/import)
 ├── export/   Sheet layout constants, row building, DOCX writer
 │             (injects data into the bundled template), QR card/sticker
-│             PDF renderer
-├── report/   Report models, builder, painter, PDF + CSV writers
+│             PDF renderer and PNG image writer
+├── report/   Report models, builders (per-report and overall), KPI grid,
+│             glossary, painter, PDF + CSV writers
 └── ui/       Compose screens: home, members, attendance (+ QR scanner),
-              export + preview, QR cards, reports, appearance, settings,
-              onboarding, theme and shared components
+              export + preview, QR cards, reports, manage (locations/types),
+              sync, appearance, settings, onboarding, theme and shared
+              components
 app/src/main/assets/   JILN_Attendance_Sheet.docx template + embedded logo
 app/src/test/          Unit tests (see below)
 ```
@@ -323,8 +340,9 @@ app/src/test/          Unit tests (see below)
 ## Tests
 
 `app/src/test` covers Sunday/week mapping, age calculation, profile
-suggestions, profile derivation at every age-band boundary (birthdate-only
-auto-adjust, legacy guest migration to a second check, secondary
+suggestions, profile derivation at every age-band boundary (birthdate and
+manual-age auto-select, yearly birthdate rollover, legacy guest migration
+to an optional check, secondary
 sanitization), QR token format/payload/uniqueness and restore-time token
 issuing, dual-check sheet ticking (with single-check output unchanged),
 QR selection/layout/page counts, PNG image file naming, sheet ordering and monthly/weekly member
@@ -334,8 +352,12 @@ well-formedness, the symbol-font check runs, and generated visual-check
 samples), the backup schedule rules (every change / daily / weekly),
 appearance scale and fitted tab-label maths, report building
 (monthly/sunday/roster/trends/follow-up, including members whose attendance
-predates their creation date and dual-check FT/VISIT counting), and the
-preview zoom/pan maths — 67 tests in total.
+predates their creation date and dual-check FT/VISIT counting), locations,
+gatherings, roles, guests and promotion, offline sync (version vectors,
+merge/tombstones, duplicate detection, ID combining, backup v2 restore),
+database safety copy, event name lists, overall report builder and presets,
+report location labels and file names, report glossary and KPI grid sizing,
+glossary dialog sizing, and the preview zoom/pan maths — 132 tests in total.
 
 Run them with `./gradlew testDebugUnitTest` (Windows: `.\gradlew.bat testDebugUnitTest`).
 

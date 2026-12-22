@@ -52,6 +52,7 @@ import androidx.compose.material.icons.filled.ChevronLeft
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.FolderOpen
+import androidx.compose.material.icons.automirrored.filled.Help
 import androidx.compose.material.icons.filled.People
 import androidx.compose.material.icons.filled.Print
 import androidx.compose.material.icons.filled.Remove
@@ -62,12 +63,15 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -96,6 +100,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.zIndex
 import androidx.core.content.FileProvider
 import kotlinx.coroutines.launch
@@ -106,6 +112,7 @@ import ph.jiln.attendance.report.PdfWriter
 import ph.jiln.attendance.report.ReportDocument
 import ph.jiln.attendance.report.ReportFormat
 import ph.jiln.attendance.report.ReportKind
+import ph.jiln.attendance.report.ReportLocationLabel
 import ph.jiln.attendance.report.ReportPainter
 import ph.jiln.attendance.report.ReportSetupState
 import ph.jiln.attendance.report.ReportSpec
@@ -131,6 +138,7 @@ fun ReportsCatalog(onOpen: (ReportKind) -> Unit) {
             ReportKind.ROSTER -> Icons.Filled.People
             ReportKind.TRENDS -> Icons.AutoMirrored.Filled.ShowChart
             ReportKind.FOLLOW_UP -> Icons.Filled.Search
+            ReportKind.OVERALL -> Icons.Filled.Assessment
         }
         Row(
             modifier = Modifier
@@ -173,7 +181,7 @@ fun ReportsCatalog(onOpen: (ReportKind) -> Unit) {
 // Report setup (period, options, format) → preview / export
 // ---------------------------------------------------------------------------
 
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class, androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 fun ReportSetupScreen(
     viewModel: AppViewModel,
@@ -186,12 +194,23 @@ fun ReportSetupScreen(
     val settingsOrNull by viewModel.settings.collectAsState()
     val settings = settingsOrNull ?: AppSettings()
     val busy by viewModel.busy.collectAsState()
+    val locations by viewModel.locations.collectAsState()
+    val gatheringTypes by viewModel.gatheringTypes.collectAsState()
 
     var lastExported by remember { mutableStateOf<String?>(null) }
+    var presets by remember { mutableStateOf<List<ph.jiln.attendance.data.ReportPreset>>(emptyList()) }
+    var showSavePreset by remember { mutableStateOf(false) }
+    var presetName by remember { mutableStateOf("") }
+    var showStartPicker by remember { mutableStateOf(false) }
+    var showEndPicker by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    LaunchedEffect(Unit) {
+        presets = runCatching { viewModel.loadReportPresets() }.getOrDefault(emptyList())
+    }
 
     val month = state.month
     val sunday = state.effectiveSunday
-    val spec = ReportSpec(
+    val baseSpec = ReportSpec(
         kind = kind,
         month = month,
         // Follow-up is always "as of today"; the Sunday picker is only for
@@ -200,8 +219,21 @@ fun ReportSetupScreen(
         monthsBack = state.monthsBack,
         absentThreshold = state.absentThreshold,
         includeArchived = state.includeArchived,
-        profileFilter = state.profileFilter
+        profileFilter = state.profileFilter,
+        locationUuid = state.locationUuid ?: ph.jiln.attendance.data.SyncIds.mainChurchUuid,
+        overallPeriod = state.overallPeriod,
+        startDate = state.startDate,
+        endDate = state.endDate,
+        locationUuids = state.locationUuids,
+        gatheringTypeUuids = state.gatheringTypeUuids,
+        includeGuests = state.includeGuests,
+        includeServing = state.includeServing,
+        includeGlossary = state.includeGlossary
     )
+    // Resolved from the current location list so headers/file names update
+    // immediately when a location chip is tapped (repository re-resolves
+    // authoritatively before building/exporting).
+    val spec = baseSpec.copy(locationLabel = ReportLocationLabel.forSpec(baseSpec, locations))
     val sundays = remember(month) { DateUtils.sundaysOf(month) }
 
     fun update(transform: (ReportSetupState) -> ReportSetupState) {
@@ -380,6 +412,198 @@ fun ReportSetupScreen(
                 }
             }
 
+            if (kind == ReportKind.OVERALL) {
+                SettingsCard {
+                    Text("Period", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                    Spacer(Modifier.height(6.dp))
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        for (option in ph.jiln.attendance.report.OverallPeriod.entries) {
+                            FilterChip(
+                                selected = state.overallPeriod == option,
+                                onClick = { update { it.copy(overallPeriod = option) } },
+                                label = { Text(option.label) },
+                                shape = RoundedCornerShape(12.dp)
+                            )
+                        }
+                    }
+                    if (state.overallPeriod != ph.jiln.attendance.report.OverallPeriod.CUSTOM) {
+                        Spacer(Modifier.height(10.dp))
+                        MonthSelector(
+                            label = DateUtils.formatMonthYear(month),
+                            onPrevious = {
+                                val newMonth = month.minusMonths(1)
+                                update { it.copy(month = newMonth, sunday = DateUtils.defaultSunday(newMonth)) }
+                            },
+                            onNext = {
+                                val newMonth = month.plusMonths(1)
+                                update { it.copy(month = newMonth, sunday = DateUtils.defaultSunday(newMonth)) }
+                            }
+                        )
+                    } else {
+                        Spacer(Modifier.height(10.dp))
+                        val start = state.startDate ?: month.atDay(1)
+                        val end = state.endDate ?: month.atEndOfMonth()
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedButton(
+                                onClick = { showStartPicker = true },
+                                modifier = Modifier.weight(1f),
+                                shape = RoundedCornerShape(12.dp)
+                            ) { Text("From ${DateUtils.formatShort(start)}") }
+                            OutlinedButton(
+                                onClick = { showEndPicker = true },
+                                modifier = Modifier.weight(1f),
+                                shape = RoundedCornerShape(12.dp)
+                            ) { Text("To ${DateUtils.formatShort(end)}") }
+                        }
+                    }
+                }
+                SettingsCard {
+                    Text("Locations", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                    Spacer(Modifier.height(6.dp))
+                    HorizontalChipRow {
+                        FilterChip(
+                            selected = state.locationUuids == null || state.locationUuids.isEmpty(),
+                            onClick = { update { it.copy(locationUuids = null) } },
+                            label = { Text("All locations") },
+                            shape = RoundedCornerShape(12.dp)
+                        )
+                        for (loc in locations) {
+                            val selected = state.locationUuids?.contains(loc.uuid) == true
+                            FilterChip(
+                                selected = selected,
+                                onClick = {
+                                    val current = state.locationUuids ?: emptySet()
+                                    val next = if (selected) current - loc.uuid else current + loc.uuid
+                                    update { it.copy(locationUuids = next.takeIf { s -> s.isNotEmpty() && s.size < locations.size }) }
+                                },
+                                label = { Text(loc.name) },
+                                shape = RoundedCornerShape(12.dp)
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    Text("Gathering types", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                    Spacer(Modifier.height(6.dp))
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilterChip(
+                            selected = state.gatheringTypeUuids == null || state.gatheringTypeUuids.isEmpty(),
+                            onClick = { update { it.copy(gatheringTypeUuids = null) } },
+                            label = { Text("All types") },
+                            shape = RoundedCornerShape(12.dp)
+                        )
+                        for (type in gatheringTypes) {
+                            val selected = state.gatheringTypeUuids?.contains(type.uuid) == true
+                            FilterChip(
+                                selected = selected,
+                                onClick = {
+                                    val current = state.gatheringTypeUuids ?: emptySet()
+                                    val next = if (selected) current - type.uuid else current + type.uuid
+                                    update { it.copy(gatheringTypeUuids = next.takeIf { s -> s.isNotEmpty() && s.size < gatheringTypes.size }) }
+                                },
+                                label = { Text(type.name) },
+                                shape = RoundedCornerShape(12.dp)
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text("Include guests", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
+                            Text("Count guest-status people in totals.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        Switch(
+                            checked = state.includeGuests,
+                            onCheckedChange = { checked -> update { it.copy(includeGuests = checked) } },
+                            colors = SwitchDefaults.colors(
+                                checkedThumbColor = Color.White,
+                                checkedTrackColor = MaterialTheme.colorScheme.primary
+                            )
+                        )
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text("Include serving team", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
+                            Text("Count Serving marks in totals (excluded by default).", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        Switch(
+                            checked = state.includeServing,
+                            onCheckedChange = { checked -> update { it.copy(includeServing = checked) } },
+                            colors = SwitchDefaults.colors(
+                                checkedThumbColor = Color.White,
+                                checkedTrackColor = MaterialTheme.colorScheme.primary
+                            )
+                        )
+                    }
+                }
+            } else if (kind != ReportKind.ROSTER) {
+                SettingsCard {
+                    Text("Location", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                    Spacer(Modifier.height(6.dp))
+                    HorizontalChipRow {
+                        for (loc in locations) {
+                            val current = state.locationUuid ?: ph.jiln.attendance.data.SyncIds.mainChurchUuid
+                            FilterChip(
+                                selected = current == loc.uuid,
+                                onClick = { update { it.copy(locationUuid = loc.uuid) } },
+                                label = { Text(loc.name) },
+                                shape = RoundedCornerShape(12.dp)
+                            )
+                        }
+                    }
+                }
+            } else if (kind == ReportKind.ROSTER) {
+                SettingsCard {
+                    Text("Home location", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                    Spacer(Modifier.height(6.dp))
+                    HorizontalChipRow {
+                        for (loc in locations) {
+                            val current = state.locationUuid ?: ph.jiln.attendance.data.SyncIds.mainChurchUuid
+                            FilterChip(
+                                selected = current == loc.uuid,
+                                onClick = { update { it.copy(locationUuid = loc.uuid) } },
+                                label = { Text(loc.name) },
+                                shape = RoundedCornerShape(12.dp)
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Savable report presets
+            SettingsCard {
+                Text("Report presets", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                Spacer(Modifier.height(6.dp))
+                if (presets.isNotEmpty()) {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        for (preset in presets) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                FilterChip(
+                                    selected = false,
+                                    onClick = {
+                                        onStateChange(ph.jiln.attendance.data.ReportPresetCodec.decode(preset.specJson))
+                                    },
+                                    label = { Text(preset.name) },
+                                    shape = RoundedCornerShape(12.dp)
+                                )
+                                TextButton(onClick = {
+                                    viewModel.deleteReportPreset(preset.uuid) {
+                                        presets = presets.filter { it.uuid != preset.uuid }
+                                    }
+                                }) { Text("Delete", color = MaterialTheme.colorScheme.error) }
+                            }
+                        }
+                    }
+                } else {
+                    Text("Save your period and filters as a named preset to reuse later.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                Spacer(Modifier.height(8.dp))
+                OutlinedButton(
+                    onClick = { presetName = ""; showSavePreset = true },
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                    shape = RoundedCornerShape(14.dp)
+                ) { Text("Save current setup as preset", fontWeight = FontWeight.Bold) }
+            }
+
             // Format
             SettingsCard {
                 Text(
@@ -414,6 +638,27 @@ fun ReportSetupScreen(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
+                if (state.format == ReportFormat.PDF) {
+                    Spacer(Modifier.height(10.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text("Include explanations in PDF", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
+                            Text(
+                                "Adds a “What the numbers mean” page explaining every total and column.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Switch(
+                            checked = state.includeGlossary,
+                            onCheckedChange = { checked -> update { it.copy(includeGlossary = checked) } },
+                            colors = SwitchDefaults.colors(
+                                checkedThumbColor = Color.White,
+                                checkedTrackColor = MaterialTheme.colorScheme.primary
+                            )
+                        )
+                    }
+                }
             }
 
             if (!settings.hasFolder) {
@@ -506,6 +751,78 @@ fun ReportSetupScreen(
             Spacer(Modifier.height(8.dp))
         }
     }
+
+    if (showSavePreset) {
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { showSavePreset = false },
+            title = { Text("Save report preset", color = MaterialTheme.colorScheme.primary) },
+            text = {
+                androidx.compose.material3.OutlinedTextField(
+                    value = presetName,
+                    onValueChange = { presetName = it },
+                    label = { Text("Preset name") },
+                    singleLine = true,
+                    shape = RoundedCornerShape(14.dp)
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    val name = presetName.trim()
+                    if (name.isNotEmpty()) {
+                        viewModel.saveReportPreset(name, state) {
+                            showSavePreset = false
+                            scope.launch {
+                                presets = runCatching { viewModel.loadReportPresets() }.getOrDefault(emptyList())
+                            }
+                        }
+                    }
+                }) { Text("Save", fontWeight = FontWeight.Bold) }
+            },
+            dismissButton = {
+                TextButton(onClick = { showSavePreset = false }) { Text("Cancel") }
+            }
+        )
+    }
+
+    if (showStartPicker) {
+        val initial = (state.startDate ?: month.atDay(1))
+            .atStartOfDay(java.time.ZoneOffset.UTC).toInstant().toEpochMilli()
+        val pickerState = androidx.compose.material3.rememberDatePickerState(initialSelectedDateMillis = initial)
+        androidx.compose.material3.DatePickerDialog(
+            onDismissRequest = { showStartPicker = false },
+            confirmButton = {
+                TextButton(onClick = {
+                    pickerState.selectedDateMillis?.let { millis ->
+                        val d = java.time.Instant.ofEpochMilli(millis)
+                            .atZone(java.time.ZoneOffset.UTC).toLocalDate()
+                        update { it.copy(startDate = d) }
+                    }
+                    showStartPicker = false
+                }) { Text("OK", fontWeight = FontWeight.Bold) }
+            },
+            dismissButton = { TextButton(onClick = { showStartPicker = false }) { Text("Cancel") } }
+        ) { androidx.compose.material3.DatePicker(state = pickerState) }
+    }
+
+    if (showEndPicker) {
+        val initial = (state.endDate ?: month.atEndOfMonth())
+            .atStartOfDay(java.time.ZoneOffset.UTC).toInstant().toEpochMilli()
+        val pickerState = androidx.compose.material3.rememberDatePickerState(initialSelectedDateMillis = initial)
+        androidx.compose.material3.DatePickerDialog(
+            onDismissRequest = { showEndPicker = false },
+            confirmButton = {
+                TextButton(onClick = {
+                    pickerState.selectedDateMillis?.let { millis ->
+                        val d = java.time.Instant.ofEpochMilli(millis)
+                            .atZone(java.time.ZoneOffset.UTC).toLocalDate()
+                        update { it.copy(endDate = d) }
+                    }
+                    showEndPicker = false
+                }) { Text("OK", fontWeight = FontWeight.Bold) }
+            },
+            dismissButton = { TextButton(onClick = { showEndPicker = false }) { Text("Cancel") } }
+        ) { androidx.compose.material3.DatePicker(state = pickerState) }
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -540,6 +857,7 @@ fun ReportPreviewScreen(
     var zoom by remember { mutableFloatStateOf(1f) }
     var panOffset by remember { mutableStateOf(Offset.Zero) }
     var viewportSize by remember { mutableStateOf(Size.Zero) }
+    var showGlossary by remember { mutableStateOf(false) }
 
     fun applyZoom(targetZoom: Float, focal: Offset, viewport: Size) {
         val (newZoom, newPan) = PreviewZoomMath.zoomAround(
@@ -762,6 +1080,20 @@ fun ReportPreviewScreen(
                     }
                 }
             }
+            if (currentDocument != null && currentDocument.glossary.isNotEmpty()) {
+                FloatingActionButton(
+                    onClick = { showGlossary = true },
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(16.dp)
+                        .zIndex(2f),
+                    shape = CircleShape,
+                    containerColor = Color(0xFFC9A227),
+                    contentColor = Color.White
+                ) {
+                    Icon(Icons.AutoMirrored.Filled.Help, contentDescription = "What the numbers mean")
+                }
+            }
         }
 
         Column(
@@ -824,6 +1156,88 @@ fun ReportPreviewScreen(
                         Icons.Filled.ChevronRight, contentDescription = "Next page",
                         tint = if (pagerState.currentPage < pageCount - 1) Color.White else Color.Gray
                     )
+                }
+            }
+        }
+    }
+
+    if (showGlossary && currentDocument != null) {
+        val doc = currentDocument
+        Dialog(
+            onDismissRequest = { showGlossary = false },
+            properties = DialogProperties(usePlatformDefaultWidth = false)
+        ) {
+            BoxWithConstraints(
+                modifier = Modifier.fillMaxSize(),
+                contentAlignment = Alignment.Center
+            ) {
+                Surface(
+                    modifier = Modifier
+                        .width(GlossaryDialogSizing.widthDp(maxWidth.value).dp)
+                        .heightIn(max = GlossaryDialogSizing.maxHeightDp(maxHeight.value).dp),
+                    shape = RoundedCornerShape(28.dp),
+                    color = MaterialTheme.colorScheme.surface,
+                    tonalElevation = 6.dp
+                ) {
+                    Column(modifier = Modifier.heightIn(max = GlossaryDialogSizing.maxHeightDp(maxHeight.value).dp)) {
+                        Text(
+                            "What the numbers mean",
+                            style = MaterialTheme.typography.titleLarge,
+                            modifier = Modifier.padding(start = 24.dp, end = 24.dp, top = 24.dp, bottom = 16.dp)
+                        )
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.5f))
+                        Column(
+                            modifier = Modifier
+                                .weight(1f, fill = false)
+                                .verticalScroll(rememberScrollState())
+                                .padding(horizontal = 24.dp, vertical = 16.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            for (entry in doc.glossary) {
+                                Column {
+                                    Text(entry.term, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                                    Text(
+                                        entry.meaning,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                            if (doc.footnotes.isNotEmpty()) {
+                                Text(
+                                    "Notes",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                                for (footnote in doc.footnotes) {
+                                    Text(
+                                        "•  $footnote",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                            Text(
+                                if (doc.includeGlossary) {
+                                    "These explanations are included at the end of the PDF."
+                                } else {
+                                    "Tip: turn on “Include explanations in PDF” in the report setup to print these explanations with the report."
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.5f))
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 8.dp),
+                            horizontalArrangement = Arrangement.End
+                        ) {
+                            TextButton(onClick = { showGlossary = false }) { Text("Close") }
+                        }
+                    }
                 }
             }
         }
