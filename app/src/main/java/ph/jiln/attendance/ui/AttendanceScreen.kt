@@ -80,9 +80,7 @@ fun AttendanceScreen(
     onQuickAddGathering: (profileCode: String, gatheringUuid: String) -> Unit = { _, _ -> },
     onScanQr: (gatheringUuid: String) -> Unit = {},
     onNewGathering: () -> Unit = {},
-    onOpenSettings: () -> Unit = {},
-    presetGatheringUuid: String? = null,
-    presetLocationUuid: String? = null
+    onOpenSettings: () -> Unit = {}
 ) {
     val settings by viewModel.settings.collectAsState()
     val gateSettings = settings
@@ -121,17 +119,16 @@ fun AttendanceScreen(
         onSelectionChange(transform(selection))
     }
 
-    LaunchedEffect(locations, presetLocationUuid) {
-        if (selection.locationUuid == null && locations.isNotEmpty()) {
-            val loc = presetLocationUuid
-                ?: locations.firstOrNull { it.isMainChurch }?.uuid
-                ?: locations.first().uuid
+    // Null until settings load, so a Team phone never settles on Main Church first.
+    val defaultLocationUuid = LocationDefaults.defaultLocationUuid(locations, settings)
+    LaunchedEffect(defaultLocationUuid) {
+        if (selection.locationUuid == null && defaultLocationUuid != null) {
             val date = selection.sunday ?: DateUtils.defaultSunday(selection.month)
             updateSelection {
                 it.copy(
-                    locationUuid = loc,
+                    locationUuid = defaultLocationUuid,
                     sunday = date,
-                    gatheringUuid = date?.let { d -> SyncIds.sundayGatheringUuid(loc, d.toEpochDay()) }
+                    gatheringUuid = date?.let { d -> SyncIds.sundayGatheringUuid(defaultLocationUuid, d.toEpochDay()) }
                 )
             }
         }
@@ -152,28 +149,6 @@ fun AttendanceScreen(
     }
     fun canonicalSundayUuid(date: LocalDate): String =
         SyncIds.sundayGatheringUuid(selectedLocationUuid ?: SyncIds.mainChurchUuid, date.toEpochDay())
-
-    // Apply a deep-linked gathering (Home) once when this screen opens.
-    var presetApplied by remember(presetGatheringUuid) { mutableStateOf(false) }
-    LaunchedEffect(presetGatheringUuid) {
-        val target = presetGatheringUuid ?: return@LaunchedEffect
-        if (presetApplied) return@LaunchedEffect
-        val g = gatherings.firstOrNull { it.uuid == target }
-        if (g != null) {
-            val date = DateUtils.fromEpochDay(g.dateEpochDay)
-            updateSelection {
-                it.copy(
-                    locationUuid = g.locationUuid,
-                    month = YearMonth.from(date),
-                    sunday = date,
-                    gatheringUuid = g.uuid
-                )
-            }
-        } else if (selection.gatheringUuid != target) {
-            updateSelection { it.copy(gatheringUuid = target) }
-        }
-        presetApplied = true
-    }
 
     // If there is still no selection (e.g. after app start), pick the default Sunday.
     LaunchedEffect(selectedGatheringUuid, selectedLocationUuid, month) {
@@ -218,7 +193,11 @@ fun AttendanceScreen(
     val servingIds = remember(recordsByPerson) {
         recordsByPerson.values.filter { it.deletedAt == null && it.isServing }.map { it.personUuid }.toSet()
     }
-    val presentCount = attendeeIds.size
+    // Headcount and progress are members only; guests are shown separately.
+    val peopleById = remember(activeMembers) { activeMembers.associateBy { it.uuid } }
+    val memberPresentCount = attendeeIds.count { peopleById[it]?.isGuest == false }
+    val guestPresentCount = attendeeIds.count { peopleById[it]?.isGuest == true }
+    val memberActiveCount = activeMembers.count { !it.isGuest }
     val filtered = remember(activeMembers, query) {
         if (query.isBlank()) activeMembers
         else activeMembers.filter { it.name.contains(query.trim(), ignoreCase = true) }
@@ -387,7 +366,7 @@ fun AttendanceScreen(
 
             if (selectedGatheringUuid != null) {
                 item(key = "summary") {
-                    val progress = if (activeMembers.isEmpty()) 0f else presentCount.toFloat() / activeMembers.size
+                    val progress = if (memberActiveCount == 0) 0f else memberPresentCount.toFloat() / memberActiveCount
                     val gatheringLabel = selectedGathering?.let { g ->
                         val loc = locationByUuid[g.locationUuid]?.name ?: "Gathering"
                         val type = typeByUuid[g.typeUuid]?.name ?: ""
@@ -408,14 +387,22 @@ fun AttendanceScreen(
                             )
                         }
                         Text(
-                            "$presentCount of ${activeMembers.size} present" + if (servingIds.isNotEmpty()) " · ${servingIds.size} serving" else "",
+                            "$memberPresentCount of $memberActiveCount present" +
+                                (if (guestPresentCount > 0) " · $guestPresentCount guest${if (guestPresentCount == 1) "" else "s"}" else "") +
+                                (if (servingIds.isNotEmpty()) " · ${servingIds.size} serving" else ""),
                             style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                         Text("Serving team members are marked separately and not counted above.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         Row(Modifier.fillMaxWidth()) {
                             TextButton(
-                                onClick = { selectedGatheringUuid?.let { viewModel.markAllInGathering(activeMembers.map { it.uuid }, it) } },
-                                enabled = activeMembers.isNotEmpty() && selectedGatheringUuid != null,
+                                onClick = {
+                                    selectedGatheringUuid?.let {
+                                        viewModel.markAllInGathering(
+                                            AttendanceBulk.memberIdsForMarkAll(activeMembers), it
+                                        )
+                                    }
+                                },
+                                enabled = activeMembers.any { !it.isGuest },
                                 modifier = Modifier.weight(1f)
                             ) { Text("Mark all present", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary, textAlign = TextAlign.Center) }
                             TextButton(
@@ -556,7 +543,30 @@ private fun AttendanceGatheringRow(
             MemberAvatar(member, sizeDp = 48)
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
-                Text(member.name, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        member.name,
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.weight(1f, fill = false)
+                    )
+                    if (member.isGuest) {
+                        Spacer(Modifier.width(6.dp))
+                        Box(
+                            Modifier
+                                .clip(RoundedCornerShape(50))
+                                .background(MaterialTheme.colorScheme.tertiaryContainer)
+                                .padding(horizontal = 8.dp, vertical = 2.dp)
+                        ) {
+                            Text(
+                                "Guest",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onTertiaryContainer
+                            )
+                        }
+                    }
+                }
                 Text(
                     listOfNotNull(
                         age?.let { "Age $it" },
@@ -597,7 +607,7 @@ private fun RoleActionButton(
 ) {
     Row(
         modifier = modifier
-            .height(42.dp)
+            .heightIn(min = 48.dp)
             .clip(RoundedCornerShape(12.dp))
             .background(if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface)
             .border(

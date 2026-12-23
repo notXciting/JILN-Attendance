@@ -380,7 +380,7 @@ fun formatGatheringTime(timeMinutes: Int?): String {
 fun GatheringsScreen(
     viewModel: AppViewModel,
     onBack: () -> Unit,
-    onOpenGathering: (String) -> Unit = {}
+    onOpenGathering: (Gathering) -> Unit = {}
 ) {
     val gatherings by viewModel.gatherings.collectAsState()
     val locations by viewModel.locations.collectAsState()
@@ -557,7 +557,7 @@ fun GatheringsScreen(
                             .clip(RoundedCornerShape(18.dp))
                             .background(MaterialTheme.colorScheme.surface)
                             .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.55f), RoundedCornerShape(18.dp))
-                            .clickable { onOpenGathering(g.uuid) }
+                            .clickable { onOpenGathering(g) }
                             .padding(14.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {

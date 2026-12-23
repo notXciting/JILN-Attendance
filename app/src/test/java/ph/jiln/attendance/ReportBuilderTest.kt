@@ -84,12 +84,12 @@ class ReportBuilderTest {
         assertEquals("6", k["Total attendances"])
         assertEquals("2.0", k["Avg per Sunday"]) // 6 marks / 3 recorded Sundays
         assertEquals("3 of 4", k["Sundays recorded"])
-        assertEquals("50%", k["Attendance rate"])
+        assertEquals("55%", k["Attendance rate"]) // 6 present / 11 active across the 3 recorded Sundays
 
         val sundayTable = tables(doc).first { it.title == "Sunday by Sunday" }
         assertEquals(4, sundayTable.rows.size)
         // Dec 6: 3 present, active = Ana/Juan/Kid/Old = 4 -> 1 absent, 75%
-        assertEquals(listOf("3", "1", "0", "0", "75%"), sundayTable.rows[0].drop(1))
+        assertEquals(listOf("3", "0", "0", "1", "0", "0", "75%"), sundayTable.rows[0].drop(1))
         // Dec 20: 1 present, active = Ana/Juan/Kid/New = 4 -> 25%
         assertEquals("25%", sundayTable.rows[2].last())
         assertTrue(sundayTable.rows[0][0].contains("December 6"))

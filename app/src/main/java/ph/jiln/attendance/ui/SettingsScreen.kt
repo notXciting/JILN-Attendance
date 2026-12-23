@@ -71,6 +71,7 @@ import ph.jiln.attendance.data.BackupFileInfo
 import ph.jiln.attendance.data.BackupFrequency
 import ph.jiln.attendance.data.BackupSummary
 import ph.jiln.attendance.data.DateUtils
+import ph.jiln.attendance.data.FolderAccessState
 import java.time.Instant
 import java.time.YearMonth
 import java.time.ZoneId
@@ -166,6 +167,11 @@ fun SettingsScreen(
     LaunchedEffect(settings.folderUriString, settings.lastBackupAt, settings.keepBackups, refreshTick) {
         val uri = settings.folderUriString
         backups = if (uri == null) emptyList() else viewModel.listBackups(uri)
+    }
+    var folderAccess by remember { mutableStateOf<FolderAccessState?>(null) }
+    LaunchedEffect(settings.folderUriString, refreshTick) {
+        folderAccess = if (settings.folderUriString == null) FolderAccessState.NO_FOLDER
+        else viewModel.folderAccessState()
     }
 
     val distinctSundays = remember(gatherings) { gatherings.map { it.dateEpochDay }.toSet().size }
@@ -374,6 +380,36 @@ fun SettingsScreen(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
+                if (folderAccess == FolderAccessState.LOST) {
+                    Spacer(Modifier.height(10.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(MaterialTheme.colorScheme.errorContainer)
+                            .padding(12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            Icons.Filled.FolderOpen, contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onErrorContainer,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Column {
+                            Text(
+                                "Folder access lost",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onErrorContainer
+                            )
+                            Text(
+                                "Backups can't be written until you choose the folder again.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onErrorContainer
+                            )
+                        }
+                    }
+                }
             } else {
                 Text(
                     "Backups and exports are kept in separate Backups and Exports subfolders inside the folder you choose.",
@@ -400,6 +436,14 @@ fun SettingsScreen(
                 Icon(Icons.Filled.FolderOpen, contentDescription = null)
                 Spacer(Modifier.width(8.dp))
                 Text(if (settings.hasFolder) "Change folder" else "Choose folder", fontWeight = FontWeight.Bold)
+            }
+            if (settings.hasFolder) {
+                Spacer(Modifier.height(8.dp))
+                OutlinedButton(
+                    onClick = { refreshTick++; viewModel.checkFolderAccess() },
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                    shape = RoundedCornerShape(14.dp)
+                ) { Text("Check folder", fontWeight = FontWeight.Bold) }
             }
             Spacer(Modifier.height(10.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -521,7 +565,15 @@ fun SettingsScreen(
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             } else if (backups.isEmpty()) {
-                Text("No backups yet in this folder.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (folderAccess == FolderAccessState.LOST) {
+                    Text(
+                        "Backups can't be listed: folder access was lost. Choose the folder again above.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.error
+                    )
+                } else {
+                    Text("No backups yet in this folder.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
             } else {
                 for (backup in backups.take(8)) {
                     Row(
@@ -673,6 +725,14 @@ fun SettingsScreen(
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState())) {
                     Text(summary.describe(), style = MaterialTheme.typography.bodyMedium)
+                    if (!settings.hasFolder) {
+                        Spacer(Modifier.height(8.dp))
+                        Text(
+                            "No backup folder is set, so no safety backup will be written before importing. Continue anyway?",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error
+                        )
+                    }
                     if (summary.requiresBaselineRefresh) {
                         Spacer(Modifier.height(8.dp))
                         Text(
@@ -689,7 +749,14 @@ fun SettingsScreen(
                     pendingSyncUri?.let { uri ->
                         viewModel.applySyncImport(uri) { }
                     }
-                }) { Text("Apply import", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary) }
+                }) {
+                    Text(
+                        if (settings.hasFolder) "Apply import" else "Apply without backup",
+                        fontWeight = FontWeight.Bold,
+                        color = if (settings.hasFolder) MaterialTheme.colorScheme.primary
+                        else MaterialTheme.colorScheme.error
+                    )
+                }
             },
             dismissButton = {
                 TextButton(onClick = { showSyncConfirm = false }) { Text("Cancel") }

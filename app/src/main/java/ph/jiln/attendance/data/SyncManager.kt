@@ -32,6 +32,7 @@ data class SyncSummary(
     val skippedOutsideLocation: Int = 0,
     val redirectedFromMergedPeople: Int = 0,
     val conflicts: List<String> = emptyList(),
+    val personConflicts: List<PersonConflict> = emptyList(),
     val warnings: List<String> = emptyList(),
     val duplicateCount: Int = 0,
     val epochMismatch: Boolean = false,
@@ -48,6 +49,12 @@ data class SyncSummary(
         if (conflicts.isNotEmpty()) {
             appendLine("Conflicts resolved (${conflicts.size}):")
             conflicts.take(8).forEach { appendLine("• $it") }
+        }
+        if (personConflicts.isNotEmpty()) {
+            appendLine("Person conflicts (${personConflicts.size}) \u2014 kept value first:")
+            personConflicts.forEach { conflict ->
+                conflict.describeLines().forEach { appendLine(it) }
+            }
         }
         if (warnings.isNotEmpty()) {
             appendLine("Warnings:")
@@ -112,8 +119,8 @@ object SyncCodec {
             sourceDeviceId = source.optString("deviceId", ""),
             sourceDeviceName = source.optString("deviceName", ""),
             sourceRole = source.optString("role", "MAIN").ifBlank { "MAIN" },
-            sourceAssignedLocationUuid = source.optString("assignedLocationUuid").ifBlank { null },
-            syncEpoch = root.optString("syncEpoch").ifBlank { null },
+            sourceAssignedLocationUuid = source.optStringOrNull("assignedLocationUuid"),
+            syncEpoch = root.optStringOrNull("syncEpoch"),
             locations = array(root.optJSONArray("locations")) { parseLocation(it, now) },
             gatheringTypes = array(root.optJSONArray("gatheringTypes")) { parseType(it, now) },
             people = array(root.optJSONArray("people")) { parsePerson(it, now) },
@@ -212,18 +219,18 @@ object SyncCodec {
             uuid = uuid, name = name, phone = o.optString("phone", ""),
             birthdateEpochDay = birthStr?.let { runCatching { LocalDate.parse(it).toEpochDay() }.getOrNull() },
             manualAge = if (o.isNull("manualAge")) null else o.optInt("manualAge").takeIf { it > 0 },
-            gender = o.optString("gender").ifBlank { null },
+            gender = o.optStringOrNull("gender"),
             profile = Profile.fromCode(o.optString("profile", "FT")).code,
             secondaryProfile = if (o.isNull("secondaryProfile")) null else o.optString("secondaryProfile").ifBlank { null },
             status = PersonStatus.fromName(o.optString("status", "MEMBER")).name,
-            homeLocationUuid = o.optString("homeLocationUuid").ifBlank { null },
+            homeLocationUuid = o.optStringOrNull("homeLocationUuid"),
             notes = o.optString("notes", ""), isArchived = o.optBoolean("isArchived", false),
             archivedAt = optLongOrNull(o, "archivedAt"),
             createdAt = o.optLong("createdAt", now), updatedAt = o.optLong("updatedAt", now),
             updatedByDevice = o.optString("updatedByDevice", LEGACY_DEVICE_ID),
             versionVector = VersionVector.encode(parseVv(o)),
             deletedAt = optLongOrNull(o, "deletedAt"),
-            mergedIntoUuid = o.optString("mergedIntoUuid").ifBlank { null }
+            mergedIntoUuid = o.optStringOrNull("mergedIntoUuid")
         )
     }
 
@@ -301,6 +308,7 @@ object SyncMerger {
         var skipped: Int = 0,
         var redirected: Int = 0,
         val conflicts: MutableList<String> = mutableListOf(),
+        val personConflicts: MutableList<PersonConflict> = mutableListOf(),
         val warnings: MutableList<String> = mutableListOf()
     )
 
@@ -371,6 +379,7 @@ object SyncMerger {
         ) { g, vv -> g.copy(versionVector = vv) }
 
         val gatheringLocation = (local.gatherings + incoming.gatherings).associate { it.uuid to it.locationUuid }
+        val locationNameByUuid = (local.locations + incoming.locations).associate { it.uuid to it.name }
 
         // People: ignore incoming active rows whose UUID was merged locally.
         val incomingPeopleFiltered = incoming.people.filter { p ->
@@ -388,7 +397,13 @@ object SyncMerger {
             stats = stats,
             addedCounter = { stats.addedPeople++ },
             updatedCounter = { stats.updatedPeople++ },
-            now = nowMillis
+            now = nowMillis,
+            onConflict = { existing, inc, res ->
+                val locationNames = locationNameByUuid
+                PersonConflictDiff.between(existing, inc, res.chooseIncoming) { uuid ->
+                    locationNames[uuid] ?: uuid
+                }?.let { stats.personConflicts += it }
+            }
         ) { p, vv -> p.copy(versionVector = vv) }
 
         val tokensIncoming = incoming.qrTokens.map { t ->
@@ -514,6 +529,7 @@ object SyncMerger {
             skippedOutsideLocation = stats.skipped,
             redirectedFromMergedPeople = stats.redirected,
             conflicts = stats.conflicts.toList(),
+            personConflicts = stats.personConflicts.toList(),
             warnings = stats.warnings.toList(),
             duplicateCount = duplicates.size,
             epochMismatch = epochMismatch,
@@ -548,6 +564,7 @@ object SyncMerger {
         addedCounter: () -> Unit,
         updatedCounter: () -> Unit,
         now: Long,
+        onConflict: ((T, T, MergeResolution) -> Unit)? = null,
         applyVv: (T, String) -> T
     ): List<T> {
         val byId = local.associateBy(uuid).toMutableMap()
@@ -566,7 +583,10 @@ object SyncMerger {
             val winner = if (res.chooseIncoming) inc else existing
             byId[id] = applyVv(winner, VersionVector.encode(res.joinedVersionVector))
             if (!same) {
-                if (res.isConflict) stats.conflicts += "$label: ${res.reason}"
+                if (res.isConflict) {
+                    if (onConflict != null) onConflict(existing, inc, res)
+                    else stats.conflicts += "$label: ${res.reason}"
+                }
                 if (res.chooseIncoming) updatedCounter()
             }
         }

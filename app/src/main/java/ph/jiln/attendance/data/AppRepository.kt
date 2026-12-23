@@ -598,11 +598,24 @@ class AppRepository(private val context: Context) {
     suspend fun markAllPresentInGathering(personUuids: List<String>, gatheringUuid: String) {
         val now = System.currentTimeMillis()
         val device = deviceId()
+        // One counter bump for the whole batch instead of one DataStore write
+        // per person; each record's vector is derived from that batch value.
+        val maxExisting = personUuids.mapNotNull { personUuid ->
+            database.attendanceDao().getByPersonAndGathering(personUuid, gatheringUuid)
+                ?.versionMap?.get(device)
+        }.maxOrNull() ?: 0L
+        val batchCounter = settingsRepository.bumpLocalCounter(maxExisting)
         database.withTransaction {
             for (personUuid in personUuids) {
                 val existing = database.attendanceDao()
                     .getByPersonAndGathering(personUuid, gatheringUuid)
-                val (vector, _) = bumpedVector(existing?.versionMap ?: emptyMap())
+                val vector = VersionVector.encode(
+                    BatchVersioning.vectorFor(
+                        existing = existing?.versionMap ?: emptyMap(),
+                        device = device,
+                        counter = batchCounter
+                    )
+                )
                 database.attendanceDao().upsert(
                     AttendanceRecord(
                         uuid = SyncIds.attendanceUuid(personUuid, gatheringUuid),
@@ -783,29 +796,33 @@ class AppRepository(private val context: Context) {
         val current = settingsRepository.settings.first()
         val outcome = mergeSyncText(text)
         val summary = outcome.summary
-        if (current.hasFolder) {
-            runCatching { writeBackupNow() }
-        }
         val role = current.deviceRole ?: "MAIN"
-        if (summary.requiresBaselineRefresh && role == "TEAM") {
-            // Main phone was restored/reset (or this is a fresh team phone):
-            // replace the local synced baseline with main's snapshot.
-            val baseline = SyncMerger.baselineRefreshData(outcome.incomingRaw, current.assignedLocationUuid)
-            replaceFromSync(baseline)
-            settingsRepository.setSyncMeta(
-                epoch = baseline.syncEpoch,
-                baselineLoaded = true,
-                needsRefresh = false
-            )
-        } else {
-            replaceFromSync(outcome.merged)
-            if (role == "MAIN") settingsRepository.getOrCreateSyncEpoch()
-            if (role == "TEAM" && outcome.incomingRaw.sourceRole == "MAIN") {
+        // R4: a safety backup is mandatory before any change when a folder is
+        // set; if it fails, the import aborts and nothing is modified.
+        SyncImportGuard.withSafetyBackup(
+            hasFolder = current.hasFolder,
+            writeBackup = { writeBackupNow() }
+        ) {
+            if (summary.requiresBaselineRefresh && role == "TEAM") {
+                // Main phone was restored/reset (or this is a fresh team phone):
+                // replace the local synced baseline with main's snapshot.
+                val baseline = SyncMerger.baselineRefreshData(outcome.incomingRaw, current.assignedLocationUuid)
+                replaceFromSync(baseline)
                 settingsRepository.setSyncMeta(
-                    epoch = outcome.merged.syncEpoch,
+                    epoch = baseline.syncEpoch,
                     baselineLoaded = true,
                     needsRefresh = false
                 )
+            } else {
+                replaceFromSync(outcome.merged)
+                if (role == "MAIN") settingsRepository.getOrCreateSyncEpoch()
+                if (role == "TEAM" && outcome.incomingRaw.sourceRole == "MAIN") {
+                    settingsRepository.setSyncMeta(
+                        epoch = outcome.merged.syncEpoch,
+                        baselineLoaded = true,
+                        needsRefresh = false
+                    )
+                }
             }
         }
         // Never reuse own vector counters seen in imported records.
@@ -977,15 +994,24 @@ class AppRepository(private val context: Context) {
         return fileName
     }
 
-    fun backupsInFolderBlocking(folderUriString: String): List<BackupFileInfo> {
+    suspend fun backupsInFolderBlocking(folderUriString: String): List<BackupFileInfo> {
         val tree = FolderAccess.tree(context, folderUriString) ?: return emptyList()
         val backupsDir = FolderAccess.childDirectory(context, tree, BackupManager.BACKUPS_DIR)
         val fromBackups = FolderAccess.listBackups(context, backupsDir)
         val fromRoot = if (backupsDir.uri == tree.uri) emptyList()
             else FolderAccess.listBackups(context, tree)
-        return (fromBackups + fromRoot)
-            .distinctBy { it.uri }
-            .sortedByDescending { it.lastModified }
+        val files = (fromBackups + fromRoot).distinctBy { it.uri }
+        return BackupRetention.newestFirst(files, { it.name }, { it.lastModified })
+    }
+
+    /** Whether the saved folder can still be read/written (for the Settings banner). */
+    suspend fun folderAccessState(): FolderAccessState {
+        val uri = settingsRepository.settings.first().folderUriString
+            ?: return FolderAccessState.NO_FOLDER
+        return kotlinx.coroutines.withContext(Dispatchers.IO) {
+            if (FolderAccess.tree(context, uri) != null) FolderAccessState.OK
+            else FolderAccessState.LOST
+        }
     }
 
     fun flushBackupOnStop() {
@@ -1112,7 +1138,11 @@ class AppRepository(private val context: Context) {
             .filter { includeServing || !it.isServing }
             .mapNotNull { record ->
                 val gathering = gatherings[record.gatheringUuid] ?: return@mapNotNull null
-                LegacyAttendance(personUuid = record.personUuid, dateEpochDay = gathering.dateEpochDay)
+                LegacyAttendance(
+                    personUuid = record.personUuid,
+                    dateEpochDay = gathering.dateEpochDay,
+                    isServing = record.isServing
+                )
             }
         return people to legacy
     }
@@ -1180,20 +1210,50 @@ class AppRepository(private val context: Context) {
             )
         }
         val locationUuid = resolvedSpec.locationUuid ?: SyncIds.mainChurchUuid
-        val isRoster = resolvedSpec.kind == ph.jiln.attendance.report.ReportKind.ROSTER
+        // Serving marks are passed through: the builder decides whether they
+        // count as Present or are listed as Serving, and follow-up always
+        // treats them as attendance. The roster filters by home location itself.
         val (people, legacyAttendance) = legacyData(
             locationUuid = locationUuid,
             sundayOnly = true,
-            includeServing = resolvedSpec.includeServing,
-            includeGuests = true,
-            homeLocationOnly = isRoster
+            includeServing = true,
+            includeGuests = true
         )
         return ReportBuilder.build(
             spec = resolvedSpec,
             members = people,
             attendance = legacyAttendance,
-            today = today
+            today = today,
+            attendanceElsewhere = legacyAttendanceElsewhere(locationUuid)
         )
+    }
+
+    /**
+     * Attendance marks recorded at OTHER locations (Sunday-service gatherings),
+     * so a report can tell a home member who attended or served elsewhere from
+     * one who was absent. Includes serving marks: serving anywhere ends a
+     * follow-up streak regardless of the serving toggle.
+     */
+    private suspend fun legacyAttendanceElsewhere(locationUuid: String): List<LegacyAttendance> {
+        val sundayTypeUuids = database.gatheringTypeDao().getAllOnce()
+            .filter { it.deletedAt == null && it.isSundayService }
+            .map { it.uuid }.toSet()
+        val gatherings = database.gatheringDao().getAllOnce()
+            .filter {
+                it.deletedAt == null &&
+                    it.locationUuid != locationUuid &&
+                    it.typeUuid in sundayTypeUuids
+            }
+            .associateBy { it.uuid }
+        if (gatherings.isEmpty()) return emptyList()
+        return database.attendanceDao().getActiveOnce().mapNotNull { record ->
+            val gathering = gatherings[record.gatheringUuid] ?: return@mapNotNull null
+            LegacyAttendance(
+                personUuid = record.personUuid,
+                dateEpochDay = gathering.dateEpochDay,
+                isServing = record.isServing
+            )
+        }
     }
 
     /** Event name list marked Member or Guest (PDF/CSV), including roles. */
@@ -1439,7 +1499,9 @@ class AppRepository(private val context: Context) {
 /** Legacy date-based attendance view fed to the existing builders in Phase 1. */
 data class LegacyAttendance(
     val personUuid: String,
-    val dateEpochDay: Long
+    val dateEpochDay: Long,
+    /** True when the person was serving, not attending, at this gathering. */
+    val isServing: Boolean = false
 ) {
     val memberUuid: String get() = personUuid
 }

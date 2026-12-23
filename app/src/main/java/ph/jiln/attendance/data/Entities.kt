@@ -584,7 +584,7 @@ interface ReportPresetDao {
         ReportPreset::class
     ],
     version = 3,
-    exportSchema = false
+    exportSchema = true
 )
 abstract class JilnDatabase : RoomDatabase() {
     abstract fun locationDao(): LocationDao

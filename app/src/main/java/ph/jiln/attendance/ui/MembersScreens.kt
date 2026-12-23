@@ -550,7 +550,7 @@ fun MemberDetailScreen(
                 }
             }
             Text(
-                "Archived members are hidden from attendance and exports, but stay in backups. Deleting removes the member and their attendance permanently.",
+                "Archived members are hidden from attendance and exports, but stay in backups. Deleted members are removed from lists and reports; their attendance records stay on the device and in backups.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -561,7 +561,7 @@ fun MemberDetailScreen(
         if (showDelete) {
             ConfirmDialog(
                 title = "Delete member?",
-                message = "\"${member.name}\" and all of their attendance records will be permanently deleted. This cannot be undone.",
+                message = "\"${member.name}\" will be removed from lists and reports. Their attendance records stay on this device and in backups.",
                 confirmLabel = "Delete",
                 destructive = true,
                 onConfirm = {
@@ -590,7 +590,12 @@ fun MemberDetailScreen(
                 onConfirm = { newProfile ->
                     showConvert = false
                     viewModel.updateMember(
-                        member.copy(profile = newProfile.code, secondaryProfile = null)
+                        member.copy(
+                            profile = newProfile.code,
+                            secondaryProfile = null,
+                            // Converting also ends guest status.
+                            status = ph.jiln.attendance.data.PersonStatus.MEMBER.name
+                        )
                     )
                 }
             )

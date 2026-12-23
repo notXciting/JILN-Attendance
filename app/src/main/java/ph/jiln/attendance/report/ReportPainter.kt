@@ -356,9 +356,13 @@ class ReportPainter(
             val c = canvas!!
             val fill = paint(1f, HEADER_FILL)
             c.drawRect(MARGIN, top, MARGIN + CONTENT_W, top + ROW_H, fill)
-            val hp = paint(9.5f, NAVY_TEXT, bold = true)
             table.headers.forEachIndexed { i, header ->
-                drawCell(c, ellipsize(header, hp, colWidths[i] - 12f), colX(colWidths, i) + 6f, top, colWidths[i] - 12f, hp, alignOf(table, i))
+                val maxW = colWidths[i] - 12f
+                // Dense tables (8+ columns) shrink the header instead of
+                // ellipsizing it, so short headers like "Present" stay whole.
+                val size = fittedTextSize(header, 9.5f, 7f, maxW, bold = true)
+                val hp = paint(size, NAVY_TEXT, bold = true)
+                drawCell(c, ellipsize(header, hp, maxW), colX(colWidths, i) + 6f, top, maxW, hp, alignOf(table, i))
             }
             strokeRow(c, top)
         }
@@ -387,10 +391,14 @@ class ReportPainter(
                 if (rowIndex % 2 == 1) {
                     c.drawRect(MARGIN, y, MARGIN + CONTENT_W, y + ROW_H, paint(1f, ZEBRA))
                 }
-                val cp = paint(10f, BODY)
                 row.forEachIndexed { i, cell ->
                     val align = alignOf(table, i)
-                    drawCell(c, ellipsize(cell, cp, colWidths.getOrElse(i) { 80f } - 12f), colX(colWidths, i) + 6f, y, colWidths.getOrElse(i) { 80f } - 12f, cp, align)
+                    val maxW = colWidths.getOrElse(i) { 80f } - 12f
+                    // Dense tables shrink long cells (names, full dates)
+                    // down to 8 pt instead of cutting them off.
+                    val size = fittedTextSize(cell, 10f, 8f, maxW, bold = false)
+                    val cellPaint = paint(size, BODY)
+                    drawCell(c, ellipsize(cell, cellPaint, maxW), colX(colWidths, i) + 6f, y, maxW, cellPaint, align)
                 }
                 strokeRow(c, y)
             }

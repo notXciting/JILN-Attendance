@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -142,6 +141,7 @@ fun AppRoot(viewModel: AppViewModel) {
     var tab by remember { mutableStateOf(Tab.HOME) }
     var exportSelection by remember { mutableStateOf(ExportSelection()) }
     var attendanceSelection by remember { mutableStateOf(AttendanceSelection()) }
+    var homeLocationSelection by remember { mutableStateOf<String?>(null) }
     val backStack = remember { mutableStateListOf<Route>(Route.Main) }
     val currentRoute = backStack.last()
 
@@ -210,9 +210,14 @@ fun AppRoot(viewModel: AppViewModel) {
                         Tab.HOME -> HomeScreen(
                             viewModel = viewModel,
                             onTakeAttendance = { goTab(Tab.ATTENDANCE) },
-                            onTakeAttendanceForGathering = { uuid -> push(Route.AttendanceGathering(uuid)) },
+                            onTakeAttendanceForGathering = { target ->
+                                attendanceSelection = AttendancePreset.selectionFor(target)
+                                push(Route.AttendanceGathering(target.gatheringUuid))
+                            },
                             onAddMember = { push(Route.AddMember()) },
-                            onExport = { goTab(Tab.EXPORT) }
+                            onExport = { goTab(Tab.EXPORT) },
+                            selectedLocationUuid = homeLocationSelection,
+                            onSelectLocation = { homeLocationSelection = it }
                         )
                         Tab.MEMBERS -> MembersScreen(
                             viewModel = viewModel,
@@ -303,7 +308,10 @@ fun AppRoot(viewModel: AppViewModel) {
                 is Route.Gatherings -> GatheringsScreen(
                     viewModel = viewModel,
                     onBack = { pop() },
-                    onOpenGathering = { goTab(Tab.ATTENDANCE) }
+                    onOpenGathering = { gathering ->
+                        attendanceSelection = AttendancePreset.selectionFor(gathering)
+                        push(Route.AttendanceGathering(gathering.uuid))
+                    }
                 )
                 is Route.AttendanceGathering -> AttendanceScreen(
                     viewModel = viewModel,
@@ -320,8 +328,7 @@ fun AppRoot(viewModel: AppViewModel) {
                     },
                     onScanQr = { gatheringUuid -> push(Route.ScanQr(gatheringUuid)) },
                     onNewGathering = { push(Route.Gatherings) },
-                    onOpenSettings = { goTab(Tab.SETTINGS) },
-                    presetGatheringUuid = route.gatheringUuid
+                    onOpenSettings = { goTab(Tab.SETTINGS) }
                 )
                 is Route.ReportSetup -> ReportSetupScreen(
                     viewModel = viewModel,

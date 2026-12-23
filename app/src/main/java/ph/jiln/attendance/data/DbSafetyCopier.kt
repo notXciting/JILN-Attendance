@@ -15,6 +15,10 @@ import java.time.format.DateTimeFormatter
  *
  * Only copies when the on-disk user_version is older than the current
  * schema version. Fresh installs and already-migrated databases are a noop.
+ *
+ * The decision/file logic is a pure function ([copyIfNeeded]) so it can be
+ * unit-tested on the JVM; [copyBeforeMigrationIfNeeded] is the Android wrapper
+ * that supplies the real database path, storage dir and SQLite version read.
  */
 object DbSafetyCopier {
 
@@ -31,6 +35,8 @@ object DbSafetyCopier {
     )
 
     /**
+     * Android wrapper around [copyIfNeeded].
+     *
      * @return copied=true with directory when a pre-migration copy was made,
      * copied=false with a reason when there was nothing to copy.
      * Throws IllegalStateException when a copy was needed but failed.
@@ -38,18 +44,37 @@ object DbSafetyCopier {
     fun copyBeforeMigrationIfNeeded(
         context: Context,
         currentSchemaVersion: Int = 3
+    ): CopyResult = copyIfNeeded(
+        dbFile = context.getDatabasePath(DB_FILE_NAME),
+        backupRoot = File(context.filesDir, BACKUP_DIR_NAME),
+        currentSchemaVersion = currentSchemaVersion,
+        readVersion = ::readUserVersion,
+        now = LocalDateTime.now()
+    )
+
+    /**
+     * Pure decision + copy logic: copies [dbFile] and its `-wal`/`-shm`
+     * sidecars into a new timestamped folder under [backupRoot] only when
+     * [readVersion] reports a schema older than [currentSchemaVersion].
+     * Keeps the newest [keepCopies] folders.
+     */
+    internal fun copyIfNeeded(
+        dbFile: File,
+        backupRoot: File,
+        currentSchemaVersion: Int,
+        readVersion: (File) -> Int?,
+        now: LocalDateTime,
+        keepCopies: Int = KEEP_COPIES
     ): CopyResult {
-        val dbFile = context.getDatabasePath(DB_FILE_NAME)
         if (!dbFile.exists()) return CopyResult(copied = false, reason = "no existing database")
-        val userVersion = readUserVersion(dbFile)
+        val userVersion = readVersion(dbFile)
             ?: return CopyResult(copied = false, reason = "database unreadable")
         if (userVersion >= currentSchemaVersion) {
             return CopyResult(copied = false, reason = "already at schema v$userVersion")
         }
 
-        val dir = File(context.filesDir, BACKUP_DIR_NAME)
-        val stamp = LocalDateTime.now().format(timestampFmt)
-        val targetDir = File(dir, "jiln_attendance_v${userVersion}_$stamp")
+        val stamp = now.format(timestampFmt)
+        val targetDir = File(backupRoot, "jiln_attendance_v${userVersion}_$stamp")
         try {
             targetDir.mkdirs()
             copyFile(dbFile, File(targetDir, DB_FILE_NAME))
@@ -70,7 +95,7 @@ object DbSafetyCopier {
                 e
             )
         }
-        pruneOldCopies(dir)
+        pruneOldCopies(backupRoot, keepCopies)
         return CopyResult(copied = true, directory = targetDir)
     }
 
@@ -93,9 +118,9 @@ object DbSafetyCopier {
         }
     }
 
-    private fun pruneOldCopies(dir: File) {
+    private fun pruneOldCopies(dir: File, keep: Int) {
         val copies = dir.listFiles()?.filter { it.isDirectory }?.sortedByDescending { it.name }
             ?: return
-        copies.drop(KEEP_COPIES).forEach { runCatching { it.deleteRecursively() } }
+        copies.drop(keep).forEach { runCatching { it.deleteRecursively() } }
     }
 }

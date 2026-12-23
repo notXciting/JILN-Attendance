@@ -181,7 +181,13 @@ class Phase3To6Test {
         )
         assertEquals("New Name", outcome.merged.people.single().name)
         assertEquals(1, outcome.summary.updatedPeople)
-        assertTrue(outcome.summary.conflicts.isNotEmpty())
+        assertTrue(outcome.summary.conflicts.isEmpty())
+        val conflict = outcome.summary.personConflicts.single()
+        assertEquals("New Name", conflict.personName)
+        assertTrue(conflict.keptIncoming)
+        val nameField = conflict.fields.first { it.field == "Name" }
+        assertEquals("New Name", nameField.kept)
+        assertEquals("Old Name", nameField.lost)
     }
 
     @Test

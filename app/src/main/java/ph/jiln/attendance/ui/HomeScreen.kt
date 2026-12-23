@@ -68,7 +68,9 @@ fun HomeScreen(
     onTakeAttendance: () -> Unit,
     onAddMember: () -> Unit,
     onExport: () -> Unit,
-    onTakeAttendanceForGathering: (String) -> Unit = { onTakeAttendance() }
+    onTakeAttendanceForGathering: (AttendanceTarget) -> Unit = { onTakeAttendance() },
+    selectedLocationUuid: String? = null,
+    onSelectLocation: (String?) -> Unit = {}
 ) {
     val members by viewModel.members.collectAsState()
     val attendance by viewModel.attendance.collectAsState()
@@ -84,13 +86,16 @@ fun HomeScreen(
         while (d.dayOfWeek != java.time.DayOfWeek.SUNDAY) d = d.plusDays(1)
         d
     }
-    var selectedLocationUuid by remember { mutableStateOf<String?>(null) }
-    androidx.compose.runtime.LaunchedEffect(locations) {
-        if (selectedLocationUuid == null && locations.isNotEmpty()) {
-            selectedLocationUuid = locations.firstOrNull { it.isMainChurch }?.uuid ?: locations.first().uuid
+    // Null until settings load, so a Team phone never settles on Main Church first.
+    val defaultLocationUuid = LocationDefaults.defaultLocationUuid(locations, settingsOrNull)
+    androidx.compose.runtime.LaunchedEffect(defaultLocationUuid) {
+        if (selectedLocationUuid == null && defaultLocationUuid != null) {
+            onSelectLocation(defaultLocationUuid)
         }
     }
-    val homeLocationUuid = selectedLocationUuid ?: SyncIds.mainChurchUuid
+    // A manual pick stays selected; the default only fills an empty selection.
+    val homeLocationUuid = LocationDefaults.resolveSelection(selectedLocationUuid, locations, settingsOrNull)
+        ?: SyncIds.mainChurchUuid
     val homeLocationName = locations.firstOrNull { it.uuid == homeLocationUuid }?.name ?: "Main Church"
     val active = members.filter { !it.isArchived && (it.homeLocationUuid == homeLocationUuid || it.homeLocationUuid == null) }
     val allActiveCount = members.count { !it.isArchived }
@@ -182,7 +187,7 @@ fun HomeScreen(
                 HorizontalChipRow {
                     for (loc in locations) {
                         HeroSelectableChip(loc.name, selected = selectedLocationUuid == loc.uuid) {
-                            selectedLocationUuid = loc.uuid
+                            onSelectLocation(loc.uuid)
                         }
                     }
                 }
@@ -210,7 +215,15 @@ fun HomeScreen(
             )
             Spacer(Modifier.height(18.dp))
             Button(
-                onClick = { onTakeAttendanceForGathering(nextSundayGatheringUuid) },
+                onClick = {
+                    onTakeAttendanceForGathering(
+                        AttendanceTarget(
+                            gatheringUuid = nextSundayGatheringUuid,
+                            locationUuid = homeLocationUuid,
+                            sunday = nextSunday
+                        )
+                    )
+                },
                 modifier = Modifier.fillMaxWidth().heightIn(min = 54.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.secondary, contentColor = Color.White),
                 shape = RoundedCornerShape(16.dp)
@@ -282,7 +295,15 @@ fun HomeScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(14.dp))
-                        .clickable { onTakeAttendanceForGathering(gatheringUuid) }
+                        .clickable {
+                            onTakeAttendanceForGathering(
+                                AttendanceTarget(
+                                    gatheringUuid = gatheringUuid,
+                                    locationUuid = homeLocationUuid,
+                                    sunday = sunday
+                                )
+                            )
+                        }
                         .padding(vertical = 10.dp, horizontal = 10.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {

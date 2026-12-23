@@ -12,6 +12,9 @@ data class BackupFileInfo(
     val size: Long
 )
 
+/** Whether the saved backup/export folder can still be used. */
+enum class FolderAccessState { NO_FOLDER, OK, LOST }
+
 /**
  * Helpers for the user-selected SAF folder. All file IO goes through the
  * persisted tree URI, so no storage permission is ever requested.
@@ -101,7 +104,9 @@ object FolderAccess {
                     size = file.length()
                 )
             }
-            .sortedByDescending { it.lastModified }
+            .let { files ->
+                BackupRetention.newestFirst(files, { it.name }, { it.lastModified })
+            }
     }
 
     fun pruneOldBackups(context: Context, tree: DocumentFile, keep: Int = 20) {

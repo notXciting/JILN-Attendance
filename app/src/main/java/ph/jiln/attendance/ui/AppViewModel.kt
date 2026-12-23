@@ -98,6 +98,23 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch { repository.settingsRepository.clearFolder() }
     }
 
+    suspend fun folderAccessState(): ph.jiln.attendance.data.FolderAccessState =
+        repository.folderAccessState()
+
+    /** Verifies the saved folder and reports the result in the snackbar. */
+    fun checkFolderAccess() {
+        viewModelScope.launch {
+            when (repository.folderAccessState()) {
+                ph.jiln.attendance.data.FolderAccessState.OK ->
+                    showMessage("Folder is accessible: backups and exports can be written.")
+                ph.jiln.attendance.data.FolderAccessState.LOST ->
+                    showMessage("Folder access was lost. Choose the folder again in Settings.")
+                ph.jiln.attendance.data.FolderAccessState.NO_FOLDER ->
+                    showMessage("No backup folder selected yet.")
+            }
+        }
+    }
+
     fun setAutoBackup(enabled: Boolean) {
         viewModelScope.launch {
             repository.settingsRepository.setAutoBackup(enabled)

@@ -2,7 +2,6 @@ package ph.jiln.attendance.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.layout.Arrangement
@@ -246,7 +245,7 @@ fun SelectableChip(
                 if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
                 RoundedCornerShape(50)
             )
-            .clickable(onClick = onClick)
+            .selectable(selected = selected, onClick = onClick, role = Role.Checkbox)
             .padding(horizontal = 14.dp, vertical = 8.dp)
     ) {
         Text(
