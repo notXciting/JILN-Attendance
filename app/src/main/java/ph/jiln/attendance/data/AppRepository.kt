@@ -593,17 +593,17 @@ class AppRepository(private val context: Context) {
         awaitStartupNormalization()
         return database.withTransaction {
             val tokenRow = database.personQrTokenDao().findActiveByToken(token)
-                ?: return@withTransaction QrScanResult(QrScanStatus.UNKNOWN)
-            val person = database.personDao().getByUuid(tokenRow.personUuid)
-                ?: return@withTransaction QrScanResult(QrScanStatus.UNKNOWN)
-            if (person.isArchived || person.deletedAt != null) {
-                return@withTransaction QrScanResult(QrScanStatus.INACTIVE, person.name)
+            val person = tokenRow?.let { database.personDao().getByUuid(it.personUuid) }
+            val existing = person?.let {
+                database.attendanceDao().getByPersonAndGathering(it.uuid, gatheringUuid)
             }
-            val existing = database.attendanceDao()
-                .getByPersonAndGathering(person.uuid, gatheringUuid)
-            if (existing != null && existing.deletedAt == null) {
-                QrScanResult(QrScanStatus.ALREADY_PRESENT, person.name)
-            } else {
+            val status = QrCheckIn.decide(
+                tokenFound = tokenRow != null,
+                personFound = person != null,
+                personInactive = person != null && (person.isArchived || person.deletedAt != null),
+                alreadyMarkedActive = existing != null && existing.deletedAt == null
+            )
+            if (status == QrScanStatus.PRESENT && person != null) {
                 val now = System.currentTimeMillis()
                 val device = deviceId()
                 val (vector, _) = bumpedVector(existing?.versionMap ?: emptyMap())
@@ -620,8 +620,8 @@ class AppRepository(private val context: Context) {
                         deletedAt = null
                     )
                 )
-                QrScanResult(QrScanStatus.PRESENT, person.name)
             }
+            QrScanResult(status, person?.name)
         }.also { result ->
             if (result.status == QrScanStatus.PRESENT) markDirtyAndScheduleBackup()
         }

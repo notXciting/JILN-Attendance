@@ -210,6 +210,17 @@ class BackupJsonTest {
     }
 
     @Test
+    fun singleLocationBackupRestoresItsLocationAndData() {
+        val topas = Location(uuid = SyncIds.topasSogodUuid, name = "Topas Sogod", isMainChurch = true)
+        val parsed = BackupJson.parse(
+            BackupJson.build(payload(listOf(person("p-1", "Ana"))).copy(locations = listOf(topas)))
+        )
+        assertEquals(listOf("Topas Sogod"), parsed.locations.map { it.name })
+        assertEquals(1, parsed.people.size)
+        assertEquals("Ana", parsed.people.single().name)
+    }
+
+    @Test
     fun missingOptionalSectionsParseAsEmpty() {
         val parsed = BackupJson.parse("""{"app":"JILNAttendance","version":2}""")
         assertTrue(parsed.people.isEmpty())

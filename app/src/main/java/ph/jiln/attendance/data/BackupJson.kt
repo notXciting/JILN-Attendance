@@ -210,7 +210,9 @@ internal object BackupJson {
                 deletedAt = optLongOrNull(obj, "deletedAt")
             )
         }
-        if (locations.none { it.uuid == SyncIds.mainChurchUuid }) {
+        // Only when the backup carries no location at all: a phone may
+        // legitimately serve a single non-Main-Church location.
+        if (locations.isEmpty()) {
             locations += Location.mainChurch(now)
         }
 

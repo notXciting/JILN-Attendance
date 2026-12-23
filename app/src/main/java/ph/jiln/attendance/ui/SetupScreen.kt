@@ -206,19 +206,19 @@ fun SetupScreen(
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             Spacer(Modifier.height(10.dp))
-            OutlinedButton(
-                onClick = { backupLauncher.launch(arrayOf("application/json", "text/plain", "*/*")) },
-                modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp),
-                shape = RoundedCornerShape(14.dp)
-            ) { Text("Load backup file", fontWeight = FontWeight.Bold) }
             backupError?.let { error ->
-                Spacer(Modifier.height(8.dp))
                 Text(
                     error,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.error
                 )
+                Spacer(Modifier.height(8.dp))
             }
+            OutlinedButton(
+                onClick = { backupLauncher.launch(arrayOf("application/json", "text/plain", "*/*")) },
+                modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp),
+                shape = RoundedCornerShape(14.dp)
+            ) { Text("Load backup file", fontWeight = FontWeight.Bold) }
         }
 
         Text(
