@@ -9,7 +9,9 @@ Android attendance app for **Jesus Is Lord Church · Nabua** Sunday services.
 **Fully offline** — camera is the only permission (used only for QR
 check-in); no internet permission, no accounts, no ads, no tracking.
 All data stays on the device, plus the backup and export files in the folder
-you choose.
+you choose. Each phone serves **one location** and keeps its own data:
+there is no phone-to-phone sync, so backups are how data moves between
+phones.
 
 - Package: `ph.jiln.attendance`
 - Latest release: **v3.1.0** (`versionCode 11`; see [Releases](https://github.com/notXciting/JILN-Attendance/releases))
@@ -101,6 +103,19 @@ you choose.
 
 ## Features
 
+### Setup & this phone's location
+
+- First launch asks for exactly **one location**: type its name, or load a
+  backup file, which restores that backup's location and all of its members,
+  gatherings and attendance. A backup carrying more than one location is
+  refused with an explanation.
+- Choosing the **backup/export folder** is optional at setup (Android's
+  folder picker; no storage permission) and can be changed later in Settings.
+- The location can be **renamed** any time in Settings. Every member,
+  gathering, sheet and report on the phone belongs to it.
+- **No phone-to-phone sync:** each phone is standalone. Share a backup file to
+  move data to another phone.
+
 ### Members
 
 - Clean, **card-based** member list (never a table) with search and profile
@@ -118,14 +133,17 @@ you choose.
 
 - Single scrollable list of members, grouped by profile, with a layout that
   works well with large system fonts
-- Pick a month and Sunday (Week 1–5), tap to mark present
+- Pick a month and week (or any gathering of the month), then tap
+  **Present** or **Serving** for each person. Guests carry a **Guest** badge
+  and are left out of the member headcount and progress.
 - **Scan QR** extended button (bottom-right, above the nav bar) opens the
-  camera scanner for the selected Sunday: a valid card marks the member
+  camera scanner for the selected gathering: a valid card marks the member
   present with a beep/vibration and name banner; rescanning shows
   **Already present** and never unmarks them; archived/unknown cards are
   reported without marking. Torch toggle included; camera permission is
   requested only when scanning is first used
-- Search, **Mark all / Clear**, and quick-add for first-timers and visitors
+- Search, **Mark all / Clear**, and quick-add for first-timers and visitors.
+  Mark all marks only active non-guest members; Clear asks first.
 
 ### Export & sheet preview
 
@@ -176,6 +194,12 @@ you choose.
   sticker layout as the PDF, 300 DPI) into
   `Exports/JILN_QR_ID_Cards_<date>/` or `Exports/JILN_QR_Stickers_<date>/`,
   named `01_<Member_Name>.png`, `02_...` in alphabetical order
+- **Choose members** (search, checkboxes, **Select all**, **Clear** and a
+  selected count) limits the preview, PDF, PNG images, print and share to the
+  chosen people. The profile filter narrows the same selection without
+  changing it, so choices survive searching or switching profile.
+- **Make ID card** on a member's page opens ID cards with only that member
+  selected.
 - **Wallet cards:** 3.5 × 2.25 in, 8 per Letter page, navy/gold band with
   name, profile check(s), and QR. **Stickers:** 2.625 × 1 in, 30 per page,
   QR + name + profile check(s)
@@ -330,21 +354,21 @@ versions cannot be installed as updates on phones that already have the app.
 
 ```
 app/src/main/java/ph/jiln/attendance/
-├── data/     Room database, members/attendance, locations/gatherings,
-│             settings (DataStore), SAF folder access, JSON backup/restore
-│             (v1 + v2) and database safety copy, backup scheduling,
-│             offline sync (version vectors, merge, export/import)
+├── data/     Room database, members/attendance, the phone's location and
+│             gatherings, settings (DataStore), SAF folder access,
+│             JSON backup/restore (v1 + v2), database safety copy,
+│             backup scheduling, version vectors and duplicate detection
 ├── export/   Sheet layout constants, row building, DOCX writer
 │             (injects data into the bundled template), QR card/sticker
 │             PDF renderer and PNG image writer
 ├── report/   Report models, builders (per-report and overall), KPI grid,
 │             glossary, painter, PDF + CSV writers
-└── ui/       Compose screens: home, members, attendance (+ QR scanner),
-              export + preview, QR cards, reports, manage (locations/types),
-              sync, appearance, settings, onboarding, theme and shared
-              components
+└── ui/       Compose screens: setup, home, members, attendance (+ QR
+              scanner), export + preview, QR cards, reports, manage (types),
+              appearance, settings, theme and shared components
 app/src/main/assets/   JILN_Attendance_Sheet.docx template + embedded logo
 app/src/test/          Unit tests (see below)
+app/src/androidTest/   Database migration + Android JSON parsing tests
 ```
 
 ## Tests
@@ -362,13 +386,13 @@ well-formedness, the symbol-font check runs, and generated visual-check
 samples), the backup schedule rules (every change / daily / weekly),
 appearance scale and fitted tab-label maths, report building
 (monthly/sunday/roster/trends/follow-up, including members whose attendance
-predates their creation date and dual-check FT/VISIT counting), locations,
-gatherings, roles, guests and promotion, offline sync (version vectors,
-merge/tombstones, duplicate detection, ID combining, backup v2 restore),
-database safety copy, event name lists, overall report builder and presets,
-report location labels and file names, report glossary and KPI grid sizing,
-glossary dialog sizing, the preview zoom/pan maths, the backup JSON
-codec, person-conflict details and location defaults — 197 tests in total.
+predates their creation date and dual-check FT/VISIT counting), gatherings,
+roles, guests and promotion, duplicate detection and ID combining, backup v2
+restore, database safety copy, event name lists, overall report builder and
+presets, report headers and file names, report glossary and KPI grid sizing,
+glossary dialog sizing, the preview zoom/pan maths, the backup JSON codec,
+setup and restore rules (one location per phone), ID-card member selection
+and the QR check-in decision logic — 170 tests in total.
 
 Run them with `./gradlew testDebugUnitTest` (Windows: `.\gradlew.bat testDebugUnitTest`).
 

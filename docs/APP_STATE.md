@@ -1,0 +1,705 @@
+# JILN Attendance — Current App State
+
+Documented on 24 December 2026 from the code on `feature/standalone-single-location`
+(app version 3.1.0, versionCode 11). **The code is the source of truth**;
+`README.md` and `docs/APP_AUDIT.md` were checked against it and disagreements are
+listed in [Gaps](#6-gaps).
+
+Unit tests at documentation time: `.\gradlew.bat testDebugUnitTest` → **BUILD SUCCESSFUL,
+170 tests, 0 failures** (JDK 17 required; the machine's default JDK 25 cannot run Gradle 8.13).
+Instrumented tests (`connectedDebugAndroidTest` on an emulator): **2 tests, 0 failures**.
+
+---
+
+## 1. Overview
+
+| Item | Value | Where |
+|---|---|---|
+| App name / package | JILN Attendance / `ph.jiln.attendance` | `app/build.gradle.kts` |
+| Version | `3.1.0` (versionCode 11) | `app/build.gradle.kts` |
+| Min / target / compile SDK | 26 (Android 8.0) / 35 / 35 | `app/build.gradle.kts` |
+| Language / UI | Kotlin 2.0.21, Jetpack Compose (Material 3) | `build.gradle.kts` |
+| Build plugins | Android Gradle Plugin 8.13.0, KSP 2.0.21-1.0.28 | root `build.gradle.kts` |
+| Java level | 17 | `app/build.gradle.kts` |
+| Database | Room 2.6.1, schema version 3, exported schemas | `Entities.kt`, `app/schemas` |
+| Local settings | DataStore Preferences 1.1.1 | `SettingsRepository.kt` |
+| File access | Storage Access Framework (`OpenDocumentTree`), DocumentFile 1.0.1 | `FolderAccess.kt` |
+| QR scanning | CameraX 1.3.4 + bundled ML Kit barcode-scanning 17.3.0 | `ScanQrScreen.kt` |
+| QR drawing | ZXing core 3.5.3 (encode only) | `QrCardPdfWriter.kt` |
+| Other libraries | Compose BOM 2024.12.01, material-icons-extended, lifecycle 2.8.7, activity-compose 1.9.3, core-ktx 1.13.1 | `app/build.gradle.kts` |
+| Tests | JUnit 4.13.2, org.json 20240303; androidTest: test runner 1.6.2, ext-junit 1.2.1, room-testing 2.6.1 | `app/build.gradle.kts` |
+
+### What this app is now
+
+A **standalone** attendance app: **each phone serves exactly one location** and keeps its own
+data. There is **no phone-to-phone syncing** (no Main/Team roles, no sync files, no merge or
+baseline refresh). Data moves between phones only by backing up and restoring a JSON file.
+
+### Permissions and manifest facts
+
+- **`CAMERA` is the only declared permission** (requested at runtime, used only by the door scanner).
+- `INTERNET` and `ACCESS_NETWORK_STATE` are explicitly **removed** with `tools:node="remove"`.
+- No storage permission: all folder access uses the user-picked SAF tree URI.
+- `android:allowBackup="false"`; a `FileProvider` shares temporary cache files through the
+  system share sheet only.
+- The activity handles `orientation|screenSize|keyboardHidden` itself (no restart).
+
+### Architecture
+
+Single-activity Compose app with a hand-rolled back stack of `Route` values and a tab enum
+(`AppRoot.kt`); no navigation library.
+
+```mermaid
+flowchart LR
+    A["MainActivity"] --> B["JilnTheme: colors, text and UI scale"]
+    B --> C["AppRoot: setup gate, tabs, route back stack"]
+    C --> D["Compose screens in ui/"]
+    D --> E["AppViewModel"]
+    E --> F["AppRepository"]
+    F --> G["Room database JilnDatabase v3"]
+    F --> H["DataStore settings via SettingsRepository"]
+    F --> I["SAF folder: Backups and Exports files"]
+    F --> J["Pure builders: report/ and export/"]
+    E --> K["Pure helpers: DateUtils, ProfileRules, QrTokens, SyncIds, VersionVector, DuplicateDetection"]
+```
+
+- **UI → ViewModel → Repository → database/files.** Screens collect `StateFlow`s from
+  `AppViewModel`; every action calls a ViewModel function, which launches a coroutine and
+  calls `AppRepository`.
+- `AppRepository` owns the Room database, the DataStore repository, the backup manager and
+  the auto-backup scheduling. Its constructor opens the database (after the pre-migration
+  safety copy) and starts startup normalization.
+- Pure logic (dates, profiles, QR token format, deterministic IDs, version vectors, duplicate
+  detection, report building, DOCX/PDF/CSV generation) lives in plain JVM objects so it can be
+  unit-tested without Android.
+
+---
+
+## 2. Feature inventory
+
+Status meaning: **Working** = the code path is complete. "Never tested" refers to automated
+tests. Manual emulator checks done for this document are marked (emu).
+
+| # | Feature | What the user can do | Reach it | Main files | Test coverage | Status |
+|---|---------|----------------------|----------|------------|---------------|--------|
+| 1 | Setup with a typed location | Type the location name and start using the app | First launch | `ui/SetupScreen.kt`, `ui/AppRoot.kt`, `data/SetupRules.kt`, `data/AppRepository.kt` | `SetupRulesTest`; full flow checked (emu) | Working |
+| 2 | Setup from a backup | Load a backup during setup; its location, members, gatherings and attendance are restored. A backup with more than one location is refused with an explanation | First launch → Load backup file | `ui/SetupScreen.kt`, `data/AppRepository.kt` (`inspectBackup`, `setupFromBackup`), `data/BackupJson.kt` | `SetupRulesTest`, `BackupJsonTest`; single-location restore and multi-location refusal checked (emu) | Working |
+| 3 | Backup folder choice | Choose (or change) the SAF folder at setup or in Settings; optional | Setup → Choose folder; Settings → Backup folder | `ui/AppRoot.kt` (folder launcher), `data/FolderAccess.kt` | None; folder pick checked (emu) | Working |
+| 4 | Home dashboard | This Sunday hero (date, location, present count and progress), Take attendance, quick actions (Add member, Export month, Back up now), month snapshot, backup status, data counts | Home tab | `ui/HomeScreen.kt`, `ui/Components.kt` | None directly; counts verified manually (emu) | Working |
+| 5 | Members list | Search name/phone/profile; filter Guests, All, M, W, YA, KKB, KIDS, Archived; cards show age/phone/profile badges; archived rows struck through | Members tab | `ui/MembersScreens.kt` | Profile rules via `ProfileAndQrTest`; no UI test | Working |
+| 6 | Add/edit member | Name, Member/Guest status, main profile derived from birthdate or manual age (+ gender), optional FT/VISIT, gender, birthdate picker, phone, notes; duplicate-name warning; validation | Members → Add member, or member detail → edit | `ui/MembersScreens.kt` (`MemberFormScreen`), `data/ProfileRules.kt` | `ProfileAndQrTest`, `DateUtilsTest`; add/edit checked (emu) | Working |
+| 7 | Member detail | Header, details, attendance summary, QR section, call button, promote guest, convert to regular, archive/restore, delete, regenerate QR, **Make ID card** | Members → tap a card | `ui/MembersScreens.kt` (`MemberDetailScreen`), `data/AppRepository.kt` | Profile/QR rules tested; Make ID card checked (emu) | Working |
+| 8 | Guest promotion / convert | Promote a guest to member (history and QR kept); convert FT/VISIT to a regular profile (guest status cleared) | Member detail buttons | `ui/MembersScreens.kt`, `data/AppRepository.kt` | `Phase3To6Test` (guests in reports) | Working |
+| 9 | Archive / restore / delete | Archive hides a member from lists and exports; restore brings them back; delete tombstones them (attendance rows stay) | Member detail | `ui/MembersScreens.kt`, `data/AppRepository.kt` | None | Working |
+| 10 | Duplicate review and combine | See likely duplicate pairs (same name or phone); keep either as survivor; QR tokens and attendance are reassigned and the loser becomes an alias | Settings → Review possible duplicate people | `ui/SettingsScreen.kt`, `data/AppRepository.kt` (`combinePeople`), `data/DuplicateDetection.kt` | `Phase3To6Test` (duplicate detection) | Working |
+| 11 | QR regeneration | Replace a lost card's QR; every old printed card stops working | Member detail → Regenerate QR | `ui/MembersScreens.kt`, `data/AppRepository.kt` | None | Working |
+| 12 | Attendance marking | Pick month, week or any gathering; toggle Present/Serving per person; Mark all; Clear with confirm; search; quick-add FT/visitor | Attendance tab | `ui/AttendanceScreen.kt`, `data/AppRepository.kt` | `AttendanceBulkTest`, `AttendancePresetTest`; marking checked (emu) | Working |
+| 13 | Serving role | Mark Serving instead of Present; excluded from default headcounts; separate column in reports | Attendance row → Serving | `ui/AttendanceScreen.kt`, `data/Entities.kt`, `report/ReportBuilder.kt` | `Phase1FoundationTest`, `ReportServingTest`; checked (emu) | Working |
+| 14 | Guest handling | Guests badged; excluded from member headcount, roster and follow-up; included on Sunday sheets and event lists; promote to member | Add member (Guest) / detail | `ui/MembersScreens.kt`, `ui/AttendanceScreen.kt`, `data/ProfileRules.kt` | `Phase3To6Test`, `ProfileAndQrTest`; checked (emu) | Working |
+| 15 | QR check-in at the door | Scan a printed card; a valid card marks present for the selected gathering (never toggles); beep, vibration and banner; torch; debounce; archived/unknown reported. Camera flow needs a real camera | Attendance → Scan QR | `ui/ScanQrScreen.kt`, `data/QrTokens.kt`, `data/QrCheckIn.kt`, `data/AppRepository.kt` | Token/payload logic (`ProfileAndQrTest`) and scan decision (`QrCheckInTest`); camera scan NOT TESTED | Working |
+| 16 | Gatherings | Browse by month; create/edit (title, type, date, optional time); open in attendance; delete (tombstones marks); export event name lists | Settings → Gatherings, or Attendance → New gathering | `ui/ManageScreens.kt`, `data/AppRepository.kt` | `Phase1FoundationTest` (IDs), `Phase2GatheringsTest` (time parsing) | Working |
+| 17 | Gathering types | Add/edit a type (name, Sunday-service flag); remove with confirmation | Settings → Gathering types | `ui/ManageScreens.kt` | None | Working |
+| 18 | Location rename | Rename this phone's single location; every sheet, report and file name uses the new name | Settings → This phone's location → Rename location | `ui/SettingsScreen.kt`, `data/AppRepository.kt` (`renameLocation`) | None; rename checked (emu) | Working |
+| 19 | Sunday sheet export | Monthly or weekly sheet from the church template, location in heading/file name, week ticks, multi-page, full-screen preview with zoom/page swipe, DOCX export | Export tab → Sheets | `ui/ExportScreens.kt`, `export/AttendanceSheet.kt`, `data/AppRepository.kt` | `AttendanceSheetTest`, `ProfileAndQrTest`; preview and DOCX export checked (emu) | Working |
+| 20 | Reports | Six kinds (Monthly, Sunday, Roster, Trends, Follow-up, Overall); setup options per kind; presets; A4 preview with zoom and glossary; PDF/CSV export; share; print | Export tab → Reports | `ui/ReportsScreens.kt`, `report/*`, `data/ReportPresets.kt`, `data/AppRepository.kt` | `ReportBuilderTest`, `ReportGlossaryAndKpiGridTest`, `ReportServingTest`, `ReportRateBasisTest`, `ReportLocationLabelTest`, `Phase3To6Test`; preview and PDF export checked (emu) | Working |
+| 21 | Overall report periods | Weekly, monthly, yearly or custom range, with gathering-type, guest and serving filters | Export → Reports → Overall | `ui/ReportsScreens.kt`, `report/OverallReportBuilder.kt` | `Phase3To6Test` (ranges, filters) | Working |
+| 22 | Report presets | Save the setup under a name; load or delete later | Report setup → Report presets | `ui/ReportsScreens.kt`, `data/ReportPresets.kt`, `data/AppRepository.kt` | `Phase3To6Test` (codec) | Working |
+| 23 | ID cards and stickers | Layout and profile filter; **Choose members** (search, checkboxes, Select all, Clear, count); preview, PDF, PNG images, print, share | Export → ID cards | `ui/QrCardsScreens.kt`, `export/QrCards.kt`, `export/QrCardPdfWriter.kt` | Selection/layout/file names (`ProfileAndQrTest`); chooser, PDF and PNG checked (emu) | Working |
+| 24 | Make ID card | Opens ID cards with only that member selected | Member detail → Make ID card | `ui/MembersScreens.kt`, `ui/AppRoot.kt` | Checked (emu) | Working |
+| 25 | Backup | Manual and auto-backup (every change / daily / weekly) as readable JSON v2 in `Backups/`; retention 3/5/10/20; last-backup status; folder health | Settings → Backup card; Home → Back up now | `data/BackupManager.kt`, `data/BackupJson.kt`, `data/BackupSchedule.kt`, `data/BackupRetention.kt`, `data/FolderAccess.kt`, `data/AppRepository.kt` | `BackupScheduleTest`, `BackupJsonTest`, `BackupRetentionTest`; backup written (emu) | Working |
+| 26 | Restore (Settings) | Pick a JSON backup, review summary, confirm, replace all data (safety backup first when a folder is set), re-apply saved settings; a multi-location backup is refused | Settings → Restore | `ui/SettingsScreen.kt`, `data/AppRepository.kt` (`restoreFromUri`) | Parsing (`BackupJsonTest`); restore checked (emu), multi-location refusal verified by unchanged data (the snackbar was not captured) | Working |
+| 27 | Folder access health | "Access lost" banner, Check-folder button, honest backup-list message | Settings → Backup card | `ui/SettingsScreen.kt`, `data/FolderAccess.kt` | None | Working |
+| 28 | Appearance | Theme (system/light/dark), text size, UI size, accent, tab-label mode, live preview, reset | Settings → Customize appearance | `ui/AppearanceScreen.kt`, `ui/Theme.kt`, `data/Appearance.kt` | `AppearanceTest` | Working |
+| 29 | Settings hub | Appearance, this phone's location, gatherings/types, duplicates, backup folder, restore, data summary, privacy, about | Settings tab | `ui/SettingsScreen.kt` | None (manual) | Working |
+| 30 | Database migration and safety copy | Existing databases upgrade 1→2→3; the old file is copied to internal storage before Room opens; copies pruned to 3 | On app start | `data/Entities.kt`, `data/DbSafetyCopier.kt`, `data/AppRepository.kt` | `MigrationTest` (device), `DbSafetyCopierTest` | Working |
+| 31 | Event name list | Export the marked members/guests with roles and phones for one gathering as PDF or CSV | Gatherings list → List PDF / List CSV | `data/AppRepository.kt` (`buildEventList`) | None | Working |
+| 32 | Share and print | System share sheet for reports, QR card PDFs (via FileProvider); system print for reports and cards | Previews | `ui/ReportsScreens.kt`, `ui/QrCardsScreens.kt`, `AndroidManifest.xml` | None | Working |
+| 33 | Dialogs | Delete/archive/convert/promote/regenerate/clear confirms; duplicate warning; restore confirm; duplicates list; save preset; date pickers; glossary; QR export confirms; rename location | Inside the screens above | `ui/*.kt`, `ui/Components.kt` | None (manual) | Working |
+| 34 | Preview zoom / pan / pager | Pinch zoom, double-tap, one-finger pan, page swipe | Sheet, report, card previews | `ui/ExportScreens.kt`, `ui/ReportsScreens.kt`, `ui/QrCardsScreens.kt`, `ui/PreviewZoomMath.kt` | `PreviewZoomMathTest` | Working |
+
+---
+
+## 3. How the app works (flowcharts)
+
+### 3.1 App launch, setup and database migration
+
+```mermaid
+flowchart TD
+    A["App process starts"] --> B["MainActivity creates AppViewModel"]
+    B --> C["AppRepository constructor runs"]
+    C --> D{"Old database exists and its schema is older?"}
+    D -->|"no"| H["Open Room and run any pending migrations"]
+    D -->|"yes"| E["Copy database plus WAL and SHM files into the internal safety folder"]
+    E --> F{"Copy verified by file size?"}
+    F -->|"no"| G["Abort before Room opens: nothing changed, error shown"]
+    F -->|"yes"| H
+    H --> I["Seed gathering types if empty; no locations are seeded"]
+    I --> J["Normalize profiles and issue missing QR tokens"]
+    J --> K["Check whether a scheduled auto-backup is due"]
+    K --> L{"Settings loaded?"}
+    L -->|"no"| M["Hold the branded loading screen"]
+    L -->|"yes"| N{"Setup finished?"}
+    N -->|"no"| O["Setup screen: choose folder, type a location name, or load a backup"]
+    O --> P{"Typed name or backup file?"}
+    P -->|"typed name"| Q{"Name at least 2 characters?"}
+    Q -->|"no"| R["Show the field error and stay on setup"]
+    Q -->|"yes"| S["Create the single location and finish setup"]
+    P -->|"backup file"| T["Read the backup summary and its location names"]
+    T --> U{"More than one location?"}
+    U -->|"yes"| V["Refuse with an explanation; nothing changes"]
+    U -->|"no"| W["Confirm dialog: location, members, attendance"]
+    W -->|"Restore"| X["Replace all data with the backup and finish setup"]
+    W -->|"Cancel"| O
+    S --> Y["Main tabs"]
+    X --> Y
+    N -->|"yes"| Y
+    Y --> Z["Leaving the app flushes a pending auto-backup"]
+```
+
+### 3.2 Screen navigation map
+
+Routes are defined in `AppRoot.kt` (`sealed interface Route`); the bottom bar shows only on `Route.Main`.
+
+```mermaid
+flowchart TD
+    Start["AppRoot"] --> Onb{"Setup finished?"}
+    Onb -->|"no"| Setup["Setup screen"]
+    Onb -->|"yes"| Main["Route.Main with bottom bar"]
+    Main --> Home["Home tab"]
+    Main --> Members["Members tab"]
+    Main --> Attendance["Attendance tab"]
+    Main --> Export["Export tab"]
+    Main --> Settings["Settings tab"]
+    Home -->|"Take attendance or week row"| AttGath["Route.AttendanceGathering"]
+    Home -->|"Add member"| AddMember["Route.AddMember"]
+    Members -->|"tap person"| MemberDetail["Route.MemberDetail"]
+    Members -->|"Add member"| AddMember
+    MemberDetail -->|"edit icon"| EditMember["Route.EditMember"]
+    MemberDetail -->|"Make ID card"| QrPanel["Export tab, ID cards"]
+    Attendance -->|"New gathering"| Gatherings["Route.Gatherings"]
+    Attendance -->|"Scan QR"| ScanQr["Route.ScanQr"]
+    Gatherings -->|"tap gathering"| AttGath
+    Export -->|"Preview sheet"| ExportPreview["Route.ExportPreview"]
+    Export -->|"Reports catalog"| ReportSetup["Route.ReportSetup"]
+    Export -->|"ID cards preview"| QrPreview["Route.QrCardsPreview"]
+    ReportSetup -->|"Preview report"| ReportPreview["Route.ReportPreview"]
+    Settings -->|"Customize appearance"| Appearance["Route.Appearance"]
+    Settings -->|"Gathering types"| GatheringTypes["Route.GatheringTypes"]
+    Settings -->|"Gatherings"| Gatherings
+    AddMember -->|"saved or cancelled"| Main
+    EditMember -->|"saved or cancelled"| MemberDetail
+    MemberDetail -->|"deleted"| Main
+    AttGath -->|"back"| Main
+    ScanQr -->|"back"| AttGath
+    ExportPreview -->|"back"| Main
+    ReportSetup -->|"back"| Export
+    ReportPreview -->|"back"| ReportSetup
+    QrPreview -->|"back"| Export
+    Appearance -->|"back"| Settings
+    GatheringTypes -->|"back"| Settings
+    Gatherings -->|"back"| Settings
+    back["System back or top-bar back"] -->|"pops one route"| Main
+```
+
+Dialogs shown over the screens:
+
+```mermaid
+flowchart LR
+    D1["Clear this gathering?"]
+    D2["Member already exists: save anyway?"]
+    D3["Archive, delete, convert, promote, regenerate QR"]
+    D4["Restore this backup?"]
+    D5["Possible duplicate people"]
+    D6["Save report preset"]
+    D7["Date pickers: birthdate, gathering date, report range"]
+    D8["What the numbers mean"]
+    D9["QR export confirmations: PDF and PNG"]
+    D10["Rename location"]
+```
+
+### 3.3 Members: add, edit, promote, archive, delete
+
+```mermaid
+flowchart TD
+    A["Members tab"] --> B["Add member"]
+    B --> C["Name, Member or Guest status, main profile or age, optional FT/VISIT, gender, birthdate, phone, notes"]
+    C --> D{"Name has 2 or more characters, and a 36+ person has M or W?"}
+    D -->|"no"| E["Show field error and stay on the form"]
+    D -->|"yes"| F{"Another member has the same name?"}
+    F -->|"yes"| G["Dialog: Save anyway or Go back"]
+    F -->|"no"| H["Save person"]
+    G -->|"Save anyway"| H
+    H --> I["Profile normalized, QR token issued if missing, backup scheduled"]
+    A --> J["Open member detail"]
+    J --> K["Edit: same form, keeps UUID, QR token and history"]
+    J --> L["Promote guest to member"]
+    L --> M["Status becomes Member"]
+    J --> N["Convert FT or VISIT to regular"]
+    N --> O["Pick a main profile"]
+    O --> P["Secondary check cleared and guest status cleared"]
+    J --> Q["Archive"]
+    Q --> R{"Already archived?"}
+    R -->|"yes"| S["Restore: unarchive"]
+    R -->|"no"| T["Confirm dialog, then hide from attendance and exports"]
+    J --> U["Delete"]
+    U --> V["Confirm dialog"]
+    V -->|"Delete"| W["Tombstone the person: gone from lists and reports, attendance rows kept"]
+    V -->|"Cancel"| J
+    J --> X["Make ID card"]
+    X --> Y["Export tab opens on ID cards with only this member selected"]
+```
+
+### 3.4 Gathering types and gatherings
+
+```mermaid
+flowchart TD
+    A["Settings"] --> B["Gathering types"]
+    B --> C["Add or edit: name, Sunday service flag"]
+    B --> D["Remove type"]
+    D --> E["Confirm dialog"]
+    E -->|"Remove"| F["Tombstone type"]
+    A --> G["Gatherings"]
+    G --> H["Pick month"]
+    H --> I["New gathering or edit one"]
+    I --> J["Title, gathering type, date, optional time"]
+    J --> K{"Type is Sunday Service?"}
+    K -->|"yes"| L{"First Sunday Service at this date?"}
+    L -->|"yes"| M["Use the shared canonical ID"]
+    L -->|"no"| N["Use a random ID"]
+    K -->|"no"| O["Keep the existing ID or use a random one"]
+    M --> P["Save gathering for this phone's location"]
+    N --> P
+    O --> P
+    P --> Q["Backup scheduled"]
+    G --> R["Tap a gathering"]
+    R --> S["Attendance screen preset to its date"]
+    G --> T["Delete gathering"]
+    T --> U["Confirm dialog"]
+    U -->|"Remove"| V["Tombstone gathering and each of its attendance marks"]
+    G --> W["Non-Sunday gathering: List PDF or List CSV"]
+```
+
+### 3.5 Attendance marking (Present vs Serving)
+
+```mermaid
+flowchart TD
+    A["Attendance tab"] --> B["Month selector and week cards for this phone's location"]
+    B --> C["Pick a week or another gathering chip"]
+    C --> D{"Canonical Sunday gathering exists?"}
+    D -->|"no"| E["Create it before any mark can be written"]
+    D -->|"yes"| F["List members grouped by profile"]
+    E --> F
+    F --> G["Search or quick-add first timer / visitor"]
+    G --> H["Quick add opens the member form as a guest, marked present on save"]
+    F --> I["Tap Present"]
+    I --> J{"Mark exists?"}
+    J -->|"no"| K["Insert attendee mark"]
+    J -->|"yes"| L["Toggle: soft-delete it, or restore it"]
+    F --> M["Tap Serving"]
+    M --> N["Same toggle, role set to Serving"]
+    F --> O["Mark all present"]
+    O --> P["Only active non-guest members, one version counter bump"]
+    F --> Q["Clear"]
+    Q --> R["Confirm dialog, then tombstone every mark in this gathering"]
+    F --> S["Scan QR"]
+    S --> T["Camera scanner screen"]
+    F --> U["Headcount: members only; guests shown separately"]
+```
+
+### 3.6 QR card creation and QR check-in
+
+```mermaid
+flowchart TD
+    A["Export tab, ID cards"] --> B["Choose card or sticker layout, optional profile filter"]
+    B --> C["Choose members: search, checkboxes, Select all, Clear"]
+    C --> D["Preview cards: zoom, pages, print, share"]
+    D --> E["Export PDF or export PNG images"]
+    E --> F{"Any member selected?"}
+    F -->|"no"| G["Buttons disabled"]
+    F -->|"yes"| H{"Export folder usable?"}
+    H -->|"no"| I["Error: choose the folder again in Settings"]
+    H -->|"yes"| J["Write to Exports subfolder"]
+    K["Attendance, Scan QR"] --> L{"Camera permission granted?"}
+    L -->|"no"| M["Permission card: Allow camera, Try again, Open app settings when permanently denied"]
+    L -->|"yes"| N["Camera preview with scanner"]
+    N --> O["QR code read"]
+    O --> P{"Payload starts with JILN1?"}
+    P -->|"no"| Q["Banner: card not recognized"]
+    P -->|"yes"| R{"Token still active?"}
+    R -->|"no"| S["Banner: card not recognized, old or retired card"]
+    R -->|"yes"| T{"Person archived or deleted?"}
+    T -->|"yes"| U["Banner: card inactive, not marked"]
+    T -->|"no"| V{"Already marked for this gathering?"}
+    V -->|"yes"| W["Banner: already present, nothing changed"]
+    V -->|"no"| X["Mark present, beep and vibrate, banner names the person"]
+```
+
+### 3.7 Sheet export, reports and ID cards
+
+```mermaid
+flowchart TD
+    A["Export tab"] --> B{"Section"}
+    B -->|"Sheets"| C["Monthly or weekly, month or Sunday"]
+    C --> D["Preview sheet: zoom, pan, page swipe"]
+    C --> E["Export DOCX"]
+    E --> F{"Folder usable?"}
+    F -->|"no"| G["Error message: choose the folder again"]
+    F -->|"yes"| H["Write file into Exports, show the name"]
+    B -->|"Reports"| I["Pick a report kind"]
+    I --> J["Setup: period, filters, format, glossary toggle, preset"]
+    J --> K["Preview report: A4 pages, zoom, glossary dialog"]
+    K --> L["Export PDF or CSV, share or print"]
+    L --> M{"Folder usable?"}
+    M -->|"no"| N["Error message"]
+    M -->|"yes"| O["Write file into Exports"]
+    B -->|"ID cards"| P["Layout, profile filter, choose members"]
+    P --> Q["Preview cards"]
+    Q --> R["Export PDF, PNG images, share or print"]
+```
+
+### 3.8 Backup and restore
+
+```mermaid
+flowchart TD
+    A["Any data change"] --> B["Mark dirty, schedule a backup in 3 seconds"]
+    B --> C{"Auto-backup on and folder set?"}
+    C -->|"no"| D["Nothing written"]
+    C -->|"yes"| E{"Schedule due?"}
+    E -->|"no"| D
+    E -->|"yes"| F["Write JSON backup into Backups folder"]
+    F --> G{"Write failed?"}
+    G -->|"yes"| H["Data stays dirty, retried on next change or app leave"]
+    G -->|"no"| I["Clear dirty, record last backup, prune old files"]
+    J["App leaves foreground"] --> K{"Dirty?"}
+    K -->|"yes"| C
+    L["Restore from a backup file"] --> M["Read and summarize the JSON"]
+    M --> N{"Valid JILN backup?"}
+    N -->|"no"| O["Show error, nothing changes"]
+    N -->|"yes"| P{"More than one location?"}
+    P -->|"yes"| Q["Refuse with an explanation, nothing changes"]
+    P -->|"no"| R["Confirm dialog with counts"]
+    R -->|"Restore"| S{"Backup folder set?"}
+    S -->|"yes"| T["Write a safety backup first; abort restore if it fails"]
+    S -->|"no"| U["Continue without a safety backup"]
+    T --> V["Replace every table, apply saved settings"]
+    U --> V
+```
+
+There is no sync flowchart any more: phone-to-phone syncing was removed in this branch.
+
+---
+
+## 4. Data model
+
+Room database `jiln_attendance.db`, schema version 3 (`data/Entities.kt`). The schema is
+unchanged by the standalone rework; the app now simply keeps exactly one `locations` row.
+
+```mermaid
+erDiagram
+    LOCATIONS ||--o{ GATHERINGS : "location of"
+    GATHERING_TYPES ||--o{ GATHERINGS : "type of"
+    PEOPLE ||--o{ PERSON_QR_TOKENS : "owns"
+    PEOPLE ||--o{ ATTENDANCE : "marked in"
+    GATHERINGS ||--o{ ATTENDANCE : "records"
+
+    LOCATIONS {
+        TEXT uuid PK
+        TEXT name
+        INTEGER isMainChurch
+        INTEGER sortOrder
+        INTEGER createdAt
+        INTEGER updatedAt
+        TEXT updatedByDevice
+        TEXT versionVector
+        INTEGER deletedAt
+    }
+    GATHERING_TYPES {
+        TEXT uuid PK
+        TEXT name
+        INTEGER isSundayService
+        INTEGER sortOrder
+        INTEGER createdAt
+        INTEGER updatedAt
+        TEXT updatedByDevice
+        TEXT versionVector
+        INTEGER deletedAt
+    }
+    PEOPLE {
+        TEXT uuid PK
+        TEXT name
+        TEXT phone
+        INTEGER birthdateEpochDay
+        INTEGER manualAge
+        TEXT gender
+        TEXT profile
+        TEXT secondaryProfile
+        TEXT status
+        TEXT homeLocationUuid
+        TEXT notes
+        INTEGER isArchived
+        INTEGER archivedAt
+        INTEGER createdAt
+        INTEGER updatedAt
+        TEXT updatedByDevice
+        TEXT versionVector
+        INTEGER deletedAt
+        TEXT mergedIntoUuid
+    }
+    PERSON_QR_TOKENS {
+        TEXT token PK
+        TEXT personUuid FK
+        INTEGER isPrimary
+        INTEGER createdAt
+        INTEGER updatedAt
+        TEXT updatedByDevice
+        TEXT versionVector
+        INTEGER deletedAt
+    }
+    GATHERINGS {
+        TEXT uuid PK
+        TEXT typeUuid FK
+        TEXT locationUuid FK
+        INTEGER dateEpochDay
+        INTEGER timeMinutes
+        TEXT title
+        TEXT notes
+        INTEGER createdAt
+        INTEGER updatedAt
+        TEXT updatedByDevice
+        TEXT versionVector
+        INTEGER deletedAt
+    }
+    ATTENDANCE {
+        TEXT uuid PK
+        TEXT personUuid FK
+        TEXT gatheringUuid FK
+        TEXT role
+        INTEGER createdAt
+        INTEGER updatedAt
+        TEXT updatedByDevice
+        TEXT versionVector
+        INTEGER deletedAt
+    }
+    REPORT_PRESETS {
+        TEXT uuid PK
+        TEXT name
+        TEXT specJson
+        INTEGER createdAt
+        INTEGER updatedAt
+    }
+```
+
+- `attendance` has a unique index on (`personUuid`, `gatheringUuid`): one mark per person per gathering.
+- Foreign keys use `NO_ACTION`; deletion is a tombstone, except replace-all operations in backup restore.
+- `report_presets` is local-only (no version vector, not backed up).
+- `homeLocationUuid` is a plain column, not a Room foreign key, and is no longer used for filtering or grouping.
+
+### What goes into backup files (`BackupJson`, format v2)
+
+`app: "JILNAttendance"`, `version: 2`, `exportedAt`, `exportedAtIso`, then arrays
+`locations`, `gatheringTypes`, `people`, `qrTokens`, `gatherings`, `attendance`, and an optional
+`settings` block (theme, accent, text size, UI size, tab labels, auto-backup on/off, frequency,
+keep count). Every record includes its version vector and tombstone fields. Report presets and
+the chosen folder are **not** included. Version 1 files (`members`, date-based `attendance`)
+are converted in memory on restore; because v1 conversion yields four locations, a v1 file is
+now refused by the one-location rule.
+
+### Local-only state (DataStore `jiln_settings`)
+
+Folder URI and name, auto-backup flag/frequency/keep count, last backup time and file name,
+setup done flag, appearance options, device id and local version counter. No role, assigned
+location, sync epoch or baseline flags exist any more.
+
+### Files on disk
+
+- `<user folder>/Backups/JILN_Backup_yyyy-MM-dd_HHmmss.json`
+- `<user folder>/Exports/` — DOCX sheets, report PDF/CSV, QR card PDFs and PNG folders
+- `cache/shared_reports/` — temporary files for sharing
+- `files/db_migration_backups/jiln_attendance_v<old>_<timestamp>/` — pre-migration safety copies (3 kept)
+- `databases/jiln_attendance.db` (+ WAL/SHM)
+
+---
+
+## 5. Business rules
+
+### 5.1 One location per phone
+
+- Setup creates exactly one location (typed name) or restores exactly one from a backup.
+- A backup with more than one active location is refused in setup and in Settings restore
+  (`SetupRules.backupLocationError`), with an explanation.
+- `BackupJson.parseV2` only injects Main Church when a backup has no location at all.
+- Every gathering, member, sheet and report on the phone belongs to that location. The location
+  can be renamed in Settings; the database row keeps its UUID.
+
+### 5.2 Age and profile bands (`DateUtils.suggestedProfile`, `ProfileRules`)
+
+| Age | Main profile |
+|---|---|
+| 0–2 | KIDS |
+| 3–12 | KIDS |
+| 13–22 | KKB |
+| 23–35 | YA |
+| 36+ | M if male, W if female, otherwise none derivable |
+
+- A main profile is **derived**, never freely chosen, whenever age is known (birthdate or manual
+  age) and the person is a Member; a birthday crossing a band changes it on the next save or
+  startup normalization.
+- The optional second check is only FT or VISIT, beside an age-band main profile. A Guest keeps
+  FT/VISIT as its marker until promoted.
+- At 36+ with no gender the stored profile stands until the form forces M/W.
+
+### 5.3 Who is "active" on a date (`ReportBuilder.isActiveOn`)
+
+Not archived before that date, and created on/before it **or** with a first attendance mark
+on/before it (restores can carry attendance older than `createdAt`).
+
+### 5.4 Guests
+
+Status `GUEST` is independent of the FT/VISIT check. Guests are excluded from member lists
+(they have their own "Guests" filter), the roster, follow-up, member headcounts and Home
+counts; they are included on Sunday sheets and event lists, and can be promoted keeping UUID,
+QR tokens and attendance.
+
+### 5.5 Serving
+
+An attendance row's role is `ATTENDEE` or `SERVING`. Serving marks are excluded from default
+headcounts and shown separately. In reports, serving is a separate bucket unless "include
+serving" is on, in which case it counts as present. Follow-up treats serving (any role) as a
+mark that ends a streak.
+
+### 5.6 Report numbers
+
+Shared building blocks:
+
+- **Member scope**: non-guest members (this phone serves one location).
+- **Buckets per Sunday** (`dayScope`): each active member is exactly one of **Present**
+  (marked; serving counts here when serving is included), **Serving** (served, listed
+  separately when not included) or **Absent** (no mark), so
+  Present + Serving + Absent = Active.
+- **Rate base**: Active minus Serving (when shown separately), summed over the same recorded
+  Sundays as the numerator. **Rate = round(100 × Present / base)**, never capped.
+- **Recorded Sunday**: at least one attendance row exists for it.
+
+| Report | Numbers |
+|---|---|
+| Monthly Summary | **Active members** at month end. **Unique attendees** (distinct marks in the month, serving per toggle). **Total attendances**. **Avg per Sunday** = marks ÷ recorded Sundays. **Sundays recorded**. **Attendance rate** = sum of Present ÷ sum of rate base over recorded Sundays. Sunday table: Present, Serving (when separate), Absent, First-timers, Visitors, Rate. By profile: Active, Attended, Attendances, Share. |
+| Sunday Service | **Active/Present/Serving/Absent** as above, **rate** = Present ÷ rate base, **First-timers/Visitors present** (guests included), profile table per bucket, absentee list with last attended, serving and guest tables. |
+| Roster | Persons listed (non-guest, profile filter, archived option), Active/Archived split, profiles represented, age/gender/phone/status per row. |
+| Trends | Per month: Sundays recorded, Marks, Avg / Sunday, Unique people, Rate (Present ÷ rate base on that month's recorded Sundays); best/lowest month KPIs. |
+| Follow-up | Recorded Sundays up to the as-of date; each member's streak of consecutive recorded Sundays without a mark (not before they joined); flagged at the threshold; last attended. |
+| Overall | Filters: period, gathering types, guests, serving. Total attendance, unique people, gatherings, serving marks, average per gathering; tables by period, location and type. |
+
+### 5.7 Backup rules
+
+- Auto-backup runs 3 seconds after a change (debounced), on app open and on app leave, only when
+  auto-backup is on and a folder is set.
+- Every change: due when dirty. Daily: once per local calendar day. Weekly: 7 days after the last.
+- Retention keeps the newest 3/5/10/20 files, ordered by modification time or the timestamp in
+  the file name when a provider reports 0. Same-name files overwrite.
+- Restore always replaces everything; with a folder it writes a safety backup first and aborts
+  if that fails, and a multi-location backup is refused before any write.
+
+### 5.8 QR rules
+
+- Token: 16 random bytes from `SecureRandom`, URL-safe Base64 without padding → 22 characters
+  `[A-Za-z0-9_-]`; payload `JILN1:<token>`.
+- One active primary token per person is guaranteed; existing token strings are never changed.
+- Regenerating retires every active token for that person and issues one new primary.
+- Scan decision (`QrCheckIn.decide`): unknown token/person → Unknown; archived/deleted →
+  Inactive; already marked → Already present; otherwise Present. Scanning never toggles.
+
+---
+
+## 6. Gaps
+
+### 6.1 Open bugs, risks and half-finished work
+
+1. **Database safety copy and Room open run on the main thread** (`AppRepository` init block,
+   constructed by `AppViewModel` from `MainActivity.onCreate`). Can ANR on launch with a large
+   old database. Audit P2.1, still open.
+2. **Navigation and form state are lost on process death**: `AppRoot` uses plain `remember`
+   for tab, back stack, export/attendance selections, and `MemberFormScreen` fields are plain
+   `remember`. Audit P2.3, still open.
+3. **`updatePerson` silently does nothing when the person row is gone**, while the UI still
+   says "Member updated" (`AppRepository.updatePerson`, `AppViewModel.updatePerson`). P2.7.
+4. **Duplicate detection is narrow and O(n²)**: exact after trim/case-fold only
+   (`PersonDao.findDuplicate`, `DuplicateDetection.candidates`). P2.8 / P2.17.
+5. **Scanner `processing` is a Compose state read/written from the camera analysis thread**
+   (`ScanQrScreen.analyze`); the debounce hides it. P2.13.
+6. **Permanently-denied camera is only known after a denial in the session**: on re-entry the
+   card first offers "Allow camera" even when the OS will not prompt. It recovers to "Open app
+   settings" after the failed request. P2.14, partially fixed.
+7. **A malformed backup can abort the whole restore** with a raw SQLite constraint error:
+   `AppRepository.restoreFromUri` deletes and reinserts everything in one transaction, without
+   validating foreign keys. (Previously the same risk was in the sync replace; P2.16 shape.)
+8. **Old multi-location installs are not migrated**: updating over a v3.0.0/v3.1.0 install
+   leaves several locations; the app then uses the first one and setup does not run. The user
+   accepted that old test data need not migrate, but this is the upgrade behaviour.
+9. **v1 backups are now refused**: `BackupJson.parseV1` always produces four locations, which
+   the one-location rule rejects. Kept deliberately (no migration of old data), but it is a
+   user-visible loss of the old "v1 files still restore" promise.
+10. **Report presets are not in backups**: `BackupPayload` has no presets section (P2.22).
+11. **Same-name exports overwrite**, and backup names have 1-second resolution
+    (`FolderAccess.createOrReplaceFile`, `BackupManager.newBackupFileName`). P2.25.
+12. **Backups are plain-text JSON** with names, phones and birthdates; documented but
+    unencrypted by design (`BackupJson`). P2.26.
+13. **Oversized source files**: `AppRepository.kt` ~1390 lines, `ReportsScreens.kt` 1247,
+    `MembersScreens.kt` 1195, `ExportScreens.kt` 986. P2.28.
+14. **Triplicated preview gesture code** (`ExportScreens`, `ReportsScreens`, `QrCardsScreens`);
+    `ReportBuilder.overallFallback` duplicates `OverallReportBuilder` (the repository uses the
+    latter for OVERALL). P2.29.
+15. **FT/VISIT columns can exceed the Present column** in the monthly and Sunday tables: FT/VISIT
+    counts include guests while Present is member-only (`ReportBuilder.monthlySummary`,
+    `sundayService`).
+16. **Attendance summary ignores marks for people outside `activeMembers`** (e.g. someone
+    archived after being marked) in `AttendanceScreen.memberPresentCount`.
+17. **`ReportPainter.drawFooter` is O(pages²)**: it calls `pageCount()` for every page drawn.
+18. **Members "All" filter excludes guests** even though the label says All
+    (`MembersScreen.visible`); the header counts guests separately. Arguably intended.
+19. **Silent report share failures**: the error branch in `ReportPreviewScreen` does nothing.
+20. **`QrCardPainter`'s `logo` parameter is unused** (`@Suppress("unused")`), so cards never
+    print a logo.
+21. **`SelectableChip` uses `Role.Checkbox` without a `selectableGroup`**; each chip announces
+    independently (minor accessibility detail).
+22. **Setup with an unreadable file shows the error, but a partially restored state is
+    possible only through the replace-all transaction**; a restore is atomic, so either all
+    tables are replaced or none. (No partial-state bug found; noted for confidence.)
+
+### 6.2 Earlier findings that are now fixed
+
+- **P2.2** migration testing + schema export (`exportSchema = true`, `app/schemas`, `MigrationTest`).
+- **P2.4** duplicate import removed.
+- **P2.5** convert-to-regular clears guest status.
+- **P2.6** delete dialog tells the truth.
+- **P2.9** Home deep link keeps the gathering's date.
+- **P2.10** mark-all excludes guests, guest badge, member-only headcount on Attendance; **Home now excludes guests too** (fixed in this branch).
+- **P2.11** 48dp Present/Serving targets and chip semantics.
+- **P2.12** Gatherings card opens the tapped gathering.
+- **P2.15** sync import safety backup (moot now: syncing removed).
+- **P2.19 / P2.20** report member scope and guest handling.
+- **P2.23** backup codec and `DbSafetyCopier` are unit-tested.
+- **P2.24** retention ordering and folder-access health UI.
+- **P2.27** bulk mark uses one counter bump.
+- Audit **F12** (folder access check) is implemented.
+
+### 6.3 README / audit vs code
+
+- `README.md` was updated for this branch (setup, one location, no sync, ID card selection,
+  current test count). Historical "What's new in v3.x" sections still describe the released
+  versions, including the sync feature that has since been removed.
+- `docs/APP_AUDIT.md` describes v3.0.0 and is now outdated in several places (empty
+  `androidTest`, `exportSchema = false`, 132 tests, sync findings that no longer apply).
+- The app version is still 3.1.0: this branch is not a release and no version bump was requested.
+
+### 6.4 Untested risky areas
+
+- **Restore** (`restoreFromUri`): no automated test of the database replacement; only manual
+  emulator checks and parsing tests.
+- **SAF file IO and folder permissions** (`FolderAccess`, `BackupManager.writeBackupToTree`).
+- **PDF/preview rendering** (`ReportPainter`, `PdfWriter`, `QrCardPdfWriter`, `QrCardImageWriter`):
+  layout maths are tested, drawing is not.
+- **Camera scanning** (`ScanQrScreen`): the camera itself is NOT TESTED; only the decision logic
+  and token parsing are covered by automated tests.
+- **Compose screens**: no UI tests exist; only pure helpers are tested.
+- **Print adapters** (`ReportPrintAdapter`, `QrPrintAdapter`).
+- **Instrumented tests** cover only the database migration and Android JSON null parsing.
