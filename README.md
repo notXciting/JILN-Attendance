@@ -12,8 +12,17 @@ All data stays on the device, plus the backup and export files in the folder
 you choose.
 
 - Package: `ph.jiln.attendance`
-- Latest release: **v3.0.0** (`versionCode 10`; see [Releases](https://github.com/notXciting/JILN-Attendance/releases))
+- Latest release: **v3.1.0** (`versionCode 11`; see [Releases](https://github.com/notXciting/JILN-Attendance/releases))
 - Minimum Android: 8.0 (API 26)
+
+## What's new in v3.1.0
+
+- **Tested database migrations** — Room schemas are exported and the 1→2→3 upgrade is checked by a migration test on a real old database; the pre-migration safety copy is unit-tested.
+- **Backup and sync safety** — backup JSON is unit-tested (v1 conversion, v2 round trip); optional fields no longer become the string "null" on Android; a sync import writes a safety backup first when a folder is set, and the import dialog names each conflicting person with the field values that are kept or lost.
+- **Folder health** — Settings shows when the backup folder is no longer accessible, with a Check-folder button; backups are ordered by the timestamp in their file name when a provider reports no modification time.
+- **Correct report numbers** — reports are scoped to the selected location's members (no home location counts under Main Church), guests stay out of member figures, Present/Serving/Attended elsewhere/Absent always add up, and rates use the same members on the same recorded Sundays.
+- **Attendance flow** — opening a gathering from Home or Gatherings keeps its location and date; Team phones start on their assigned location; a manual location pick persists; Mark all skips guests; guests are badged; bulk marks write the version counter once.
+- **Members & accessibility** — Convert to regular member clears guest status, the delete dialog describes what really happens, Present/Serving buttons are 48dp, and chips announce their selected state.
 
 ## What's new in v3.0.0
 
@@ -30,8 +39,8 @@ you choose.
 
 ## Download & install
 
-1. Download `JILN-Attendance-3.0.0.apk` from the
-   [v3.0.0 release](https://github.com/notXciting/JILN-Attendance/releases/tag/v3.0.0).
+1. Download `JILN-Attendance-3.1.0.apk` from the
+   [v3.1.0 release](https://github.com/notXciting/JILN-Attendance/releases/tag/v3.1.0).
 2. Copy it to the phone and tap it (allow installation from unknown sources
    if prompted). Updates install right over previous versions.
 3. On first launch, choose the folder where backups and exports will be
@@ -248,7 +257,8 @@ you choose.
 - Member entries also carry the optional **second profile check** and the
   member's **QR token**, so printed cards keep working after a restore.
   Backups made before QR existed restore cleanly: tokens are issued and
-  birthdate profiles derived during restore (backup JSON stays version 1)
+  birthdate profiles derived during restore (v1 backup files are converted
+  on restore; the current format is v2)
 - Restore shows a summary first, saves a safety backup of current data
   before replacing anything, and still lists backups written by older
   versions directly in the chosen folder
@@ -357,7 +367,8 @@ gatherings, roles, guests and promotion, offline sync (version vectors,
 merge/tombstones, duplicate detection, ID combining, backup v2 restore),
 database safety copy, event name lists, overall report builder and presets,
 report location labels and file names, report glossary and KPI grid sizing,
-glossary dialog sizing, and the preview zoom/pan maths — 132 tests in total.
+glossary dialog sizing, the preview zoom/pan maths, the backup JSON
+codec, person-conflict details and location defaults — 197 tests in total.
 
 Run them with `./gradlew testDebugUnitTest` (Windows: `.\gradlew.bat testDebugUnitTest`).
 
