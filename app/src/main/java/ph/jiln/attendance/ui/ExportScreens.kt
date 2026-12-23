@@ -123,6 +123,8 @@ data class ExportSelection(
     val sunday: LocalDate? = DateUtils.defaultSunday(month),
     val qrLayout: QrCardLayout = QrCardLayout.WALLET,
     val qrProfileFilter: Profile? = null,
+    /** Explicitly chosen ID-card members; null means every active member. */
+    val qrSelectedMemberUuids: Set<String>? = null,
     val weeklyGatheringUuid: String? = null
 )
 

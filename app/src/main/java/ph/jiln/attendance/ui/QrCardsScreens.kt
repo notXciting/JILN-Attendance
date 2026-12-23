@@ -38,6 +38,8 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
@@ -51,16 +53,19 @@ import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.Print
 import androidx.compose.material.icons.filled.Remove
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -125,12 +130,26 @@ fun QrCardsExportPanel(
     var lastExported by remember { mutableStateOf<String?>(null) }
     var showExportConfirm by remember { mutableStateOf(false) }
     var showImageConfirm by remember { mutableStateOf(false) }
+    var showMemberPicker by remember { mutableStateOf(false) }
+    var memberQuery by remember { mutableStateOf("") }
 
     val spec = QrExportSpec(
         layout = selection.qrLayout,
         profileFilter = selection.qrProfileFilter,
+        memberUuids = selection.qrSelectedMemberUuids,
         asOf = LocalDate.now()
     )
+    val activeMembers = remember(members) { members.filter { !it.isArchived && it.deletedAt == null } }
+    val profileMembers = remember(activeMembers, spec.profileFilter) {
+        activeMembers.filter { spec.profileFilter == null || it.hasProfile(spec.profileFilter) }
+    }
+    val chosenIds = selection.qrSelectedMemberUuids
+    val selectedCount = if (chosenIds == null) profileMembers.size else profileMembers.count { it.uuid in chosenIds }
+    fun toggleMember(uuid: String) {
+        val current = chosenIds ?: activeMembers.map { it.uuid }.toSet()
+        val next = if (uuid in current) current - uuid else current + uuid
+        onSelectionChange(selection.copy(qrSelectedMemberUuids = next))
+    }
     val selectedMembers = remember(members, spec) { QrCardSelection.select(members, spec) }
     val pages = spec.layout.pageCount(selectedMembers.size)
 
@@ -197,6 +216,30 @@ fun QrCardsExportPanel(
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
+        }
+
+        SettingsCard {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        "Choose members",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    Text(
+                        "$selectedCount of ${profileMembers.size} selected",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                OutlinedButton(
+                    onClick = {
+                        memberQuery = ""
+                        showMemberPicker = true
+                    },
+                    shape = RoundedCornerShape(12.dp)
+                ) { Text("Choose", fontWeight = FontWeight.Bold) }
+            }
         }
 
         Row(
@@ -345,6 +388,82 @@ fun QrCardsExportPanel(
                 }
             }
         }
+    }
+
+    if (showMemberPicker) {
+        val listed = profileMembers.filter {
+            memberQuery.isBlank() || it.name.contains(memberQuery.trim(), ignoreCase = true)
+        }
+        val chosen = chosenIds ?: activeMembers.map { it.uuid }.toSet()
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { showMemberPicker = false },
+            title = { Text("Choose members", color = MaterialTheme.colorScheme.primary) },
+            text = {
+                Column {
+                    OutlinedTextField(
+                        value = memberQuery,
+                        onValueChange = { memberQuery = it },
+                        modifier = Modifier.fillMaxWidth(),
+                        placeholder = { Text("Search members…") },
+                        leadingIcon = { Icon(Icons.Filled.Search, contentDescription = "Search") },
+                        singleLine = true,
+                        shape = RoundedCornerShape(14.dp)
+                    )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            "$selectedCount of ${profileMembers.size} selected",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.weight(1f)
+                        )
+                        TextButton(onClick = {
+                            onSelectionChange(selection.copy(qrSelectedMemberUuids = listed.map { it.uuid }.toSet()))
+                        }) { Text("Select all") }
+                        TextButton(onClick = {
+                            onSelectionChange(selection.copy(qrSelectedMemberUuids = emptySet()))
+                        }) { Text("Clear") }
+                    }
+                    if (listed.isEmpty()) {
+                        Text(
+                            "No members match.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    } else {
+                        LazyColumn(Modifier.heightIn(max = 360.dp)) {
+                            items(listed, key = { it.uuid }) { member ->
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .clickable { toggleMember(member.uuid) }
+                                        .padding(vertical = 2.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Checkbox(
+                                        checked = member.uuid in chosen,
+                                        onCheckedChange = { toggleMember(member.uuid) }
+                                    )
+                                    Column(Modifier.weight(1f)) {
+                                        Text(member.name, style = MaterialTheme.typography.bodyLarge)
+                                        Text(
+                                            member.profileDisplayCode,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showMemberPicker = false }) {
+                    Text("Done", fontWeight = FontWeight.Bold)
+                }
+            }
+        )
     }
 
     if (showExportConfirm) {

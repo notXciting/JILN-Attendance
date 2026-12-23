@@ -393,6 +393,27 @@ class ProfileAndQrTest {
     }
 
     @Test
+    fun qrSelectionHonorsChosenMembersAndKeepsThemAcrossProfileChanges() {
+        val members = listOf(
+            member(id = 1, name = "Zara", profile = Profile.YA, secondary = Profile.FT),
+            member(id = 2, name = "Ana", profile = Profile.FT),
+            member(id = 3, name = "Ben", profile = Profile.M)
+        )
+        val chosen = setOf("person-1", "person-2")
+        val spec = QrExportSpec(memberUuids = chosen)
+        assertEquals(listOf("Ana", "Zara"), QrCardSelection.select(members, spec).map { it.name })
+        // The profile filter narrows the same selection; it never changes it.
+        assertEquals(
+            listOf("Zara"),
+            QrCardSelection.select(members, spec.copy(profileFilter = Profile.YA)).map { it.name }
+        )
+        assertEquals(listOf("Ana", "Zara"), QrCardSelection.select(members, spec).map { it.name })
+        // Empty means nobody; null means everybody.
+        assertTrue(QrCardSelection.select(members, spec.copy(memberUuids = emptySet())).isEmpty())
+        assertEquals(3, QrCardSelection.select(members, spec.copy(memberUuids = null)).size)
+    }
+
+    @Test
     fun qrLayoutPageCountsAndFileNames() {
         assertEquals(8, QrCardLayout.WALLET.perPage)
         assertEquals(30, QrCardLayout.STICKER.perPage)

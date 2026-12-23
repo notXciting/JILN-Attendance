@@ -36,6 +36,8 @@ enum class QrCardLayout(
 data class QrExportSpec(
     val layout: QrCardLayout = QrCardLayout.WALLET,
     val profileFilter: Profile? = null,
+    /** Explicitly chosen member UUIDs; null means every active member. */
+    val memberUuids: Set<String>? = null,
     val asOf: LocalDate = LocalDate.now()
 ) {
     val fileName: String
@@ -48,6 +50,7 @@ object QrCardSelection {
     fun select(people: List<Person>, spec: QrExportSpec): List<Person> =
         people
             .filter { !it.isArchived && it.deletedAt == null }
+            .filter { spec.memberUuids == null || it.uuid in spec.memberUuids }
             .filter { spec.profileFilter == null || it.hasProfile(spec.profileFilter) }
             .sortedBy { it.name.lowercase() }
 

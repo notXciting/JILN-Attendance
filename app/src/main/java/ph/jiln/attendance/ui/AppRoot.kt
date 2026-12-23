@@ -274,7 +274,14 @@ fun AppRoot(viewModel: AppViewModel) {
                     personUuid = route.personUuid,
                     onBack = { pop() },
                     onEdit = { push(Route.EditMember(it)) },
-                    onDeleted = { pop() }
+                    onDeleted = { pop() },
+                    onMakeIdCard = { personUuid ->
+                        exportSelection = exportSelection.copy(
+                            section = ExportSection.QR_CARDS,
+                            qrSelectedMemberUuids = setOf(personUuid)
+                        )
+                        goTab(Tab.EXPORT)
+                    }
                 )
                 is Route.EditMember -> MemberFormScreen(
                     viewModel = viewModel,

@@ -310,7 +310,8 @@ fun MemberDetailScreen(
     personUuid: String,
     onBack: () -> Unit,
     onEdit: (String) -> Unit,
-    onDeleted: () -> Unit
+    onDeleted: () -> Unit,
+    onMakeIdCard: (String) -> Unit = {}
 ) {
     val members by viewModel.members.collectAsState()
     val attendance by viewModel.attendance.collectAsState()
@@ -501,6 +502,14 @@ fun MemberDetailScreen(
                     Icon(Icons.Filled.Refresh, contentDescription = null)
                     Spacer(Modifier.width(8.dp))
                     Text("Regenerate QR code", fontWeight = FontWeight.SemiBold)
+                }
+                Spacer(Modifier.height(10.dp))
+                Button(
+                    onClick = { onMakeIdCard(member.uuid) },
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp),
+                    shape = RoundedCornerShape(16.dp)
+                ) {
+                    Text("Make ID card", fontWeight = FontWeight.Bold)
                 }
             }
 
