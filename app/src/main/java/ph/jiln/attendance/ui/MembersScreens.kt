@@ -718,13 +718,11 @@ fun MemberFormScreen(
     viewModel: AppViewModel,
     existingPersonUuid: String?,
     presetProfile: String?,
-    presetHomeLocationUuid: String? = null,
     guestMode: Boolean = false,
     onDone: (String) -> Unit,
     onCancel: () -> Unit
 ) {
     val members by viewModel.members.collectAsState()
-    val locations by viewModel.locations.collectAsState()
     val existing = existingPersonUuid?.let { id -> members.firstOrNull { it.uuid == id } }
     val isEditing = existingPersonUuid != null
 
@@ -733,9 +731,6 @@ fun MemberFormScreen(
     var birthdate by remember { mutableStateOf<LocalDate?>(null) }
     var manualAgeText by remember { mutableStateOf("") }
     var gender by remember { mutableStateOf<Gender?>(null) }
-    var homeLocationUuid by remember {
-        mutableStateOf(presetHomeLocationUuid ?: ph.jiln.attendance.data.SyncIds.mainChurchUuid)
-    }
     val preset = presetProfile?.let { Profile.fromCode(it) }
     var status by remember {
         mutableStateOf(
@@ -775,9 +770,6 @@ fun MemberFormScreen(
             manualAgeText = existing.manualAge?.toString() ?: ""
             gender = existing.genderEnum
             status = existing.statusEnum
-            homeLocationUuid = existing.homeLocationUuid
-                ?: presetHomeLocationUuid
-                ?: ph.jiln.attendance.data.SyncIds.mainChurchUuid
             if (existing.isGuest) {
                 profile = existing.profileEnum
                 secondaryProfile = null
@@ -823,7 +815,6 @@ fun MemberFormScreen(
             profile = effectiveProfile.code,
             secondaryProfile = effectiveSecondary?.code,
             status = status.name,
-            homeLocationUuid = homeLocationUuid,
             notes = notes.trim(),
             isArchived = existing?.isArchived ?: false,
             createdAt = existing?.createdAt ?: now,
@@ -1076,26 +1067,6 @@ fun MemberFormScreen(
                 SelectableChip("Male", selected = gender == Gender.MALE) { gender = Gender.MALE }
                 SelectableChip("Female", selected = gender == Gender.FEMALE) { gender = Gender.FEMALE }
             }
-
-            // Home location (Phase 2): which church this person belongs to.
-            Text("Home location", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
-            androidx.compose.foundation.layout.FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                for (loc in locations) {
-                    SelectableChip(loc.name, selected = homeLocationUuid == loc.uuid) {
-                        homeLocationUuid = loc.uuid
-                    }
-                }
-                if (locations.isEmpty()) {
-                    SelectableChip("Main Church", selected = true) { }
-                }
-            }
-            Text(
-                "Used to group members by church. Attendance can be recorded at any location.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
 
             // Birthdate
             Text("Birthdate", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)

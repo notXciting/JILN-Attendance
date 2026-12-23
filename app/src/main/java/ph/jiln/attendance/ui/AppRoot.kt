@@ -80,14 +80,12 @@ sealed interface Route {
         val presetProfile: String? = null,
         val presentDateEpochDay: Long? = null,
         val presentGatheringUuid: String? = null,
-        val presetHomeLocationUuid: String? = null,
         val createGuest: Boolean = false
     ) : Route
     data class MemberDetail(val personUuid: String) : Route
     data class EditMember(val personUuid: String) : Route
     data class ExportPreview(val period: ExportPeriod) : Route
     data object Appearance : Route
-    data object Locations : Route
     data object GatheringTypes : Route
     data object Gatherings : Route
     data class AttendanceGathering(val gatheringUuid: String) : Route
@@ -141,7 +139,6 @@ fun AppRoot(viewModel: AppViewModel) {
     var tab by remember { mutableStateOf(Tab.HOME) }
     var exportSelection by remember { mutableStateOf(ExportSelection()) }
     var attendanceSelection by remember { mutableStateOf(AttendanceSelection()) }
-    var homeLocationSelection by remember { mutableStateOf<String?>(null) }
     val backStack = remember { mutableStateListOf<Route>(Route.Main) }
     val currentRoute = backStack.last()
 
@@ -177,12 +174,9 @@ fun AppRoot(viewModel: AppViewModel) {
         }
     }
 
-    // First-run onboarding.
+    // First-run setup: one location per phone, from a typed name or a backup.
     if (!settings.onboardingDone) {
-        OnboardingScreen(
-            onChooseFolder = chooseFolder,
-            onContinueWithoutFolder = { viewModel.finishOnboarding() }
-        )
+        SetupScreen(viewModel = viewModel, onChooseFolder = chooseFolder)
         return
     }
 
@@ -215,9 +209,7 @@ fun AppRoot(viewModel: AppViewModel) {
                                 push(Route.AttendanceGathering(target.gatheringUuid))
                             },
                             onAddMember = { push(Route.AddMember()) },
-                            onExport = { goTab(Tab.EXPORT) },
-                            selectedLocationUuid = homeLocationSelection,
-                            onSelectLocation = { homeLocationSelection = it }
+                            onExport = { goTab(Tab.EXPORT) }
                         )
                         Tab.MEMBERS -> MembersScreen(
                             viewModel = viewModel,
@@ -253,7 +245,6 @@ fun AppRoot(viewModel: AppViewModel) {
                             viewModel = viewModel,
                             onChooseFolder = chooseFolder,
                             onOpenAppearance = { push(Route.Appearance) },
-                            onOpenLocations = { push(Route.Locations) },
                             onOpenGatheringTypes = { push(Route.GatheringTypes) },
                             onOpenGatherings = { push(Route.Gatherings) }
                         )
@@ -263,7 +254,6 @@ fun AppRoot(viewModel: AppViewModel) {
                     viewModel = viewModel,
                     existingPersonUuid = null,
                     presetProfile = route.presetProfile,
-                    presetHomeLocationUuid = route.presetHomeLocationUuid,
                     guestMode = route.createGuest,
                     onDone = { newUuid ->
                         when {
@@ -302,7 +292,6 @@ fun AppRoot(viewModel: AppViewModel) {
                     viewModel = viewModel,
                     onBack = { pop() }
                 )
-                is Route.Locations -> LocationsScreen(viewModel = viewModel, onBack = { pop() })
                 is Route.GatheringTypes -> GatheringTypesScreen(viewModel = viewModel, onBack = { pop() })
                 is Route.Gatherings -> GatheringsScreen(
                     viewModel = viewModel,
@@ -447,86 +436,4 @@ internal fun FittedTabLabel(
         softWrap = false,
         textAlign = TextAlign.Center
     )
-}
-
-@Composable
-private fun OnboardingScreen(onChooseFolder: () -> Unit, onContinueWithoutFolder: () -> Unit) {
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(JilnColors.Navy)
-            .verticalScroll(rememberScrollState())
-            .padding(28.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center
-    ) {
-        Image(
-            painter = painterResource(R.drawable.logo_header),
-            contentDescription = "Jesus Is Lord Church Nabua",
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(16.dp))
-                .background(Color.White)
-                .padding(16.dp)
-        )
-        Spacer(Modifier.height(28.dp))
-        Text(
-            text = "Sunday Attendance",
-            style = MaterialTheme.typography.headlineMedium,
-            color = Color.White,
-            textAlign = TextAlign.Center
-        )
-        Spacer(Modifier.height(10.dp))
-        Text(
-            text = "Record Sunday service attendance for JILN Nabua — members, profiles, and monthly sheets.",
-            style = MaterialTheme.typography.bodyLarge,
-            color = Color(0xFFD3DEEF),
-            textAlign = TextAlign.Center
-        )
-        Spacer(Modifier.height(22.dp))
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Filled.CheckCircle, contentDescription = null, tint = MaterialTheme.colorScheme.tertiary, modifier = Modifier.size(20.dp))
-            Spacer(Modifier.width(8.dp))
-            Text("Works 100% offline — no internet needed", color = Color.White, style = MaterialTheme.typography.bodyMedium)
-        }
-        Spacer(Modifier.height(10.dp))
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Filled.CheckCircle, contentDescription = null, tint = MaterialTheme.colorScheme.tertiary, modifier = Modifier.size(20.dp))
-            Spacer(Modifier.width(8.dp))
-            Text("Backups are saved in a folder you choose", color = Color.White, style = MaterialTheme.typography.bodyMedium)
-        }
-        Spacer(Modifier.height(10.dp))
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Filled.CheckCircle, contentDescription = null, tint = MaterialTheme.colorScheme.tertiary, modifier = Modifier.size(20.dp))
-            Spacer(Modifier.width(8.dp))
-            Text("Export a monthly sheet that matches your DOCX", color = Color.White, style = MaterialTheme.typography.bodyMedium)
-        }
-        Spacer(Modifier.height(32.dp))
-        Button(
-            onClick = onChooseFolder,
-            modifier = Modifier.fillMaxWidth().heightIn(min = 54.dp),
-            colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.secondary, contentColor = Color.White),
-            shape = RoundedCornerShape(16.dp)
-        ) {
-            Icon(Icons.Filled.Folder, contentDescription = null)
-            Spacer(Modifier.width(8.dp))
-            Text("Choose backup folder", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelLarge)
-        }
-        Spacer(Modifier.height(8.dp))
-        Text(
-            text = "Backups go in a Backups subfolder and exported sheets in an Exports subfolder inside this folder.",
-            color = Color(0xFFB8C4D6),
-            style = MaterialTheme.typography.bodySmall,
-            textAlign = TextAlign.Center
-        )
-        Spacer(Modifier.height(18.dp))
-        OutlinedButton(
-            onClick = onContinueWithoutFolder,
-            modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp),
-            shape = RoundedCornerShape(16.dp),
-            colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White)
-        ) {
-            Text("Continue without a folder for now", fontWeight = FontWeight.SemiBold)
-        }
-    }
 }

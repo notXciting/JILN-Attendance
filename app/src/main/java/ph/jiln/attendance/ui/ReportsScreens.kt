@@ -220,20 +220,16 @@ fun ReportSetupScreen(
         absentThreshold = state.absentThreshold,
         includeArchived = state.includeArchived,
         profileFilter = state.profileFilter,
-        locationUuid = state.locationUuid ?: ph.jiln.attendance.data.SyncIds.mainChurchUuid,
         overallPeriod = state.overallPeriod,
         startDate = state.startDate,
         endDate = state.endDate,
-        locationUuids = state.locationUuids,
         gatheringTypeUuids = state.gatheringTypeUuids,
         includeGuests = state.includeGuests,
         includeServing = state.includeServing,
         includeGlossary = state.includeGlossary
     )
-    // Resolved from the current location list so headers/file names update
-    // immediately when a location chip is tapped (repository re-resolves
-    // authoritatively before building/exporting).
-    val spec = baseSpec.copy(locationLabel = ReportLocationLabel.forSpec(baseSpec, locations))
+    // The repository re-resolves the label from the database before building.
+    val spec = baseSpec.copy(locationLabel = locations.firstOrNull()?.name)
     val sundays = remember(month) { DateUtils.sundaysOf(month) }
 
     fun update(transform: (ReportSetupState) -> ReportSetupState) {
@@ -458,30 +454,6 @@ fun ReportSetupScreen(
                     }
                 }
                 SettingsCard {
-                    Text("Locations", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
-                    Spacer(Modifier.height(6.dp))
-                    HorizontalChipRow {
-                        FilterChip(
-                            selected = state.locationUuids == null || state.locationUuids.isEmpty(),
-                            onClick = { update { it.copy(locationUuids = null) } },
-                            label = { Text("All locations") },
-                            shape = RoundedCornerShape(12.dp)
-                        )
-                        for (loc in locations) {
-                            val selected = state.locationUuids?.contains(loc.uuid) == true
-                            FilterChip(
-                                selected = selected,
-                                onClick = {
-                                    val current = state.locationUuids ?: emptySet()
-                                    val next = if (selected) current - loc.uuid else current + loc.uuid
-                                    update { it.copy(locationUuids = next.takeIf { s -> s.isNotEmpty() && s.size < locations.size }) }
-                                },
-                                label = { Text(loc.name) },
-                                shape = RoundedCornerShape(12.dp)
-                            )
-                        }
-                    }
-                    Spacer(Modifier.height(10.dp))
                     Text("Gathering types", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
                     Spacer(Modifier.height(6.dp))
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -533,38 +505,6 @@ fun ReportSetupScreen(
                                 checkedTrackColor = MaterialTheme.colorScheme.primary
                             )
                         )
-                    }
-                }
-            } else if (kind != ReportKind.ROSTER) {
-                SettingsCard {
-                    Text("Location", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
-                    Spacer(Modifier.height(6.dp))
-                    HorizontalChipRow {
-                        for (loc in locations) {
-                            val current = state.locationUuid ?: ph.jiln.attendance.data.SyncIds.mainChurchUuid
-                            FilterChip(
-                                selected = current == loc.uuid,
-                                onClick = { update { it.copy(locationUuid = loc.uuid) } },
-                                label = { Text(loc.name) },
-                                shape = RoundedCornerShape(12.dp)
-                            )
-                        }
-                    }
-                }
-            } else if (kind == ReportKind.ROSTER) {
-                SettingsCard {
-                    Text("Home location", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
-                    Spacer(Modifier.height(6.dp))
-                    HorizontalChipRow {
-                        for (loc in locations) {
-                            val current = state.locationUuid ?: ph.jiln.attendance.data.SyncIds.mainChurchUuid
-                            FilterChip(
-                                selected = current == loc.uuid,
-                                onClick = { update { it.copy(locationUuid = loc.uuid) } },
-                                label = { Text(loc.name) },
-                                shape = RoundedCornerShape(12.dp)
-                            )
-                        }
                     }
                 }
             }

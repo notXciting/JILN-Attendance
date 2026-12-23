@@ -65,7 +65,6 @@ import java.time.LocalDate
 import java.time.YearMonth
 
 data class AttendanceSelection(
-    val locationUuid: String? = null,
     val month: YearMonth = YearMonth.now(),
     val sunday: LocalDate? = null,
     val gatheringUuid: String? = null
@@ -81,15 +80,15 @@ fun AttendanceScreen(
     onScanQr: (gatheringUuid: String) -> Unit = {},
     onNewGathering: () -> Unit = {}
 ) {
-    val settings by viewModel.settings.collectAsState()
     val members by viewModel.members.collectAsState()
     val attendance by viewModel.attendance.collectAsState()
     val gatherings by viewModel.gatherings.collectAsState()
     val locations by viewModel.locations.collectAsState()
     val types by viewModel.gatheringTypes.collectAsState()
 
+    // This phone serves one location; every gathering belongs to it.
+    val locationUuid = locations.firstOrNull()?.uuid ?: SyncIds.mainChurchUuid
     val month = selection.month
-    val selectedLocationUuid = selection.locationUuid
     val selectedGatheringUuid = selection.gatheringUuid
     var query by remember { mutableStateOf("") }
     var showClearConfirm by remember { mutableStateOf(false) }
@@ -97,27 +96,11 @@ fun AttendanceScreen(
         onSelectionChange(transform(selection))
     }
 
-    // Null until settings load, so a Team phone never settles on Main Church first.
-    val defaultLocationUuid = LocationDefaults.defaultLocationUuid(locations, settings)
-    LaunchedEffect(defaultLocationUuid) {
-        if (selection.locationUuid == null && defaultLocationUuid != null) {
-            val date = selection.sunday ?: DateUtils.defaultSunday(selection.month)
-            updateSelection {
-                it.copy(
-                    locationUuid = defaultLocationUuid,
-                    sunday = date,
-                    gatheringUuid = date?.let { d -> SyncIds.sundayGatheringUuid(defaultLocationUuid, d.toEpochDay()) }
-                )
-            }
-        }
-    }
-
     val sundays = remember(month) { DateUtils.sundaysOf(month) }
     val sundayTypeUuids = remember(types) { types.filter { it.isSundayService }.map { it.uuid }.toSet() }
-    val gatheringsInMonth = remember(gatherings, month, selectedLocationUuid) {
+    val gatheringsInMonth = remember(gatherings, month) {
         gatherings
             .filter { it.deletedAt == null }
-            .filter { selectedLocationUuid == null || it.locationUuid == selectedLocationUuid }
             .filter { YearMonth.from(DateUtils.fromEpochDay(it.dateEpochDay)) == month }
             .sortedWith(
                 compareBy<Gathering> { it.dateEpochDay }
@@ -126,17 +109,16 @@ fun AttendanceScreen(
             )
     }
     fun canonicalSundayUuid(date: LocalDate): String =
-        SyncIds.sundayGatheringUuid(selectedLocationUuid ?: SyncIds.mainChurchUuid, date.toEpochDay())
+        SyncIds.sundayGatheringUuid(locationUuid, date.toEpochDay())
 
     // If there is still no selection (e.g. after app start), pick the default Sunday.
-    LaunchedEffect(selectedGatheringUuid, selectedLocationUuid, month) {
-        val loc = selectedLocationUuid ?: return@LaunchedEffect
+    LaunchedEffect(selectedGatheringUuid, month) {
         if (selectedGatheringUuid == null) {
             val date = selection.sunday ?: DateUtils.defaultSunday(month)
             updateSelection {
                 it.copy(
                     sunday = date,
-                    gatheringUuid = date?.let { d -> SyncIds.sundayGatheringUuid(loc, d.toEpochDay()) }
+                    gatheringUuid = date?.let { d -> SyncIds.sundayGatheringUuid(locationUuid, d.toEpochDay()) }
                 )
             }
         }
@@ -148,12 +130,9 @@ fun AttendanceScreen(
 
     // Make sure a canonical Sunday gathering actually exists before any
     // attendance mark is written (prevents a missing-gathering FK error).
-    LaunchedEffect(selectedGatheringUuid, selectedGathering, selectedDate, selectedLocationUuid) {
-        val locUuid = selectedLocationUuid
-        if (selectedGatheringUuid != null && selectedGathering == null &&
-            selectedDate != null && locUuid != null
-        ) {
-            viewModel.ensureSundayGathering(locUuid, selectedDate.toEpochDay())
+    LaunchedEffect(selectedGatheringUuid, selectedGathering, selectedDate) {
+        if (selectedGatheringUuid != null && selectedGathering == null && selectedDate != null) {
+            viewModel.ensureSundayGathering(locationUuid, selectedDate.toEpochDay())
         }
     }
 
@@ -200,46 +179,10 @@ fun AttendanceScreen(
                 Column {
                     Text("Attendance", style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.primary)
                     Text(
-                        "Choose a location and gathering, tap to mark present, or scan a QR card.",
+                        "Choose a gathering, tap to mark present, or scan a QR card.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
-                }
-            }
-            item(key = "location") {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Location", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
-                    HorizontalChipRow {
-                        for (loc in locations) {
-                            SelectableChip(loc.name, selected = selectedLocationUuid == loc.uuid) {
-                                val newLoc = loc.uuid
-                                // Keep the selected week/date when switching locations.
-                                val date = selection.sunday ?: DateUtils.defaultSunday(month)
-                                val canonical = date?.let {
-                                    SyncIds.sundayGatheringUuid(newLoc, it.toEpochDay())
-                                }
-                                val existing = if (date != null) {
-                                    gatherings.firstOrNull {
-                                        it.locationUuid == newLoc &&
-                                            it.dateEpochDay == date.toEpochDay() &&
-                                            it.uuid == canonical
-                                    } ?: gatherings.firstOrNull {
-                                        it.locationUuid == newLoc &&
-                                            it.dateEpochDay == date.toEpochDay() &&
-                                            it.deletedAt == null
-                                    }
-                                } else null
-                                updateSelection {
-                                    it.copy(
-                                        locationUuid = newLoc,
-                                        sunday = date,
-                                        gatheringUuid = existing?.uuid ?: canonical
-                                    )
-                                }
-                            }
-                        }
-                        if (locations.isEmpty()) Text("Main Church", style = MaterialTheme.typography.bodyMedium)
-                    }
                 }
             }
             item(key = "month") {
@@ -248,28 +191,22 @@ fun AttendanceScreen(
                     onPrevious = {
                         val newMonth = month.minusMonths(1)
                         val date = DateUtils.defaultSunday(newMonth)
-                        val loc = selectedLocationUuid
                         updateSelection {
                             it.copy(
                                 month = newMonth,
                                 sunday = date,
-                                gatheringUuid = if (loc != null && date != null) {
-                                    SyncIds.sundayGatheringUuid(loc, date.toEpochDay())
-                                } else null
+                                gatheringUuid = date?.let { d -> SyncIds.sundayGatheringUuid(locationUuid, d.toEpochDay()) }
                             )
                         }
                     },
                     onNext = {
                         val newMonth = month.plusMonths(1)
                         val date = DateUtils.defaultSunday(newMonth)
-                        val loc = selectedLocationUuid
                         updateSelection {
                             it.copy(
                                 month = newMonth,
                                 sunday = date,
-                                gatheringUuid = if (loc != null && date != null) {
-                                    SyncIds.sundayGatheringUuid(loc, date.toEpochDay())
-                                } else null
+                                gatheringUuid = date?.let { d -> SyncIds.sundayGatheringUuid(locationUuid, d.toEpochDay()) }
                             )
                         }
                     }
@@ -296,9 +233,7 @@ fun AttendanceScreen(
                                         updateSelection {
                                             it.copy(sunday = sunday, gatheringUuid = uuid)
                                         }
-                                        selectedLocationUuid?.let {
-                                            viewModel.ensureSundayGathering(it, sunday.toEpochDay())
-                                        }
+                                        viewModel.ensureSundayGathering(locationUuid, sunday.toEpochDay())
                                     }
                                     .padding(horizontal = 16.dp, vertical = 10.dp),
                                 horizontalAlignment = Alignment.CenterHorizontally

@@ -144,6 +144,57 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch { repository.settingsRepository.setOnboardingDone(true) }
     }
 
+    // ---------- First-run setup ----------
+
+    fun setupWithLocationName(name: String, onError: (String) -> Unit = {}) {
+        val error = ph.jiln.attendance.data.SetupRules.locationNameError(name)
+        if (error != null) {
+            onError(error)
+            return
+        }
+        viewModelScope.launch {
+            runCatching { repository.setupWithLocationName(name) }
+                .onFailure { onError(it.message ?: "Could not set up this phone.") }
+        }
+    }
+
+    fun inspectBackup(uri: Uri, callback: (BackupSummary?, List<String>?, String?) -> Unit) {
+        viewModelScope.launch {
+            runCatching { withContext(Dispatchers.IO) { repository.inspectBackup(uri) } }
+                .onSuccess { (summary, names) -> callback(summary, names, null) }
+                .onFailure { callback(null, null, it.message ?: "Could not read this backup.") }
+        }
+    }
+
+    fun setupFromBackup(uri: Uri, onError: (String) -> Unit = {}) {
+        viewModelScope.launch {
+            _busy.value = true
+            runCatching { withContext(Dispatchers.IO) { repository.setupFromBackup(uri) } }
+                .onSuccess { _busy.value = false }
+                .onFailure {
+                    _busy.value = false
+                    onError(it.message ?: "Could not restore this backup.")
+                }
+        }
+    }
+
+    fun renameLocation(name: String, onError: (String) -> Unit = {}) {
+        val error = ph.jiln.attendance.data.SetupRules.locationNameError(name)
+        if (error != null) {
+            onError(error)
+            return
+        }
+        viewModelScope.launch {
+            runCatching { repository.renameLocation(name) }
+                .onSuccess { showMessage("Location renamed.") }
+                .onFailure {
+                    val message = it.message ?: "Could not rename the location."
+                    onError(message)
+                    showMessage(message)
+                }
+        }
+    }
+
     // ---------- Appearance ----------
 
     fun setThemeMode(mode: ph.jiln.attendance.data.ThemeMode) {
@@ -334,22 +385,6 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     // ---------- Phase 2: locations / types / gatherings ----------
-
-    fun saveLocation(location: ph.jiln.attendance.data.Location, onDone: (() -> Unit)? = null) {
-        viewModelScope.launch {
-            runCatching { repository.saveLocation(location) }
-                .onSuccess { showMessage("Location saved."); onDone?.invoke() }
-                .onFailure { showMessage(it.message ?: "Could not save location.") }
-        }
-    }
-
-    fun deleteLocation(locationUuid: String) {
-        viewModelScope.launch {
-            runCatching { repository.deleteLocation(locationUuid) }
-                .onSuccess { showMessage("Location removed.") }
-                .onFailure { showMessage(it.message ?: "Could not remove location.") }
-        }
-    }
 
     fun saveGatheringType(type: ph.jiln.attendance.data.GatheringType, onDone: (() -> Unit)? = null) {
         viewModelScope.launch {

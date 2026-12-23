@@ -133,16 +133,8 @@ class AppRepository(private val context: Context) {
     suspend fun seedDefaultsIfNeeded() {
         val now = System.currentTimeMillis()
         database.withTransaction {
-            if (database.locationDao().getAllOnce().isEmpty()) {
-                database.locationDao().insertAll(
-                    listOf(
-                        Location.mainChurch(now),
-                        Location(uuid = SyncIds.topasSogodUuid, name = "Topas Sogod", sortOrder = 1, createdAt = now, updatedAt = now, versionVector = VersionVector.encode(mapOf(LEGACY_DEVICE_ID to 1L))),
-                        Location(uuid = SyncIds.stoDomingoUuid, name = "Sto. Domingo", sortOrder = 2, createdAt = now, updatedAt = now, versionVector = VersionVector.encode(mapOf(LEGACY_DEVICE_ID to 1L))),
-                        Location(uuid = SyncIds.dolorosaUuid, name = "Dolorosa", sortOrder = 3, createdAt = now, updatedAt = now, versionVector = VersionVector.encode(mapOf(LEGACY_DEVICE_ID to 1L)))
-                    )
-                )
-            }
+            // Locations are created by setup (typed name or restored backup):
+            // this phone serves exactly one location.
             if (database.gatheringTypeDao().getAllOnce().isEmpty()) {
                 database.gatheringTypeDao().insertAll(GatheringType.defaults(now))
             }
@@ -178,47 +170,12 @@ class AppRepository(private val context: Context) {
     }
 
     suspend fun mainSundayGathering(dateEpochDay: Long): Gathering {
-        seedDefaultsIfNeeded()
-        val uuid = SyncIds.sundayGatheringUuid(SyncIds.mainChurchUuid, dateEpochDay)
-        database.gatheringDao().getByUuid(uuid)?.let { return it }
-        val gathering = Gathering.mainSundayService(dateEpochDay, System.currentTimeMillis())
-        database.gatheringDao().upsert(gathering)
-        return gathering
+        val locationUuid = database.locationDao().getAllOnce().firstOrNull()?.uuid
+            ?: SyncIds.mainChurchUuid
+        return ensureSundayGathering(locationUuid, dateEpochDay)
     }
 
-    // ---------- Phase 2: locations, types, gatherings ----------
-
-    suspend fun saveLocation(location: Location): String {
-        val now = System.currentTimeMillis()
-        val device = deviceId()
-        seedDefaultsIfNeeded()
-        val existingUuid = location.uuid.takeIf { it.isNotBlank() }
-        val existing = existingUuid?.let { database.locationDao().getByUuid(it) }
-        val (vector, _) = bumpedVector(existing?.versionMap ?: location.versionMap)
-        val stored = location.copy(
-            uuid = existing?.uuid ?: SyncIds.newUuid(),
-            createdAt = existing?.createdAt ?: if (location.createdAt == 0L) now else location.createdAt,
-            updatedAt = now,
-            updatedByDevice = device,
-            versionVector = vector,
-            deletedAt = if (existing == null) null else existing.deletedAt
-        )
-        database.locationDao().upsert(stored)
-        markDirtyAndScheduleBackup()
-        return stored.uuid
-    }
-
-    /** Soft-delete (tombstone) a location; history stays readable. */
-    suspend fun deleteLocation(locationUuid: String) {
-        val existing = database.locationDao().getByUuid(locationUuid) ?: return
-        val now = System.currentTimeMillis()
-        val device = deviceId()
-        val (vector, _) = bumpedVector(existing.versionMap)
-        database.locationDao().upsert(
-            existing.copy(deletedAt = now, updatedAt = now, updatedByDevice = device, versionVector = vector)
-        )
-        markDirtyAndScheduleBackup()
-    }
+    // ---------- Phase 2: types, gatherings ----------
 
     suspend fun saveGatheringType(type: GatheringType): String {
         val now = System.currentTimeMillis()
@@ -340,10 +297,6 @@ class AppRepository(private val context: Context) {
 
     suspend fun getGathering(gatheringUuid: String): Gathering? =
         database.gatheringDao().getByUuid(gatheringUuid)
-
-    suspend fun gatheringsForDate(locationUuid: String, dateEpochDay: Long): List<Gathering> =
-        database.gatheringDao().getActiveForLocationDate(locationUuid, dateEpochDay)
-            .filter { it.deletedAt == null }
 
     // ---------- People ----------
     // Existing screens call these with Person objects and UUID strings in Phase 1.
@@ -530,10 +483,7 @@ class AppRepository(private val context: Context) {
     suspend fun promoteGuest(personUuid: String) {
         val existing = database.personDao().getByUuid(personUuid) ?: return
         if (!existing.isGuest) return
-        val promoted = existing.copy(
-            status = PersonStatus.MEMBER.name,
-            homeLocationUuid = existing.homeLocationUuid ?: SyncIds.mainChurchUuid
-        )
+        val promoted = existing.copy(status = PersonStatus.MEMBER.name)
         updatePerson(promoted)
     }
 
@@ -678,8 +628,10 @@ class AppRepository(private val context: Context) {
     }
 
     suspend fun clearDate(dateEpochDay: Long) {
+        val locationUuid = database.locationDao().getAllOnce().firstOrNull()?.uuid
+            ?: SyncIds.mainChurchUuid
         val gathering = database.gatheringDao()
-            .getByUuid(SyncIds.sundayGatheringUuid(SyncIds.mainChurchUuid, dateEpochDay))
+            .getByUuid(SyncIds.sundayGatheringUuid(locationUuid, dateEpochDay))
             ?: return
         clearGathering(gathering.uuid)
     }
@@ -780,6 +732,77 @@ class AppRepository(private val context: Context) {
                 )
             )
         }
+        markDirtyAndScheduleBackup()
+    }
+
+    // ---------- First-run setup / this phone's location ----------
+
+    /**
+     * Creates this phone's single location from a typed name and finishes
+     * setup. If a location already exists (e.g. old data), it is renamed.
+     */
+    suspend fun setupWithLocationName(rawName: String): String {
+        val name = rawName.trim()
+        val now = System.currentTimeMillis()
+        val device = deviceId()
+        val existing = database.locationDao().getAllOnce().firstOrNull()
+        val stored = if (existing == null) {
+            Location(
+                uuid = SyncIds.mainChurchUuid,
+                name = name,
+                isMainChurch = true,
+                sortOrder = 0,
+                createdAt = now,
+                updatedAt = now,
+                updatedByDevice = device,
+                versionVector = VersionVector.encode(mapOf(device to 1L))
+            )
+        } else {
+            val (vector, _) = bumpedVector(existing.versionMap)
+            existing.copy(
+                name = name,
+                isMainChurch = true,
+                updatedAt = now,
+                updatedByDevice = device,
+                versionVector = vector
+            )
+        }
+        database.locationDao().upsert(stored)
+        settingsRepository.setOnboardingDone(true)
+        return stored.uuid
+    }
+
+    /** Reads a backup's summary and its active location names without changing anything. */
+    suspend fun inspectBackup(uri: Uri): Pair<BackupSummary, List<String>> {
+        val text = backupManager.readBackupFile(uri)
+        val summary = backupManager.summarize(text)
+        val names = backupManager.parseBackup(text).locations
+            .filter { it.deletedAt == null }
+            .map { it.name }
+        return summary to names
+    }
+
+    /** Restores a backup during first-run setup and finishes setup. */
+    suspend fun setupFromBackup(uri: Uri) {
+        restoreFromUri(uri)
+        settingsRepository.setOnboardingDone(true)
+    }
+
+    /** Renames this phone's location (the only one). */
+    suspend fun renameLocation(rawName: String) {
+        val name = rawName.trim()
+        val existing = database.locationDao().getAllOnce().firstOrNull() ?: return
+        val now = System.currentTimeMillis()
+        val device = deviceId()
+        val (vector, _) = bumpedVector(existing.versionMap)
+        database.locationDao().upsert(
+            existing.copy(
+                name = name,
+                updatedAt = now,
+                updatedByDevice = device,
+                versionVector = vector
+            )
+        )
         markDirtyAndScheduleBackup()
     }
 
@@ -889,6 +912,10 @@ class AppRepository(private val context: Context) {
     suspend fun restoreFromUri(uri: Uri) {
         val text = backupManager.readBackupFile(uri)
         val payload = backupManager.parseBackup(text)
+        // One location per phone: refuse a multi-location backup before any change.
+        SetupRules.backupLocationError(
+            payload.locations.filter { it.deletedAt == null }.map { it.name }
+        )?.let { throw BackupException(it) }
         val hasFolder = settingsRepository.settings.first().hasFolder
         if (hasFolder) {
             // Safety backup is mandatory here: fail restore if it cannot be
@@ -942,20 +969,18 @@ class AppRepository(private val context: Context) {
     // ---------- Export helpers (Phase 5: location/event scoping) ----------
 
     /**
-     * Builds legacy (date-only) inputs for a location's Sunday-service
-     * gatherings. Guests are included for Sunday sheets/reports; serving
-     * marks are excluded unless [includeServing] is set.
+     * Builds legacy (date-only) inputs from this phone's location.
+     * Guests are included for Sunday sheets/reports; serving marks are
+     * excluded unless [includeServing] is set.
      */
     private suspend fun legacyData(
-        locationUuid: String?,
         sundayOnly: Boolean = true,
         gatheringUuid: String? = null,
         includeServing: Boolean = false,
-        includeGuests: Boolean = true,
-        homeLocationOnly: Boolean = false
+        includeGuests: Boolean = true
     ): Pair<List<Person>, List<LegacyAttendance>> {
         seedDefaultsIfNeeded()
-        val loc = locationUuid ?: SyncIds.mainChurchUuid
+        val loc = database.locationDao().getAllOnce().firstOrNull()?.uuid ?: SyncIds.mainChurchUuid
         val sundayTypeUuids = database.gatheringTypeDao().getAllOnce()
             .filter { it.deletedAt == null && it.isSundayService }
             .map { it.uuid }.toSet()
@@ -968,9 +993,7 @@ class AppRepository(private val context: Context) {
             }
             .associateBy { it.uuid }
         val people = database.personDao().getAllOnce().filter { person ->
-            person.deletedAt == null &&
-                (includeGuests || !person.isGuest) &&
-                (!homeLocationOnly || person.homeLocationUuid == loc || person.homeLocationUuid == null)
+            person.deletedAt == null && (includeGuests || !person.isGuest)
         }
         val legacy = database.attendanceDao().getActiveOnce()
             .filter { includeServing || !it.isServing }
@@ -987,7 +1010,6 @@ class AppRepository(private val context: Context) {
 
     private suspend fun sheetLegacyData(period: ExportPeriod): Pair<List<Person>, List<LegacyAttendance>> =
         legacyData(
-            locationUuid = period.locationUuid,
             sundayOnly = true,
             gatheringUuid = period.gatheringUuid,
             includeServing = false,
@@ -1025,11 +1047,11 @@ class AppRepository(private val context: Context) {
         return AttendanceSheetBuilder.buildRows(people, legacyAttendance, period)
     }
 
-    /** Authoritative location label from the DB (renames/deletes reflected). */
+    /** Authoritative location label from the DB (a rename shows up immediately). */
     private suspend fun resolveReportSpec(spec: ReportSpec): ReportSpec {
         seedDefaultsIfNeeded()
-        val locations = database.locationDao().getAllOnce()
-        return spec.copy(locationLabel = ReportLocationLabel.forSpec(spec, locations))
+        val name = database.locationDao().getAllOnce().firstOrNull()?.name ?: "Location"
+        return spec.copy(locationLabel = name)
     }
 
     suspend fun buildReport(spec: ReportSpec): ReportDocument {
@@ -1047,12 +1069,10 @@ class AppRepository(private val context: Context) {
                 generatedAtMillis = today.atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
             )
         }
-        val locationUuid = resolvedSpec.locationUuid ?: SyncIds.mainChurchUuid
         // Serving marks are passed through: the builder decides whether they
         // count as Present or are listed as Serving, and follow-up always
-        // treats them as attendance. The roster filters by home location itself.
+        // treats them as attendance.
         val (people, legacyAttendance) = legacyData(
-            locationUuid = locationUuid,
             sundayOnly = true,
             includeServing = true,
             includeGuests = true
@@ -1061,37 +1081,8 @@ class AppRepository(private val context: Context) {
             spec = resolvedSpec,
             members = people,
             attendance = legacyAttendance,
-            today = today,
-            attendanceElsewhere = legacyAttendanceElsewhere(locationUuid)
+            today = today
         )
-    }
-
-    /**
-     * Attendance marks recorded at OTHER locations (Sunday-service gatherings),
-     * so a report can tell a home member who attended or served elsewhere from
-     * one who was absent. Includes serving marks: serving anywhere ends a
-     * follow-up streak regardless of the serving toggle.
-     */
-    private suspend fun legacyAttendanceElsewhere(locationUuid: String): List<LegacyAttendance> {
-        val sundayTypeUuids = database.gatheringTypeDao().getAllOnce()
-            .filter { it.deletedAt == null && it.isSundayService }
-            .map { it.uuid }.toSet()
-        val gatherings = database.gatheringDao().getAllOnce()
-            .filter {
-                it.deletedAt == null &&
-                    it.locationUuid != locationUuid &&
-                    it.typeUuid in sundayTypeUuids
-            }
-            .associateBy { it.uuid }
-        if (gatherings.isEmpty()) return emptyList()
-        return database.attendanceDao().getActiveOnce().mapNotNull { record ->
-            val gathering = gatherings[record.gatheringUuid] ?: return@mapNotNull null
-            LegacyAttendance(
-                personUuid = record.personUuid,
-                dateEpochDay = gathering.dateEpochDay,
-                isServing = record.isServing
-            )
-        }
     }
 
     /** Event name list marked Member or Guest (PDF/CSV), including roles. */

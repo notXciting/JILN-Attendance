@@ -70,12 +70,10 @@ data class ReportSpec(
     val absentThreshold: Int = 3,
     val includeArchived: Boolean = false,
     val profileFilter: Profile? = null,
-    // Phase 5/6 scope + overall report filters
-    val locationUuid: String? = null,
+    // Overall report filters
     val overallPeriod: OverallPeriod = OverallPeriod.MONTHLY,
     val startDate: LocalDate? = null,
     val endDate: LocalDate? = null,
-    val locationUuids: Set<String>? = null,
     val gatheringTypeUuids: Set<String>? = null,
     val includeGuests: Boolean = false,
     val includeServing: Boolean = false,
@@ -83,9 +81,8 @@ data class ReportSpec(
     val includeGlossary: Boolean = false,
     /**
      * Human-readable location scope shown in the report header/footer and
-     * file name (e.g. "Topas Sogod", "All Locations"). Derived from
-     * [locationUuid]/[locationUuids] via [ReportLocationLabel]; not
-     * persisted in presets. Null falls back to the default scope.
+     * file name (this phone's location). Resolved by the repository; not
+     * persisted in presets. Null falls back to "Location".
      */
     val locationLabel: String? = null
 ) {
@@ -108,48 +105,14 @@ data class ReportSpec(
             }
         }
         val location = ReportLocationLabel.fileSafe(
-            locationLabel ?: ReportLocationLabel.defaultLabel(kind)
+            locationLabel ?: "Location"
         )
         return "JILN_Report_${kind.fileLabel}_${location}_$suffix.${format.extension}"
     }
 }
 
-/**
- * Resolves the human-readable location scope of a report from its UUID
- * filters, and the file-name-safe form of that label. Pure logic so the
- * setup screen, repository, and builders all agree.
- */
+/** File-name-safe form of a report's location label. */
 object ReportLocationLabel {
-
-    /** Default scope words used when no explicit label was resolved. */
-    fun defaultLabel(kind: ReportKind): String =
-        if (kind == ReportKind.OVERALL) "All Locations" else "Main Church"
-
-    /**
-     * Label for [spec] given the known [locations] (in display order).
-     * Single-location reports use [ReportSpec.locationUuid] (Main Church
-     * when unset, matching the data layer); Overall uses
-     * [ReportSpec.locationUuids], or "All Locations" when unset/empty.
-     */
-    fun forSpec(spec: ReportSpec, locations: List<Location>): String {
-        val byUuid = locations.associateBy { it.uuid }
-        return if (spec.kind == ReportKind.OVERALL) {
-            val selected = spec.locationUuids?.takeIf { it.isNotEmpty() }
-            if (selected == null) {
-                "All Locations"
-            } else {
-                // Keep the locations' display order, not set iteration order.
-                val names = locations.filter { it.uuid in selected }.map { it.name }
-                names.ifEmpty { selected.mapNotNull { byUuid[it]?.name } }
-                    .ifEmpty { listOf("All Locations") }
-                    .joinToString(", ")
-            }
-        } else {
-            spec.locationUuid?.let { byUuid[it]?.name }
-                ?: byUuid[SyncIds.mainChurchUuid]?.name
-                ?: "Main Church"
-        }
-    }
 
     /** "Sto. Domingo" -> "Sto_Domingo"; "Main Church, Topas Sogod" -> "Main_Church_Topas_Sogod". */
     fun fileSafe(label: String): String =
@@ -168,11 +131,9 @@ data class ReportSetupState(
     val includeArchived: Boolean = false,
     val profileFilter: Profile? = null,
     val format: ReportFormat = ReportFormat.PDF,
-    val locationUuid: String? = null,
     val overallPeriod: OverallPeriod = OverallPeriod.MONTHLY,
     val startDate: LocalDate? = null,
     val endDate: LocalDate? = null,
-    val locationUuids: Set<String>? = null,
     val gatheringTypeUuids: Set<String>? = null,
     val includeGuests: Boolean = false,
     val includeServing: Boolean = false,

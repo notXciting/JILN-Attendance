@@ -19,11 +19,9 @@ object ReportPresetCodec {
         o.put("includeArchived", state.includeArchived)
         o.put("profileFilter", state.profileFilter?.code ?: JSONObject.NULL)
         o.put("format", state.format.name)
-        o.put("locationUuid", state.locationUuid ?: JSONObject.NULL)
         o.put("overallPeriod", state.overallPeriod.name)
         o.put("startDate", state.startDate?.toString() ?: JSONObject.NULL)
         o.put("endDate", state.endDate?.toString() ?: JSONObject.NULL)
-        o.put("locationUuids", state.locationUuids?.joinToString(",") ?: JSONObject.NULL)
         o.put("gatheringTypeUuids", state.gatheringTypeUuids?.joinToString(",") ?: JSONObject.NULL)
         o.put("includeGuests", state.includeGuests)
         o.put("includeServing", state.includeServing)
@@ -49,12 +47,10 @@ object ReportPresetCodec {
             profileFilter = if (o.isNull("profileFilter")) null
             else Profile.entries.firstOrNull { it.code == o.optString("profileFilter") },
             format = runCatching { ReportFormat.valueOf(o.optString("format")) }.getOrDefault(ReportFormat.PDF),
-            locationUuid = if (o.isNull("locationUuid")) null else o.optString("locationUuid").ifBlank { null },
             overallPeriod = runCatching { OverallPeriod.valueOf(o.optString("overallPeriod")) }
                 .getOrDefault(OverallPeriod.MONTHLY),
             startDate = date("startDate"),
             endDate = date("endDate"),
-            locationUuids = set("locationUuids"),
             gatheringTypeUuids = set("gatheringTypeUuids"),
             includeGuests = o.optBoolean("includeGuests", false),
             includeServing = o.optBoolean("includeServing", false),

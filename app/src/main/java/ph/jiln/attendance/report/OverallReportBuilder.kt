@@ -30,13 +30,11 @@ object OverallReportBuilder {
         val personByUuid = people.filter { it.deletedAt == null }.associateBy { it.uuid }
         val gatheringByUuid = gatherings.filter { it.deletedAt == null }.associateBy { it.uuid }
 
-        val allowedLocations = spec.locationUuids?.takeIf { it.isNotEmpty() }
         val allowedTypes = spec.gatheringTypeUuids?.takeIf { it.isNotEmpty() }
 
         val filteredGatherings = gatheringByUuid.values.filter { g ->
             val date = DateUtils.fromEpochDay(g.dateEpochDay)
             !date.isBefore(start) && !date.isAfter(end) &&
-                (allowedLocations == null || g.locationUuid in allowedLocations) &&
                 (allowedTypes == null || g.typeUuid in allowedTypes)
         }
         val allowedGatheringIds = filteredGatherings.map { it.uuid }.toSet()
@@ -104,15 +102,9 @@ object OverallReportBuilder {
                 )
             }
 
-        val locationLabel = spec.locationLabel ?: ReportLocationLabel.forSpec(spec, locations)
+        val locationLabel = spec.locationLabel ?: locations.firstOrNull()?.name ?: "Location"
         val filterParts = buildList {
-            add(
-                when {
-                    allowedLocations == null -> "Locations: All"
-                    locationLabel.contains(",") -> "Locations: $locationLabel"
-                    else -> "Location: $locationLabel"
-                }
-            )
+            add("Location: $locationLabel")
             add(if (allowedTypes == null) "All gathering types" else allowedTypes.mapNotNull { typeByUuid[it]?.name }.sorted().joinToString(", "))
             add(if (spec.includeGuests) "Guests included" else "Members only")
             add(if (spec.includeServing) "Serving included" else "Serving excluded")
@@ -133,7 +125,7 @@ object OverallReportBuilder {
             )
             add(
                 ParagraphSection(
-                    subtitleText(spec, locationByUuid, typeByUuid, allowedLocations, allowedTypes)
+                    subtitleText(spec, locationByUuid, typeByUuid, allowedTypes)
                 )
             )
             if (orderedBuckets.isNotEmpty()) {
@@ -229,12 +221,11 @@ object OverallReportBuilder {
         spec: ReportSpec,
         locationByUuid: Map<String, Location>,
         typeByUuid: Map<String, GatheringType>,
-        allowedLocations: Set<String>?,
         allowedTypes: Set<String>?
     ): String = buildString {
         append("Period: ${spec.overallPeriod.label}. ")
-        append("Locations: ")
-        append(allowedLocations?.mapNotNull { locationByUuid[it]?.name }?.sorted()?.joinToString(", ") ?: "All")
+        append("Location: ")
+        append(spec.locationLabel ?: locationByUuid.values.firstOrNull()?.name ?: "Location")
         append(". Types: ")
         append(allowedTypes?.mapNotNull { typeByUuid[it]?.name }?.sorted()?.joinToString(", ") ?: "All")
         append(". ")

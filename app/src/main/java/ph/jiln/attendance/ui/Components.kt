@@ -258,69 +258,6 @@ fun SelectableChip(
     }
 }
 
-/** Fixed brand colors for a chip shown on the navy hero card. */
-data class HeroChipStyle(val container: Color, val content: Color, val border: Color)
-
-/**
- * Chip style for use on [JilnColors.Navy] (the Home "This Sunday" card).
- * Selected stands out as a solid gold pill with navy text (plus a check
- * glyph, see [HeroSelectableChip]); unselected is a faint ghost pill with
- * light text, so it recedes behind the selected one. Fixed brand colors —
- * not theme colors — so it reads correctly in every accent/dark combination.
- */
-fun heroChipStyle(selected: Boolean): HeroChipStyle =
-    if (selected) {
-        HeroChipStyle(
-            container = JilnColors.Gold,
-            content = JilnColors.Navy,
-            border = JilnColors.GoldLight
-        )
-    } else {
-        HeroChipStyle(
-            container = Color.White.copy(alpha = 0.08f),
-            content = JilnColors.HeaderBlue,
-            border = Color.White.copy(alpha = 0.35f)
-        )
-    }
-
-/** [SelectableChip] variant for dark brand surfaces (navy hero). */
-@Composable
-fun HeroSelectableChip(
-    text: String,
-    selected: Boolean,
-    modifier: Modifier = Modifier,
-    onClick: () -> Unit
-) {
-    val style = heroChipStyle(selected)
-    Row(
-        modifier = modifier
-            .clip(RoundedCornerShape(50))
-            .background(style.container)
-            .border(1.dp, style.border, RoundedCornerShape(50))
-            .selectable(selected = selected, onClick = onClick, role = Role.RadioButton)
-            .padding(horizontal = 14.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        if (selected) {
-            Icon(
-                Icons.Filled.Check,
-                contentDescription = null,
-                tint = style.content,
-                modifier = Modifier.size(16.dp)
-            )
-            Spacer(Modifier.width(6.dp))
-        }
-        Text(
-            text = text,
-            color = style.content,
-            style = MaterialTheme.typography.labelLarge,
-            fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold,
-            maxLines = 1,
-            softWrap = false
-        )
-    }
-}
-
 /**
  * Single-row, horizontally scrollable chip strip used for location pickers so
  * four locations never wrap into an uneven second row.

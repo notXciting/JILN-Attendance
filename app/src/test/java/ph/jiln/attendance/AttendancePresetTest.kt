@@ -16,42 +16,34 @@ class AttendancePresetTest {
     private val sunday = LocalDate.of(2026, 12, 27)
 
     @Test
-    fun homeTargetKeepsLocationAndDateEvenWhenTheGatheringDoesNotExistYet() {
+    fun homeTargetKeepsTheDateEvenWhenTheGatheringDoesNotExistYet() {
         // AttendanceTarget carries everything needed; no gathering list is consulted.
         val target = AttendanceTarget(
             gatheringUuid = SyncIds.sundayGatheringUuid(SyncIds.topasSogodUuid, sunday.toEpochDay()),
-            locationUuid = SyncIds.topasSogodUuid,
             sunday = sunday
         )
         val selection = AttendancePreset.selectionFor(target)
-        assertEquals(SyncIds.topasSogodUuid, selection.locationUuid)
         assertEquals(YearMonth.of(2026, 12), selection.month)
         assertEquals(sunday, selection.sunday)
         assertEquals(target.gatheringUuid, selection.gatheringUuid)
     }
 
     @Test
-    fun presetReplacesAPreviousSelectionShowingAnotherLocation() {
+    fun presetReplacesAPreviousSelection() {
         val previous = AttendanceSelection(
-            locationUuid = SyncIds.mainChurchUuid,
             month = YearMonth.of(2026, 11),
             sunday = LocalDate.of(2026, 11, 29),
             gatheringUuid = "old-gathering"
         )
-        val target = AttendanceTarget(
-            gatheringUuid = "topas-gathering",
-            locationUuid = SyncIds.topasSogodUuid,
-            sunday = sunday
-        )
+        val target = AttendanceTarget(gatheringUuid = "new-gathering", sunday = sunday)
         val selection = AttendancePreset.selectionFor(target)
-        assertNotEquals(previous.locationUuid, selection.locationUuid)
-        assertEquals(SyncIds.topasSogodUuid, selection.locationUuid)
+        assertNotEquals(previous.month, selection.month)
         assertEquals(sunday, selection.sunday)
-        assertEquals("topas-gathering", selection.gatheringUuid)
+        assertEquals("new-gathering", selection.gatheringUuid)
     }
 
     @Test
-    fun gatheringCardUsesThatGatheringsLocationAndDate() {
+    fun gatheringCardUsesThatGatheringsDate() {
         val gathering = Gathering(
             uuid = "g-topas-1220",
             typeUuid = SyncIds.sundayServiceTypeUuid,
@@ -61,7 +53,6 @@ class AttendancePresetTest {
         )
         val selection = AttendancePreset.selectionFor(gathering)
         assertEquals("g-topas-1220", selection.gatheringUuid)
-        assertEquals(SyncIds.topasSogodUuid, selection.locationUuid)
         assertEquals(YearMonth.of(2026, 12), selection.month)
         assertEquals(LocalDate.of(2026, 12, 20), selection.sunday)
     }
@@ -70,7 +61,6 @@ class AttendancePresetTest {
     fun monthBoundarySundayResolvesToItsOwnMonth() {
         val target = AttendanceTarget(
             gatheringUuid = "g",
-            locationUuid = SyncIds.mainChurchUuid,
             sunday = LocalDate.of(2026, 11, 29)
         )
         assertEquals(YearMonth.of(2026, 11), AttendancePreset.selectionFor(target).month)

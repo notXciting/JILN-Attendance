@@ -43,6 +43,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
@@ -81,7 +82,6 @@ fun SettingsScreen(
     viewModel: AppViewModel,
     onChooseFolder: () -> Unit,
     onOpenAppearance: () -> Unit = {},
-    onOpenLocations: () -> Unit = {},
     onOpenGatheringTypes: () -> Unit = {},
     onOpenGatherings: () -> Unit = {}
 ) {
@@ -102,6 +102,9 @@ fun SettingsScreen(
     var refreshTick by remember { mutableStateOf(0) }
     var duplicatePairs by remember { mutableStateOf<List<Pair<Person, Person>>>(emptyList()) }
     var showDuplicates by remember { mutableStateOf(false) }
+    var showRename by remember { mutableStateOf(false) }
+    var renameText by remember { mutableStateOf("") }
+    var renameError by remember { mutableStateOf<String?>(null) }
 
     fun loadDuplicates() {
         viewModel.loadDuplicateCandidates { list ->
@@ -183,32 +186,36 @@ fun SettingsScreen(
             }
         }
 
-        // Locations card
+        // This phone's location (exactly one per phone)
         SettingsCard {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 CardIcon(Icons.Filled.FolderOpen)
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
-                    Text("Locations", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
+                    Text("This phone's location", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
                     Text(
-                        if (locations.isEmpty()) "No locations yet" else locations.joinToString(" · ") { it.name },
-                        style = MaterialTheme.typography.bodySmall,
+                        locations.firstOrNull()?.name ?: "Not set up yet",
+                        style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
             }
             Spacer(Modifier.height(10.dp))
             Text(
-                "Main church and extension services (Topas Sogod, Sto. Domingo, Dolorosa). Each location has its own gatherings.",
+                "All members, gatherings, sheets and reports on this phone belong to this location.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             Spacer(Modifier.height(12.dp))
             OutlinedButton(
-                onClick = onOpenLocations,
+                onClick = {
+                    renameText = locations.firstOrNull()?.name.orEmpty()
+                    renameError = null
+                    showRename = true
+                },
                 modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp),
                 shape = RoundedCornerShape(14.dp)
-            ) { Text("Manage locations", fontWeight = FontWeight.Bold) }
+            ) { Text("Rename location", fontWeight = FontWeight.Bold) }
         }
 
         // Gathering types + gatherings cards
@@ -684,6 +691,47 @@ fun SettingsScreen(
             },
             confirmButton = {
                 TextButton(onClick = { showDuplicates = false }) { Text("Close", fontWeight = FontWeight.Bold) }
+            }
+        )
+    }
+
+    if (showRename) {
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { showRename = false },
+            title = { Text("Rename location", color = MaterialTheme.colorScheme.primary) },
+            text = {
+                Column {
+                    Text("This name appears on sheets, reports and file names.")
+                    Spacer(Modifier.height(10.dp))
+                    OutlinedTextField(
+                        value = renameText,
+                        onValueChange = {
+                            renameText = it
+                            renameError = null
+                        },
+                        label = { Text("Location name") },
+                        singleLine = true,
+                        isError = renameError != null,
+                        supportingText = {
+                            renameError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                        },
+                        shape = RoundedCornerShape(14.dp)
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    val error = ph.jiln.attendance.data.SetupRules.locationNameError(renameText)
+                    if (error != null) {
+                        renameError = error
+                    } else {
+                        showRename = false
+                        viewModel.renameLocation(renameText)
+                    }
+                }) { Text("Save", fontWeight = FontWeight.Bold) }
+            },
+            dismissButton = {
+                TextButton(onClick = { showRename = false }) { Text("Cancel") }
             }
         )
     }

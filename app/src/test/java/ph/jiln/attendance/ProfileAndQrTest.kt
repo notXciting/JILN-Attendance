@@ -339,8 +339,8 @@ class ProfileAndQrTest {
         )
         val tables = monthly.sections.filterIsInstance<TableSection>()
         val sundayRow = tables.first { it.title == "Sunday by Sunday" }.rows[0]
-        assertEquals("1", sundayRow[5]) // First-timers column counts the secondary FT
-        assertEquals("0", sundayRow[6]) // Visitors
+        assertEquals("1", sundayRow[4]) // First-timers column counts the secondary FT
+        assertEquals("0", sundayRow[5]) // Visitors
 
         val byProfile = tables.first { it.title == "By profile" }
         val womenRow = byProfile.rows.first { it[0].startsWith("W ") }

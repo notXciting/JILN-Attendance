@@ -29,13 +29,11 @@ sealed interface ExportPeriod {
     val heading: String
     val fileName: String
     val isWeekly: Boolean
-    val locationUuid: String
     val locationName: String?
     val gatheringUuid: String?
 
     data class Monthly(
         override val yearMonth: YearMonth,
-        override val locationUuid: String = SyncIds.mainChurchUuid,
         override val locationName: String? = null,
         override val gatheringUuid: String? = null
     ) : ExportPeriod {
@@ -56,7 +54,6 @@ sealed interface ExportPeriod {
 
     data class Weekly(
         val sunday: LocalDate,
-        override val locationUuid: String = SyncIds.mainChurchUuid,
         override val locationName: String? = null,
         override val gatheringUuid: String? = null
     ) : ExportPeriod {

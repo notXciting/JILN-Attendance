@@ -57,7 +57,6 @@ class ReportServingTest {
     private fun build(
         kind: ReportKind,
         attendance: List<LegacyAttendance>,
-        attendanceElsewhere: List<LegacyAttendance> = emptyList(),
         includeServing: Boolean = false,
         absentThreshold: Int = 3,
         members: List<Person> = listOf(a, b, c)
@@ -69,15 +68,13 @@ class ReportServingTest {
             // is only for the Sunday Service report.
             sunday = if (kind == ReportKind.FOLLOW_UP) null else sunday,
             asOf = today,
-            locationUuid = SyncIds.topasSogodUuid,
             includeServing = includeServing,
             absentThreshold = absentThreshold
         ),
         members,
         attendance,
         today = today,
-        generatedAtMillis = 0L,
-        attendanceElsewhere = attendanceElsewhere
+        generatedAtMillis = 0L
     )
 
     private fun kpis(doc: ReportDocument): Map<String, String> =
@@ -105,13 +102,12 @@ class ReportServingTest {
         assertEquals("3", k["Active members"])
         assertEquals("1", k["Present"])
         assertEquals("1", k["Serving"])
-        assertEquals("0", k["Attended elsewhere"])
         assertEquals("1", k["Absent"])
         assertEquals("50%", k["Attendance rate"]) // 1 / (3 - 1)
         assertEquals(
             k.getValue("Active members").toInt(),
             k.getValue("Present").toInt() + k.getValue("Serving").toInt() +
-                k.getValue("Attended elsewhere").toInt() + k.getValue("Absent").toInt()
+                k.getValue("Absent").toInt()
         )
     }
 
@@ -131,8 +127,7 @@ class ReportServingTest {
         assertEquals("67%", k["Attendance rate"]) // 2 / 3
         assertEquals(
             k.getValue("Active members").toInt(),
-            k.getValue("Present").toInt() +
-                k.getValue("Attended elsewhere").toInt() + k.getValue("Absent").toInt()
+            k.getValue("Present").toInt() + k.getValue("Absent").toInt()
         )
     }
 
@@ -148,13 +143,12 @@ class ReportServingTest {
         val row = t.rowContaining("December 13")
         assertEquals("1", t.value(row, "Present"))
         assertEquals("1", t.value(row, "Serving"))
-        assertEquals("0", t.value(row, "Attended elsewhere"))
         assertEquals("1", t.value(row, "Absent"))
         assertEquals("50%", t.value(row, "Attendance rate"))
         assertEquals(
             3,
             t.value(row, "Present").toInt() + t.value(row, "Serving").toInt() +
-                t.value(row, "Attended elsewhere").toInt() + t.value(row, "Absent").toInt()
+                t.value(row, "Absent").toInt()
         )
     }
 
@@ -189,8 +183,8 @@ class ReportServingTest {
     // --------------------------------------------------------------- Follow-up
 
     @Test
-    fun followUpServingAnywhereEndsTheStreakRegardlessOfToggle() {
-        // Recorded Sundays Dec 6/13/20. B served elsewhere on Dec 6 only:
+    fun followUpServingEndsTheStreakRegardlessOfToggle() {
+        // Recorded Sundays Dec 6/13/20. B served on Dec 6 only:
         // streak 2 (Dec 20, Dec 13), last attended Dec 6.
         val recorded = listOf(
             mark(filler, LocalDate.of(2026, 12, 6)),
@@ -200,8 +194,7 @@ class ReportServingTest {
         for (includeServing in listOf(false, true)) {
             val doc = build(
                 ReportKind.FOLLOW_UP,
-                attendance = recorded,
-                attendanceElsewhere = listOf(mark(b, LocalDate.of(2026, 12, 6), serving = true)),
+                attendance = recorded + mark(b, LocalDate.of(2026, 12, 6), serving = true),
                 includeServing = includeServing,
                 absentThreshold = 2,
                 members = listOf(a, b, c, filler)
@@ -214,7 +207,7 @@ class ReportServingTest {
     }
 
     @Test
-    fun followUpLatestServingElsewhereClearsTheFlag() {
+    fun followUpLatestServingClearsTheFlag() {
         val recorded = listOf(
             mark(filler, LocalDate.of(2026, 12, 6)),
             mark(filler, LocalDate.of(2026, 12, 13)),
@@ -222,8 +215,7 @@ class ReportServingTest {
         )
         val doc = build(
             ReportKind.FOLLOW_UP,
-            attendance = recorded,
-            attendanceElsewhere = listOf(mark(b, LocalDate.of(2026, 12, 20), serving = true)),
+            attendance = recorded + mark(b, LocalDate.of(2026, 12, 20), serving = true),
             absentThreshold = 2,
             members = listOf(a, b, c, filler)
         )

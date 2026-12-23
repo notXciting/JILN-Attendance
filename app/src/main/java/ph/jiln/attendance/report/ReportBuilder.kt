@@ -18,13 +18,11 @@ import kotlin.math.roundToInt
  * - A member is *active on* a date when not archived before that day and either
  *   created on/before that day, or already has an attendance record on/before
  *   that day (restores can carry attendance from before `createdAt`).
- * - *Location scope*: a report for a location counts only non-guest members
- *   whose home location is that location. A member with no home location
- *   counts under Main Church. Guests are never in the member scope.
- * - On a date a scoped member is exactly one of: *Present* (marked here),
+ * - *Member scope*: a report counts only non-guest members. Guests are never
+ *   in the member scope.
+ * - On a date a member is exactly one of: *Present* (marked here),
  *   *Serving* (served here; only listed separately when serving is not
- *   included), *Attended elsewhere* (marked at another location) or *Absent*
- *   (no mark anywhere), so Present + Serving + Attended elsewhere + Absent =
+ *   included) or *Absent* (no mark), so Present + Serving + Absent =
  *   Active members.
  * - A Sunday is *recorded/taken* when at least one attendance row exists for
  *   it at this location. Averages divide by recorded Sundays only.
@@ -39,19 +37,16 @@ object ReportBuilder {
         members: List<Person>,
         attendance: List<LegacyAttendance>,
         today: LocalDate = LocalDate.now(),
-        generatedAtMillis: Long = System.currentTimeMillis(),
-        /** Marks recorded at OTHER locations, used to spot members who
-         *  attended or served elsewhere (never absent) and for follow-up. */
-        attendanceElsewhere: List<LegacyAttendance> = emptyList()
+        generatedAtMillis: Long = System.currentTimeMillis()
     ): ReportDocument = when (spec.kind) {
         ReportKind.MONTHLY_SUMMARY ->
-            monthlySummary(spec, members, attendance, attendanceElsewhere, generatedAtMillis)
+            monthlySummary(spec, members, attendance, generatedAtMillis)
         ReportKind.SUNDAY_SERVICE ->
-            sundayService(spec, members, attendance, attendanceElsewhere, generatedAtMillis)
+            sundayService(spec, members, attendance, generatedAtMillis)
         ReportKind.ROSTER -> roster(spec, members, today, generatedAtMillis)
         ReportKind.TRENDS -> trends(spec, members, attendance, generatedAtMillis)
         ReportKind.FOLLOW_UP ->
-            followUp(spec, members, attendance, attendanceElsewhere, generatedAtMillis)
+            followUp(spec, members, attendance, generatedAtMillis)
         ReportKind.OVERALL -> overallFallback(spec, members, attendance, generatedAtMillis)
     }
 
@@ -118,23 +113,11 @@ object ReportBuilder {
 
     /** Location scope words for this spec (resolved by UI/repository; defaults otherwise). */
     internal fun locationLabel(spec: ReportSpec): String =
-        spec.locationLabel ?: ReportLocationLabel.defaultLabel(spec.kind)
+        spec.locationLabel ?: "Location"
 
-    /** The location this report is for; unset means Main Church (as in the data layer). */
-    internal fun locationUuid(spec: ReportSpec): String =
-        spec.locationUuid ?: SyncIds.mainChurchUuid
-
-    /**
-     * Home-location rule: a member belongs to their home location, and a
-     * member with no home location belongs to Main Church.
-     */
-    internal fun belongsToLocation(member: Person, locationUuid: String): Boolean =
-        member.homeLocationUuid == locationUuid ||
-            (member.homeLocationUuid == null && locationUuid == SyncIds.mainChurchUuid)
-
-    /** Non-guest members belonging to the report location. */
-    private fun scopedMembers(members: List<Person>, spec: ReportSpec): List<Person> =
-        members.filter { !it.isGuest && belongsToLocation(it, locationUuid(spec)) }
+    /** Non-guest members: this phone serves one location, so no location filter is needed. */
+    private fun scopedMembers(members: List<Person>): List<Person> =
+        members.filter { !it.isGuest }
 
     private fun startOfDayMillis(date: LocalDate): Long =
         date.atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
@@ -187,7 +170,6 @@ object ReportBuilder {
         val active: List<Person>,
         val present: List<Person>,
         val serving: List<Person>,
-        val elsewhere: List<Person>,
         val absent: List<Person>
     ) {
         /** Rate denominator: active minus those shown as Serving separately. */
@@ -198,7 +180,6 @@ object ReportBuilder {
         active: List<Person>,
         hereAttendeeIds: Set<String>,
         hereServingIds: Set<String>,
-        elsewhereIds: Set<String>,
         includeServing: Boolean
     ): DayScope {
         val presentIds = if (includeServing) hereAttendeeIds + hereServingIds else hereAttendeeIds
@@ -206,14 +187,8 @@ object ReportBuilder {
         val serving = if (includeServing) emptyList()
         else active.filter { it.uuid in hereServingIds && it.uuid !in presentIds }
         val servingIds = serving.map { it.uuid }.toSet()
-        val elsewhere = active.filter {
-            it.uuid !in presentIds && it.uuid !in servingIds && it.uuid in elsewhereIds
-        }
-        val elsewhereSet = elsewhere.map { it.uuid }.toSet()
-        val absent = active.filter {
-            it.uuid !in presentIds && it.uuid !in servingIds && it.uuid !in elsewhereSet
-        }
-        return DayScope(active, present, serving, elsewhere, absent)
+        val absent = active.filter { it.uuid !in presentIds && it.uuid !in servingIds }
+        return DayScope(active, present, serving, absent)
     }
 
     /** Earliest day a member counts as joined: creation, or first attendance if earlier. */
@@ -243,20 +218,10 @@ object ReportBuilder {
     private fun shortMonth(month: YearMonth): String =
         month.format(java.time.format.DateTimeFormatter.ofPattern("MMM yyyy"))
 
-    /** "Also present (not counted above): 1 guest · 1 member from another location." */
-    internal fun alsoPresentText(guests: Int, elsewhere: Int): String? {
-        val parts = buildList {
-            if (guests > 0) add("$guests guest${if (guests == 1) "" else "s"}")
-            if (elsewhere > 0) {
-                add(
-                    "$elsewhere member${if (elsewhere == 1) "" else "s"} from " +
-                        if (elsewhere == 1) "another location" else "other locations"
-                )
-            }
-        }
-        return if (parts.isEmpty()) null
-        else "Also present (not counted above): ${parts.joinToString(" · ")}."
-    }
+    /** "Also present (not counted above): 1 guest." */
+    internal fun alsoPresentText(guests: Int): String? =
+        if (guests <= 0) null
+        else "Also present (not counted above): $guests guest${if (guests == 1) "" else "s"}."
 
     // ---------- monthly summary ----------
 
@@ -264,14 +229,13 @@ object ReportBuilder {
         spec: ReportSpec,
         members: List<Person>,
         attendance: List<LegacyAttendance>,
-        attendanceElsewhere: List<LegacyAttendance>,
         generatedAtMillis: Long
     ): ReportDocument {
         val month = spec.month
         val (_, monthEnd) = DateUtils.monthRange(month)
         val sundays = DateUtils.sundaysOf(month)
         val firstDays = firstAttendanceDays(attendance)
-        val scoped = scopedMembers(members, spec)
+        val scoped = scopedMembers(members)
         val includeServing = spec.includeServing
         val memberById = members.associateBy { it.uuid }
         val activeAtEnd = activeOn(scoped, monthEnd, firstDays)
@@ -281,7 +245,6 @@ object ReportBuilder {
                 active = activeOn(scoped, sunday, firstDays),
                 hereAttendeeIds = attendeeIdsOn(attendance, sunday),
                 hereServingIds = servingIdsOn(attendance, sunday),
-                elsewhereIds = idsOn(attendanceElsewhere, sunday),
                 includeServing = includeServing
             )
         }
@@ -303,7 +266,6 @@ object ReportBuilder {
                 add(DateUtils.formatSheetWeek(sunday))
                 add(scope.present.size.toString())
                 if (!includeServing) add(scope.serving.size.toString())
-                add(scope.elsewhere.size.toString())
                 add(scope.absent.size.toString())
                 add(presentPeople.count { it.hasProfile(Profile.FT) }.toString())
                 add(presentPeople.count { it.hasProfile(Profile.VISIT) }.toString())
@@ -342,18 +304,12 @@ object ReportBuilder {
             .filter { YearMonth.from(DateUtils.fromEpochDay(it.dateEpochDay)) == month }
             .map { it.personUuid }.toSet()
         val presentPeople = monthPresentIds.mapNotNull { memberById[it] }
-        val alsoPresent = alsoPresentText(
-            guests = presentPeople.count { it.isGuest },
-            elsewhere = presentPeople.count {
-                !it.isGuest && !belongsToLocation(it, locationUuid(spec))
-            }
-        )
+        val alsoPresent = alsoPresentText(guests = presentPeople.count { it.isGuest })
 
         val sundayHeaders = buildList {
             add("Sunday")
             add("Present")
             if (!includeServing) add("Serving")
-            add("Attended elsewhere")
             add("Absent")
             add("First-timers")
             add("Visitors")
@@ -362,7 +318,7 @@ object ReportBuilder {
         val sundayWeights = buildList {
             add(1.45f); add(0.78f)
             if (!includeServing) add(0.78f)
-            add(1.4f); add(0.7f); add(1f); add(0.78f); add(1.28f)
+            add(0.7f); add(1f); add(0.78f); add(1.28f)
         }
 
         return ReportDocument(
@@ -419,7 +375,7 @@ object ReportBuilder {
                 "FT/VISIT counts include members whose age profile is also counted in M/W/YA/KKB/KIDS above, so profile rows can overlap."
             ),
             glossary = buildList {
-                add(GlossaryEntry("Active members", "Non-guest members active as of the end of this month, with a home location matching this report (no home location counts under Main Church): created on or before month end (or already attending by then) and not archived before it."))
+                add(GlossaryEntry("Active members", "Non-guest members active as of the end of this month: created on or before month end (or already attending by then) and not archived before it."))
                 add(GlossaryEntry("Unique attendees", "How many different members of this location were marked present at least once this month. Attending every Sunday still counts as one person here."))
                 add(GlossaryEntry("Total attendances", "Every present mark by this location's members this month, counted per Sunday: one person attending 4 Sundays counts 4 times."))
                 add(GlossaryEntry("Avg per Sunday", "Total attendances divided by the Sundays that have attendance recorded. Sundays with no one marked are left out entirely."))
@@ -427,8 +383,7 @@ object ReportBuilder {
                 add(GlossaryEntry("Attendance rate", "Present divided by the members counted for the rate (Active members minus those Serving, when serving is listed separately), using the same members on the same recorded Sundays. Never more than 100%."))
                 add(GlossaryEntry("Present", "Members of this location marked present on that Sunday. Serving counts here only when serving is included."))
                 if (!includeServing) add(GlossaryEntry("Serving", "Members of this location who served that Sunday. They are not counted present or absent, and are left out of the rate denominator."))
-                add(GlossaryEntry("Attended elsewhere", "Members of this location marked at another location's gathering that Sunday. They are not counted absent, but they are not counted present here either."))
-                add(GlossaryEntry("Absent", "Members of this location active that Sunday with no attendance mark anywhere."))
+                add(GlossaryEntry("Absent", "Members of this location active that Sunday with no attendance mark."))
                 add(GlossaryEntry("First-timers / Visitors", "People marked present that Sunday whose profile carries the FT (First Timer) or VISIT (Visitor) check, in either profile position."))
                 add(GlossaryEntry("Active", "Members of this profile counted as active (see “Active members”). Age-band rows use the primary profile only; FT/VISIT rows count members carrying that check anywhere, so rows can overlap."))
                 add(GlossaryEntry("Attended", "How many different people of this profile were marked at least once this month."))
@@ -447,24 +402,21 @@ object ReportBuilder {
         spec: ReportSpec,
         members: List<Person>,
         attendance: List<LegacyAttendance>,
-        attendanceElsewhere: List<LegacyAttendance>,
         generatedAtMillis: Long
     ): ReportDocument {
         val sunday = spec.sunday ?: DateUtils.defaultSunday(spec.month) ?: spec.asOf
         val firstDays = firstAttendanceDays(attendance)
-        val scoped = scopedMembers(members, spec)
+        val scoped = scopedMembers(members)
         val includeServing = spec.includeServing
         val active = activeOn(scoped, sunday, firstDays)
         val scope = dayScope(
             active = active,
             hereAttendeeIds = attendeeIdsOn(attendance, sunday),
             hereServingIds = servingIdsOn(attendance, sunday),
-            elsewhereIds = idsOn(attendanceElsewhere, sunday),
             includeServing = includeServing
         )
         val presentPersons = scope.present.sortedWith(sheetOrder())
         val servingPersons = scope.serving.sortedWith(sheetOrder())
-        val elsewherePersons = scope.elsewhere.sortedWith(sheetOrder())
         val absentPersons = scope.absent.sortedWith(sheetOrder())
 
         // Guests present at Sunday service appear in guest tables (under FT/VISIT),
@@ -478,25 +430,18 @@ object ReportBuilder {
         val markerById = members.associateBy { it.uuid }
         val allPresentIds = idsOn(attendance, sunday)
         val presentPeople = allPresentIds.mapNotNull { markerById[it] }
-        val alsoPresent = alsoPresentText(
-            guests = presentPeople.count { it.isGuest },
-            elsewhere = presentPeople.count {
-                !it.isGuest && !belongsToLocation(it, locationUuid(spec))
-            }
-        )
+        val alsoPresent = alsoPresentText(guests = presentPeople.count { it.isGuest })
 
         val profileRows = Profile.entries.map { profile ->
             val pActive = active.count { matchesProfile(it, profile) }
             val pPresent = presentPersons.count { matchesProfile(it, profile) }
             val pServing = servingPersons.count { matchesProfile(it, profile) }
-            val pElsewhere = elsewherePersons.count { matchesProfile(it, profile) }
             val pAbsent = absentPersons.count { matchesProfile(it, profile) }
             buildList {
                 add("${profile.code} — ${profile.title}")
                 add(pActive.toString())
                 add(pPresent.toString())
                 if (!includeServing) add(pServing.toString())
-                add(pElsewhere.toString())
                 add(pAbsent.toString())
                 add(percent(pPresent, (pActive - pServing).coerceAtLeast(0)))
             }
@@ -506,7 +451,6 @@ object ReportBuilder {
                 add(scope.active.size.toString())
                 add(scope.present.size.toString())
                 if (!includeServing) add(scope.serving.size.toString())
-                add(scope.elsewhere.size.toString())
                 add(scope.absent.size.toString())
                 add(percent(scope.present.size, scope.rateBase))
             }
@@ -537,7 +481,7 @@ object ReportBuilder {
                 )
             }
 
-        val allMarks = attendance + attendanceElsewhere
+        val allMarks = attendance
         val lastAttended = { personUuid: String ->
             allMarks.filter { it.personUuid == personUuid && it.dateEpochDay < sunday.toEpochDay() }
                 .maxByOrNull { it.dateEpochDay }
@@ -550,7 +494,6 @@ object ReportBuilder {
             add("Active")
             add("Present")
             if (!includeServing) add("Serving")
-            add("Elsewhere")
             add("Absent")
             add("Attendance rate")
         }
@@ -567,7 +510,6 @@ object ReportBuilder {
                             add(Kpi("Active members", scope.active.size.toString()))
                             add(Kpi("Present", scope.present.size.toString()))
                             if (!includeServing) add(Kpi("Serving", scope.serving.size.toString()))
-                            add(Kpi("Attended elsewhere", scope.elsewhere.size.toString()))
                             add(Kpi("Absent", scope.absent.size.toString()))
                             add(Kpi("Attendance rate", percent(scope.present.size, scope.rateBase)))
                             add(Kpi("First-timers present", ftPresent.size.toString()))
@@ -591,7 +533,6 @@ object ReportBuilder {
                 add(guestTable("First-timers present", ftPresent))
                 add(guestTable("Visitors present", visitPresent))
                 if (!includeServing) add(memberTable("Serving (not counted in rate)", servingPersons))
-                add(memberTable("Attended elsewhere (not counted here)", elsewherePersons))
                 alsoPresent?.let { add(ParagraphSection(it)) }
                 add(
                     if (absentPersons.isEmpty()) {
@@ -618,17 +559,16 @@ object ReportBuilder {
                 "FT/VISIT counts include members whose age profile is also counted in M/W/YA/KKB/KIDS, so profile rows can overlap."
             ),
             glossary = buildList {
-                add(GlossaryEntry("Active members", "Non-guest members active on this Sunday, with a home location matching this report (no home location counts under Main Church): created on or before it (or already attending by then) and not archived before it."))
+                add(GlossaryEntry("Active members", "Non-guest members active on this Sunday: created on or before it (or already attending by then) and not archived before it."))
                 add(GlossaryEntry("Present", "Active members of this location marked present this Sunday. Serving counts here only when serving is included; guest-status people are listed separately and never counted here."))
                 if (!includeServing) add(GlossaryEntry("Serving", "Active members of this location who served this Sunday. They are not counted present or absent, and are left out of the rate denominator."))
-                add(GlossaryEntry("Attended elsewhere", "Active members of this location marked at another location's gathering this Sunday. They are not counted absent, but they are not counted present here either."))
-                add(GlossaryEntry("Absent", "Active members of this location with no attendance mark anywhere this Sunday — the follow-up list at the bottom."))
+                add(GlossaryEntry("Absent", "Active members of this location with no attendance mark this Sunday — the follow-up list at the bottom."))
                 add(GlossaryEntry("Attendance rate", "Present divided by the members counted for the rate (Active members minus those Serving, when serving is listed separately). Never more than 100%."))
                 add(GlossaryEntry("First-timers present", "People marked present this Sunday carrying the FT (First Timer) check, including guest-status people."))
                 add(GlossaryEntry("Visitors present", "People marked present this Sunday carrying the VISIT (Visitor) check, including guest-status people."))
                 add(GlossaryEntry("Active", "Members of this profile active on this Sunday. Age-band rows use the primary profile only; FT/VISIT rows count members carrying that check anywhere, so rows can overlap."))
                 add(GlossaryEntry("Rate", "Present divided by the profile's active members minus those serving, for that row."))
-                add(GlossaryEntry("Last attended", "The most recent gathering before this one, at any location, that the member was marked present or serving; “Never” if there is none."))
+                add(GlossaryEntry("Last attended", "The most recent gathering before this one that the member was marked present or serving; “Never” if there is none."))
                 add(GlossaryEntry("Cellphone", "The member's phone number on file, shown for follow-up calls; “—” means none recorded."))
             },
             includeGlossary = spec.includeGlossary,
@@ -645,7 +585,6 @@ object ReportBuilder {
         generatedAtMillis: Long
     ): ReportDocument {
         val listed = members
-            .filter { belongsToLocation(it, locationUuid(spec)) }
             .filter { !it.isGuest }
             .filter { spec.includeArchived || !it.isArchived }
             .filter { spec.profileFilter == null || it.hasProfile(spec.profileFilter) }
@@ -665,7 +604,7 @@ object ReportBuilder {
 
         val subtitle = buildString {
             append("As of ${DateUtils.formatDisplay(today)}")
-            append(" · Home location: ${locationLabel(spec)}")
+            append(" · Location: ${locationLabel(spec)}")
             spec.profileFilter?.let { append(" · ${it.code} — ${it.title} only") }
             if (spec.includeArchived) append(" · includes archived members")
         }
@@ -703,7 +642,7 @@ object ReportBuilder {
                 }
             ),
             glossary = listOf(
-                GlossaryEntry("Persons listed", "Non-guest people matching this report's filters (home location, profile filter and archived on/off), as of the date in the subtitle."),
+                GlossaryEntry("Persons listed", "Non-guest people matching this report's filters (profile filter and archived on/off), as of the date in the subtitle."),
                 GlossaryEntry("Active", "Listed people who are not archived."),
                 GlossaryEntry("Archived", "Listed people archived in the app. They keep their history but are hidden unless “include archived” is on."),
                 GlossaryEntry("Profiles represented", "How many different profile checks appear among listed people. A member with two checks (e.g. YA + FT) counts toward both."),
@@ -730,7 +669,7 @@ object ReportBuilder {
             .map { spec.month.minusMonths(it.toLong()) }
             .reversed()
         val firstDays = firstAttendanceDays(attendance)
-        val scoped = scopedMembers(members, spec)
+        val scoped = scopedMembers(members)
         val scopedIds = scoped.map { it.uuid }.toSet()
         val includeServing = spec.includeServing
 
@@ -753,7 +692,6 @@ object ReportBuilder {
                     active = activeOn(scoped, sunday, firstDays),
                     hereAttendeeIds = attendeeIdsOn(attendance, sunday),
                     hereServingIds = servingIdsOn(attendance, sunday),
-                    elsewhereIds = emptySet(),
                     includeServing = includeServing
                 )
                 presentSum += scope.present.size
@@ -842,25 +780,22 @@ object ReportBuilder {
         spec: ReportSpec,
         members: List<Person>,
         attendance: List<LegacyAttendance>,
-        attendanceElsewhere: List<LegacyAttendance>,
         generatedAtMillis: Long
     ): ReportDocument {
         val asOf = spec.sunday ?: spec.asOf
-        // Attendance or serving at ANY location ends a streak and counts as
-        // "last attended", whatever the serving toggle says.
-        val combined = attendance + attendanceElsewhere
-        val recordedSundays = combined
+        // Attendance or serving ends a streak and counts as "last attended",
+        // whatever the serving toggle says.
+        val recordedSundays = attendance
             .map { it.dateEpochDay }
             .toSet()
             .filter { it <= asOf.toEpochDay() }
             .sortedDescending()
         val presentByDate = recordedSundays.associateWith { day ->
-            idsOn(combined, DateUtils.fromEpochDay(day))
+            idsOn(attendance, DateUtils.fromEpochDay(day))
         }
-        val firstDays = firstAttendanceDays(combined)
+        val firstDays = firstAttendanceDays(attendance)
 
         val flagged = members
-            .filter { belongsToLocation(it, locationUuid(spec)) }
             .filter { !it.isGuest && !it.isArchived && isActiveOn(it, asOf, firstDays) }
             .map { member ->
                 var streak = 0
@@ -871,7 +806,7 @@ object ReportBuilder {
                     if (member.uuid in presentByDate.getValue(day)) break
                     streak++
                 }
-                val last = combined
+                val last = attendance
                     .filter { it.personUuid == member.uuid && it.dateEpochDay <= asOf.toEpochDay() }
                     .maxByOrNull { it.dateEpochDay }
                 Triple(member, streak, last)
@@ -929,8 +864,8 @@ object ReportBuilder {
                 GlossaryEntry("Members flagged", "Active, non-guest members whose current absence streak (below) reaches the threshold — the follow-up call list."),
                 GlossaryEntry("Absence threshold", "The streak length a member must reach to be flagged: absent for this many recorded Sundays in a row."),
                 GlossaryEntry("As of", "The date this report counts up to. Sundays after it are ignored."),
-                GlossaryEntry("Missed in a row", "Consecutive recorded Sundays, counting backward from the as-of date, that the member was not marked present or serving at ANY location. Sundays before the member joined don't count, and an unrecorded Sunday is skipped rather than counted."),
-                GlossaryEntry("Last attended", "The member's most recent mark on or before the as-of date at any location, attending or serving, or “Never” when they have none."),
+                GlossaryEntry("Missed in a row", "Consecutive recorded Sundays, counting backward from the as-of date, that the member was not marked present or serving. Sundays before the member joined don't count, and an unrecorded Sunday is skipped rather than counted."),
+                GlossaryEntry("Last attended", "The member's most recent mark on or before the as-of date, attending or serving, or “Never” when they have none."),
                 GlossaryEntry("Cellphone", "The member's phone number on file, for follow-up calls; “—” means none recorded.")
             ),
             includeGlossary = spec.includeGlossary,

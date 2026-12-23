@@ -140,119 +140,6 @@ private fun ManageListRow(title: String, subtitle: String, onEdit: () -> Unit, o
 // Locations
 // ---------------------------------------------------------------------------
 
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-fun LocationsScreen(viewModel: AppViewModel, onBack: () -> Unit) {
-    val locations by viewModel.locations.collectAsState()
-    var editing by remember { mutableStateOf<Location?>(null) }
-    var showForm by remember { mutableStateOf(false) }
-    var name by remember { mutableStateOf("") }
-    var isMain by remember { mutableStateOf(false) }
-    val people by viewModel.people.collectAsState()
-
-    fun startAdd() {
-        editing = null
-        name = ""
-        isMain = false
-        showForm = true
-    }
-    fun startEdit(loc: Location) {
-        editing = loc
-        name = loc.name
-        isMain = loc.isMainChurch
-        showForm = true
-    }
-
-    Column(Modifier.fillMaxSize()) {
-        ScreenTopBar(title = "Locations", onBack = onBack)
-        LazyColumn(
-            modifier = Modifier.weight(1f).padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            item {
-                ManageHeader(
-                    "Locations",
-                    "Main church and extension services. Each location keeps its own gatherings and attendance."
-                )
-            }
-            if (showForm) {
-                item(key = "loc-form") {
-                    Column(
-                        modifier = Modifier.fillMaxWidth()
-                            .clip(RoundedCornerShape(20.dp))
-                            .background(MaterialTheme.colorScheme.surface)
-                            .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.55f), RoundedCornerShape(20.dp))
-                            .padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        Text(if (editing == null) "Add location" else "Edit location", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
-                        ManageField(value = name, onValueChange = { name = it }, label = "Location name *", placeholder = "e.g. Topas Sogod")
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text("Main church", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
-                            SelectableChip("Main church", selected = isMain) { isMain = !isMain }
-                        }
-                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            Button(
-                                onClick = {
-                                    val trimmed = name.trim()
-                                    if (trimmed.length >= 2) {
-                                        val existing = editing
-                                        viewModel.saveLocation(
-                                            Location(
-                                                uuid = existing?.uuid ?: "",
-                                                name = trimmed,
-                                                isMainChurch = isMain,
-                                                sortOrder = existing?.sortOrder ?: locations.size,
-                                                createdAt = existing?.createdAt ?: 0L,
-                                                updatedAt = existing?.updatedAt ?: 0L,
-                                                updatedByDevice = existing?.updatedByDevice ?: "",
-                                                versionVector = existing?.versionVector ?: ""
-                                            )
-                                        ) { showForm = false }
-                                    }
-                                },
-                                modifier = Modifier.weight(1f).heightIn(min = 50.dp),
-                                shape = RoundedCornerShape(14.dp),
-                                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
-                            ) { Text(if (editing == null) "Add location" else "Save changes", fontWeight = FontWeight.Bold) }
-                            OutlinedButton(
-                                onClick = { showForm = false },
-                                modifier = Modifier.heightIn(min = 50.dp),
-                                shape = RoundedCornerShape(14.dp)
-                            ) { Text("Cancel") }
-                        }
-                    }
-                }
-            } else {
-                item {
-                    Button(
-                        onClick = { startAdd() },
-                        modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
-                        shape = RoundedCornerShape(14.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
-                    ) {
-                        Icon(Icons.Filled.Add, contentDescription = null)
-                        Spacer(Modifier.width(8.dp))
-                        Text("Add location", fontWeight = FontWeight.Bold)
-                    }
-                }
-            }
-            items(locations, key = { it.uuid }) { loc ->
-                val count = people.count { it.homeLocationUuid == loc.uuid && !it.isArchived }
-                ManageListRow(
-                    title = loc.name + if (loc.isMainChurch) "  ·  Main church" else "",
-                    subtitle = "$count active members with this home location",
-                    onEdit = { startEdit(loc) },
-                    onDelete = { viewModel.deleteLocation(loc.uuid) }
-                )
-            }
-            if (locations.isEmpty()) {
-                item { EmptyState("No locations yet", "Add the main church first, then extension locations.") }
-            }
-        }
-    }
-}
-
 // ---------------------------------------------------------------------------
 // Gathering types
 // ---------------------------------------------------------------------------
@@ -388,7 +275,6 @@ fun GatheringsScreen(
     val attendance by viewModel.attendance.collectAsState()
 
     var month by remember { mutableStateOf(java.time.YearMonth.now()) }
-    var locationFilter by remember { mutableStateOf<String?>(null) }
     var showForm by remember { mutableStateOf(false) }
     var editingUuid by remember { mutableStateOf<String?>(null) }
     var title by remember { mutableStateOf("") }
@@ -402,7 +288,7 @@ fun GatheringsScreen(
     val locationByUuid = locations.associateBy { it.uuid }
     val typeByUuid = types.associateBy { it.uuid }
     val filtered = gatherings
-        .filter { (locationFilter == null || it.locationUuid == locationFilter) && it.deletedAt == null }
+        .filter { it.deletedAt == null }
         .filter { java.time.YearMonth.from(DateUtils.fromEpochDay(it.dateEpochDay)) == month }
         .sortedWith(compareBy<Gathering> { it.dateEpochDay }.thenBy { it.timeMinutes ?: -1 }.thenBy { it.title.lowercase() })
 
@@ -411,7 +297,7 @@ fun GatheringsScreen(
         title = ""
         date = LocalDate.now()
         timeText = ""
-        selectedLocation = locations.firstOrNull { it.isMainChurch }?.uuid ?: locations.firstOrNull()?.uuid
+        selectedLocation = locations.firstOrNull()?.uuid
         selectedType = types.firstOrNull { it.isSundayService }?.uuid ?: types.firstOrNull()?.uuid
         showForm = true
     }
@@ -449,12 +335,6 @@ fun GatheringsScreen(
                 onPrevious = { month = month.minusMonths(1) },
                 onNext = { month = month.plusMonths(1) }
             )
-            HorizontalChipRow {
-                SelectableChip("All locations", selected = locationFilter == null) { locationFilter = null }
-                for (loc in locations) {
-                    SelectableChip(loc.name, selected = locationFilter == loc.uuid) { locationFilter = loc.uuid }
-                }
-            }
 
             if (showForm) {
                 Column(
@@ -467,12 +347,6 @@ fun GatheringsScreen(
                 ) {
                     Text(if (editingUuid == null) "New gathering" else "Edit gathering", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
                     ManageField(value = title, onValueChange = { title = it }, label = "Title *", placeholder = "e.g. Sunday Service")
-                    Text("Location", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
-                    HorizontalChipRow {
-                        for (loc in locations) {
-                            SelectableChip(loc.name, selected = selectedLocation == loc.uuid) { selectedLocation = loc.uuid }
-                        }
-                    }
                     Text("Gathering type", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
                     HorizontalChipRow {
                         for (type in types) {

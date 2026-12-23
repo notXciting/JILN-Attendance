@@ -89,7 +89,7 @@ class ReportBuilderTest {
         val sundayTable = tables(doc).first { it.title == "Sunday by Sunday" }
         assertEquals(4, sundayTable.rows.size)
         // Dec 6: 3 present, active = Ana/Juan/Kid/Old = 4 -> 1 absent, 75%
-        assertEquals(listOf("3", "0", "0", "1", "0", "0", "75%"), sundayTable.rows[0].drop(1))
+        assertEquals(listOf("3", "0", "1", "0", "0", "75%"), sundayTable.rows[0].drop(1))
         // Dec 20: 1 present, active = Ana/Juan/Kid/New = 4 -> 25%
         assertEquals("25%", sundayTable.rows[2].last())
         assertTrue(sundayTable.rows[0][0].contains("December 6"))
@@ -260,15 +260,15 @@ class ReportBuilderTest {
     fun `file names follow the report naming scheme`() {
         assertEquals(
             "JILN_Report_Monthly_Summary_Main_Church_December_2026.pdf",
-            ReportSpec(ReportKind.MONTHLY_SUMMARY, month = dec).fileName(ph.jiln.attendance.report.ReportFormat.PDF)
+            ReportSpec(ReportKind.MONTHLY_SUMMARY, month = dec, locationLabel = "Main Church").fileName(ph.jiln.attendance.report.ReportFormat.PDF)
         )
         assertEquals(
             "JILN_Report_Sunday_Main_Church_2026-12-13.csv",
-            ReportSpec(ReportKind.SUNDAY_SERVICE, month = dec, sunday = sunday(13)).fileName(ph.jiln.attendance.report.ReportFormat.CSV)
+            ReportSpec(ReportKind.SUNDAY_SERVICE, month = dec, sunday = sunday(13), locationLabel = "Main Church").fileName(ph.jiln.attendance.report.ReportFormat.CSV)
         )
         assertEquals(
             "JILN_Report_Trends_Main_Church_July_2026_to_December_2026.pdf",
-            ReportSpec(ReportKind.TRENDS, month = dec, monthsBack = 6).fileName(ph.jiln.attendance.report.ReportFormat.PDF)
+            ReportSpec(ReportKind.TRENDS, month = dec, monthsBack = 6, locationLabel = "Main Church").fileName(ph.jiln.attendance.report.ReportFormat.PDF)
         )
         // DateUtils helpers the names rely on
         assertEquals("December 2026", DateUtils.formatMonthYear(dec))
