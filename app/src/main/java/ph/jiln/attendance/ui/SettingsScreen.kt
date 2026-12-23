@@ -1,13 +1,9 @@
 package ph.jiln.attendance.ui
 
-import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.ui.platform.LocalContext
-import androidx.core.content.FileProvider
 import ph.jiln.attendance.data.Person
-import ph.jiln.attendance.data.SyncSummary
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -36,6 +32,7 @@ import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Palette
+import androidx.compose.material.icons.filled.People
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Restore
 import androidx.compose.material3.Button
@@ -103,44 +100,8 @@ fun SettingsScreen(
     var restoreName by remember { mutableStateOf("") }
     var showRestoreConfirm by remember { mutableStateOf(false) }
     var refreshTick by remember { mutableStateOf(0) }
-    val context = LocalContext.current
-    var pendingSyncUri by remember { mutableStateOf<Uri?>(null) }
-    var pendingSyncSummary by remember { mutableStateOf<SyncSummary?>(null) }
-    var showSyncConfirm by remember { mutableStateOf(false) }
     var duplicatePairs by remember { mutableStateOf<List<Pair<Person, Person>>>(emptyList()) }
     var showDuplicates by remember { mutableStateOf(false) }
-
-    val syncImportLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.OpenDocument()
-    ) { uri ->
-        if (uri != null) {
-            pendingSyncUri = uri
-            viewModel.summarizeSyncImport(uri) { summary ->
-                if (summary != null) {
-                    pendingSyncSummary = summary
-                    showSyncConfirm = true
-                }
-            }
-        }
-    }
-
-    fun sendSyncFile() {
-        viewModel.prepareSyncShare { file, _ ->
-            if (file != null) {
-                runCatching {
-                    val contentUri = FileProvider.getUriForFile(
-                        context, "${context.packageName}.fileprovider", file
-                    )
-                    val intent = Intent(Intent.ACTION_SEND).apply {
-                        type = "application/json"
-                        putExtra(Intent.EXTRA_STREAM, contentUri)
-                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                    }
-                    context.startActivity(Intent.createChooser(intent, "Send sync file"))
-                }
-            }
-        }
-    }
 
     fun loadDuplicates() {
         viewModel.loadDuplicateCandidates { list ->
@@ -148,7 +109,6 @@ fun SettingsScreen(
             showDuplicates = true
         }
     }
-    val deviceRole = settings.deviceRole ?: "MAIN"
 
     val restoreLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocument()
@@ -286,67 +246,21 @@ fun SettingsScreen(
             }
         }
 
-        // Sync & devices card (Phase 4)
+        // Duplicate review (kept when phone-to-phone sync was removed)
         SettingsCard {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                CardIcon(Icons.Filled.Refresh)
+                CardIcon(Icons.Filled.People)
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
-                    Text("Sync & devices", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
+                    Text("Possible duplicates", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
                     Text(
-                        if (deviceRole == "TEAM") {
-                            val locName = locations.firstOrNull { it.uuid == settings.assignedLocationUuid }?.name ?: "No location assigned"
-                            "Team phone · $locName" + if (!settings.teamBaselineLoaded) " · needs main data" else ""
-                        } else "Main phone · master records",
+                        "People with the same name or phone can be combined into one record.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
             }
-            Spacer(Modifier.height(10.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                SelectableChip("Main phone", selected = deviceRole != "TEAM") { viewModel.setDeviceRole("MAIN") }
-                SelectableChip("Team phone", selected = deviceRole == "TEAM") { viewModel.setDeviceRole("TEAM") }
-            }
-            if (deviceRole == "TEAM") {
-                Spacer(Modifier.height(8.dp))
-                Text("Assigned location", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
-                HorizontalChipRow {
-                    for (loc in locations) {
-                        SelectableChip(loc.name, selected = settings.assignedLocationUuid == loc.uuid) {
-                            viewModel.setAssignedLocation(loc.uuid)
-                        }
-                    }
-                }
-                if (!settings.teamBaselineLoaded) {
-                    Spacer(Modifier.height(6.dp))
-                    Text(
-                        "Load the main phone's data before taking attendance. Send any unsent changes first if this phone was reset.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.error
-                    )
-                }
-            }
-            Spacer(Modifier.height(10.dp))
-            Text(
-                "No internet is used. Send the file with Quick Share/Bluetooth, then import it on the other phone. Importing merges and never wipes data.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
             Spacer(Modifier.height(12.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                OutlinedButton(
-                    onClick = { sendSyncFile() },
-                    modifier = Modifier.weight(1f).heightIn(min = 50.dp),
-                    shape = RoundedCornerShape(14.dp)
-                ) { Text("Send sync file", fontWeight = FontWeight.Bold) }
-                OutlinedButton(
-                    onClick = { syncImportLauncher.launch(arrayOf("application/json", "text/plain", "*/*")) },
-                    modifier = Modifier.weight(1f).heightIn(min = 50.dp),
-                    shape = RoundedCornerShape(14.dp)
-                ) { Text("Import sync file", fontWeight = FontWeight.Bold) }
-            }
-            Spacer(Modifier.height(8.dp))
             OutlinedButton(
                 onClick = { loadDuplicates() },
                 modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp),
@@ -713,53 +627,6 @@ fun SettingsScreen(
             },
             dismissButton = {
                 TextButton(onClick = { showRestoreConfirm = false }) { Text("Cancel") }
-            }
-        )
-    }
-
-    if (showSyncConfirm && pendingSyncSummary != null) {
-        val summary = pendingSyncSummary!!
-        androidx.compose.material3.AlertDialog(
-            onDismissRequest = { showSyncConfirm = false },
-            title = { Text("Apply sync import?", color = MaterialTheme.colorScheme.primary) },
-            text = {
-                Column(Modifier.verticalScroll(rememberScrollState())) {
-                    Text(summary.describe(), style = MaterialTheme.typography.bodyMedium)
-                    if (!settings.hasFolder) {
-                        Spacer(Modifier.height(8.dp))
-                        Text(
-                            "No backup folder is set, so no safety backup will be written before importing. Continue anyway?",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.error
-                        )
-                    }
-                    if (summary.requiresBaselineRefresh) {
-                        Spacer(Modifier.height(8.dp))
-                        Text(
-                            "This refreshes this team phone from the main snapshot. Send unsent changes first if needed — a safety backup is written when a folder is selected.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.error
-                        )
-                    }
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = {
-                    showSyncConfirm = false
-                    pendingSyncUri?.let { uri ->
-                        viewModel.applySyncImport(uri) { }
-                    }
-                }) {
-                    Text(
-                        if (settings.hasFolder) "Apply import" else "Apply without backup",
-                        fontWeight = FontWeight.Bold,
-                        color = if (settings.hasFolder) MaterialTheme.colorScheme.primary
-                        else MaterialTheme.colorScheme.error
-                    )
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showSyncConfirm = false }) { Text("Cancel") }
             }
         )
     }

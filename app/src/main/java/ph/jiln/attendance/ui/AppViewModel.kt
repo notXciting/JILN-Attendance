@@ -311,59 +311,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    // ---------- Phase 4: sync & duplicate review ----------
-
-    fun setDeviceRole(role: String, assignedLocationUuid: String? = null) {
-        viewModelScope.launch {
-            repository.settingsRepository.setDeviceRole(role, assignedLocationUuid)
-            showMessage(if (role == "TEAM") "This phone is now a team phone." else "This phone is the main phone.")
-        }
-    }
-
-    fun setAssignedLocation(locationUuid: String) {
-        viewModelScope.launch {
-            repository.settingsRepository.setAssignedLocation(locationUuid)
-            showMessage("Assigned location updated.")
-        }
-    }
-
-    fun prepareSyncShare(callback: (File?, String?) -> Unit) {
-        viewModelScope.launch {
-            _busy.value = true
-            val result = runCatching {
-                withContext(Dispatchers.IO) { repository.writeSyncTempFile() }
-            }
-            _busy.value = false
-            result.onSuccess { file -> callback(file, null) }
-                .onFailure { error -> callback(null, error.message ?: "Could not prepare sync file.") }
-        }
-    }
-
-    fun summarizeSyncImport(uri: Uri, callback: (ph.jiln.attendance.data.SyncSummary?) -> Unit) {
-        viewModelScope.launch {
-            val summary = runCatching {
-                withContext(Dispatchers.IO) { repository.summarizeSyncImport(uri) }
-            }.getOrNull()
-            callback(summary)
-        }
-    }
-
-    fun applySyncImport(uri: Uri, callback: (ph.jiln.attendance.data.SyncSummary?) -> Unit) {
-        viewModelScope.launch {
-            _busy.value = true
-            val result = runCatching {
-                withContext(Dispatchers.IO) { repository.applySyncImport(uri) }
-            }
-            _busy.value = false
-            result.onSuccess { summary ->
-                showMessage("Sync applied.")
-                callback(summary)
-            }.onFailure { error ->
-                showMessage(error.message ?: "Sync import failed.")
-                callback(null)
-            }
-        }
-    }
+    // ---------- Duplicate review ----------
 
     fun loadDuplicateCandidates(callback: (List<Pair<Person, Person>>) -> Unit) {
         viewModelScope.launch {

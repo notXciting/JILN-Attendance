@@ -79,31 +79,9 @@ fun AttendanceScreen(
     onSelectionChange: (AttendanceSelection) -> Unit,
     onQuickAddGathering: (profileCode: String, gatheringUuid: String) -> Unit = { _, _ -> },
     onScanQr: (gatheringUuid: String) -> Unit = {},
-    onNewGathering: () -> Unit = {},
-    onOpenSettings: () -> Unit = {}
+    onNewGathering: () -> Unit = {}
 ) {
     val settings by viewModel.settings.collectAsState()
-    val gateSettings = settings
-    if (gateSettings?.deviceRole == "TEAM" &&
-        (!gateSettings.teamBaselineLoaded || gateSettings.needsMainRefresh)
-    ) {
-        Column(
-            modifier = Modifier.fillMaxSize().padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
-        ) {
-            Text("Attendance", style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.primary)
-            EmptyState(
-                title = "Load main phone data first",
-                message = "This is a team phone. Before recording attendance, go to Settings → Sync & devices, send any unsent changes if needed, then import the main phone's update file. This keeps people and QR codes from being created twice."
-            )
-            OutlinedButton(
-                onClick = onOpenSettings,
-                modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
-                shape = RoundedCornerShape(14.dp)
-            ) { Text("Open Settings → Sync & devices", fontWeight = FontWeight.Bold) }
-        }
-        return
-    }
     val members by viewModel.members.collectAsState()
     val attendance by viewModel.attendance.collectAsState()
     val gatherings by viewModel.gatherings.collectAsState()

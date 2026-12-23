@@ -699,161 +699,16 @@ class AppRepository(private val context: Context) {
         markDirtyAndScheduleBackup()
     }
 
-    // ---------- Phase 4: sync & duplicate review ----------
-
-    private suspend fun localFullSyncPayload(): SyncPayload {
-        seedDefaultsIfNeeded()
-        val current = settingsRepository.settings.first()
-        val role = current.deviceRole ?: "MAIN"
-        val epoch = settingsRepository.getOrCreateSyncEpoch()
-        return SyncPayload(
-            sourceDeviceId = deviceId(),
-            sourceDeviceName = when (role) {
-                "TEAM" -> current.assignedLocationUuid?.let { loc ->
-                    database.locationDao().getByUuid(loc)?.name?.let { "Team phone · $it" }
-                } ?: "Team phone"
-                else -> "Main phone"
-            },
-            sourceRole = role,
-            sourceAssignedLocationUuid = current.assignedLocationUuid,
-            syncEpoch = epoch,
-            locations = database.locationDao().getAllOnce(),
-            gatheringTypes = database.gatheringTypeDao().getAllOnce(),
-            people = database.personDao().getAllOnce(),
-            qrTokens = database.personQrTokenDao().getAllOnce(),
-            gatherings = database.gatheringDao().getAllOnce(),
-            attendance = database.attendanceDao().getAllOnce()
-        )
-    }
-
-    /** Export payload: main sends all; a team phone sends its own location's gatherings/attendance plus people/tokens. */
-    suspend fun buildSyncExportPayload(): SyncPayload {
-        val payload = localFullSyncPayload()
-        val current = settingsRepository.settings.first()
-        if (payload.sourceRole == "TEAM" && current.assignedLocationUuid != null) {
-            val loc = current.assignedLocationUuid
-            val allowedGatherings = payload.gatherings.filter { it.locationUuid == loc }
-            val allowedIds = allowedGatherings.map { it.uuid }.toSet()
-            return payload.copy(
-                gatherings = allowedGatherings,
-                attendance = payload.attendance.filter { it.gatheringUuid in allowedIds }
-            )
-        }
-        return payload
-    }
-
-    suspend fun writeSyncTempFile(): File {
-        val payload = buildSyncExportPayload()
-        val json = SyncCodec.build(payload)
-        val dir = File(context.cacheDir, "shared_reports")
-        if (!dir.exists()) dir.mkdirs()
-        val stamp = java.time.LocalDateTime.now()
-            .format(java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd_HHmmss"))
-        val role = payload.sourceRole.lowercase()
-        val file = File(dir, "JILN_Sync_${role}_$stamp.json")
-        file.writeText(json)
-        return file
-    }
-
-    private suspend fun mergeSyncText(text: String): SyncMergeOutcome {
-        val incoming = SyncCodec.parse(text)
-        val local = localFullSyncPayload()
-        val current = settingsRepository.settings.first()
-        return SyncMerger.merge(
-            local = local,
-            incoming = incoming,
-            nowMillis = System.currentTimeMillis(),
-            currentRole = current.deviceRole ?: "MAIN",
-            localAssignedLocationUuid = current.assignedLocationUuid,
-            localEpoch = current.syncEpoch,
-            localBaselineLoaded = current.teamBaselineLoaded
-        )
-    }
-
-    suspend fun summarizeSyncImport(uri: Uri): SyncSummary =
-        mergeSyncText(FolderAccess.readText(context, uri)).summary
-
-    private suspend fun replaceFromSync(payload: SyncPayload) {
-        database.withTransaction {
-            database.attendanceDao().deleteAll()
-            database.personQrTokenDao().deleteAll()
-            database.gatheringDao().deleteAll()
-            database.personDao().deleteAll()
-            database.gatheringTypeDao().deleteAll()
-            database.locationDao().deleteAll()
-            database.locationDao().insertAll(payload.locations)
-            database.gatheringTypeDao().insertAll(payload.gatheringTypes)
-            database.personDao().insertAll(payload.people)
-            database.personQrTokenDao().insertAll(payload.qrTokens)
-            database.gatheringDao().insertAll(payload.gatherings)
-            database.attendanceDao().insertAll(payload.attendance)
-        }
-    }
-
-    /** Applies a sync file as a MERGE (never wipes missing records). */
-    suspend fun applySyncImport(uri: Uri): SyncSummary {
-        val text = FolderAccess.readText(context, uri)
-        val current = settingsRepository.settings.first()
-        val outcome = mergeSyncText(text)
-        val summary = outcome.summary
-        val role = current.deviceRole ?: "MAIN"
-        // R4: a safety backup is mandatory before any change when a folder is
-        // set; if it fails, the import aborts and nothing is modified.
-        SyncImportGuard.withSafetyBackup(
-            hasFolder = current.hasFolder,
-            writeBackup = { writeBackupNow() }
-        ) {
-            if (summary.requiresBaselineRefresh && role == "TEAM") {
-                // Main phone was restored/reset (or this is a fresh team phone):
-                // replace the local synced baseline with main's snapshot.
-                val baseline = SyncMerger.baselineRefreshData(outcome.incomingRaw, current.assignedLocationUuid)
-                replaceFromSync(baseline)
-                settingsRepository.setSyncMeta(
-                    epoch = baseline.syncEpoch,
-                    baselineLoaded = true,
-                    needsRefresh = false
-                )
-            } else {
-                replaceFromSync(outcome.merged)
-                if (role == "MAIN") settingsRepository.getOrCreateSyncEpoch()
-                if (role == "TEAM" && outcome.incomingRaw.sourceRole == "MAIN") {
-                    settingsRepository.setSyncMeta(
-                        epoch = outcome.merged.syncEpoch,
-                        baselineLoaded = true,
-                        needsRefresh = false
-                    )
-                }
-            }
-        }
-        // Never reuse own vector counters seen in imported records.
-        val device = deviceId()
-        val maxOwn = listOf(
-            outcome.merged.locations, outcome.merged.people, outcome.merged.qrTokens,
-            outcome.merged.gatherings, outcome.merged.attendance
-        ).flatMap { list ->
-            list.flatMap { item ->
-                (item as? Person)?.versionMap?.entries.orEmpty() +
-                    (item as? Location)?.versionMap?.entries.orEmpty() +
-                    (item as? Gathering)?.versionMap?.entries.orEmpty() +
-                    (item as? AttendanceRecord)?.versionMap?.entries.orEmpty() +
-                    (item as? PersonQrToken)?.versionMap?.entries.orEmpty() +
-                    (item as? GatheringType)?.versionMap?.entries.orEmpty()
-            }
-        }.filter { it.key == device }.maxOfOrNull { it.value } ?: 0L
-        settingsRepository.raiseLocalCounter(maxOwn)
-        dirty.set(true)
-        scheduleAutoBackup()
-        return summary
-    }
+    // ---------- Duplicate review ----------
 
     suspend fun duplicateCandidates(): List<Pair<Person, Person>> =
-        SyncMerger.duplicateCandidates(database.personDao().getActiveOnce())
+        DuplicateDetection.candidates(database.personDao().getActiveOnce())
 
     /**
      * Combines a confirmed duplicate into [survivorUuid]: reassigns QR
      * tokens and attendance history (merging duplicate marks for the same
      * gathering), tombstones the duplicate with mergedIntoUuid so later
-     * sync files using the old id are redirected.
+     * imports or restores using the old id are redirected.
      */
     suspend fun combinePeople(survivorUuid: String, duplicateUuid: String) {
         if (survivorUuid == duplicateUuid) return
@@ -969,7 +824,6 @@ class AppRepository(private val context: Context) {
     }
 
     suspend fun snapshotPayload(): BackupPayload {
-        val epoch = settingsRepository.getOrCreateSyncEpoch()
         return BackupPayload(
             version = BackupManager.CURRENT_VERSION,
             locations = database.locationDao().getAllOnce(),
@@ -977,8 +831,7 @@ class AppRepository(private val context: Context) {
             people = database.personDao().getAllOnce(),
             qrTokens = database.personQrTokenDao().getAllOnce(),
             gatherings = database.gatheringDao().getAllOnce(),
-            attendance = database.attendanceDao().getAllOnce(),
-            syncEpoch = epoch
+            attendance = database.attendanceDao().getAllOnce()
         )
     }
 
@@ -1031,10 +884,7 @@ class AppRepository(private val context: Context) {
     /**
      * Replaces all current data with the backup contents. A safety backup of
      * the current data is written first when a folder is available.
-     * Device identity/role/assignment are local-only and never overwritten.
-     * On the main device a restore mints a new sync epoch (Phase 4 will use
-     * it to reject stale team files); on a team device it requires a fresh
-     * main baseline before recording again.
+     * Device identity and settings that are not in the backup stay local.
      */
     suspend fun restoreFromUri(uri: Uri) {
         val text = backupManager.readBackupFile(uri)
@@ -1085,18 +935,6 @@ class AppRepository(private val context: Context) {
             .filter { it.key == device }.maxOfOrNull { it.value } ?: 0L
         settingsRepository.raiseLocalCounter(maxOwn)
 
-        // Restore/epoch handling (Phase 1 records the state; Phase 4 enforces
-        // the full team refresh / stale-file rejection UI).
-        val role = settingsRepository.settings.first().deviceRole
-        if (role == "TEAM") {
-            settingsRepository.setSyncMeta(
-                epoch = payload.syncEpoch,
-                baselineLoaded = false,
-                needsRefresh = true
-            )
-        } else {
-            settingsRepository.regenerateSyncEpoch()
-        }
         dirty.set(true)
         scheduleAutoBackup()
     }

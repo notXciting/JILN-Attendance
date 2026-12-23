@@ -39,7 +39,6 @@ data class BackupPayload(
     val qrTokens: List<PersonQrToken>,
     val gatherings: List<Gathering>,
     val attendance: List<AttendanceRecord>,
-    val syncEpoch: String? = null,
     val settings: BackupSettings? = null
 )
 

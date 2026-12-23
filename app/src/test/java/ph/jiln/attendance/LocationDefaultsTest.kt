@@ -8,39 +8,28 @@ import ph.jiln.attendance.data.Location
 import ph.jiln.attendance.data.SyncIds
 import ph.jiln.attendance.ui.LocationDefaults
 
-/** R7: a Team phone starts on its assigned location; a manual pick always wins. */
+/** A phone picks Main Church by default; a manual pick always wins. */
 class LocationDefaultsTest {
 
     private val main = Location(uuid = SyncIds.mainChurchUuid, name = "Main Church", isMainChurch = true, sortOrder = 0)
     private val topas = Location(uuid = SyncIds.topasSogodUuid, name = "Topas Sogod", sortOrder = 1)
     private val locations = listOf(main, topas)
 
-    private fun settings(role: String?, assigned: String?) = AppSettings(
-        deviceRole = role,
-        assignedLocationUuid = assigned
-    )
+    private val settings = AppSettings()
 
     @Test
-    fun teamPhoneDefaultsToItsAssignedLocation() {
+    fun defaultsToMainChurch() {
+        assertEquals(
+            SyncIds.mainChurchUuid,
+            LocationDefaults.defaultLocationUuid(locations, settings)
+        )
+    }
+
+    @Test
+    fun firstLocationWhenNoneIsMarkedMainChurch() {
         assertEquals(
             SyncIds.topasSogodUuid,
-            LocationDefaults.defaultLocationUuid(locations, settings("TEAM", SyncIds.topasSogodUuid))
-        )
-    }
-
-    @Test
-    fun mainPhoneDefaultsToMainChurchEvenWithAnAssignedLocation() {
-        assertEquals(
-            SyncIds.mainChurchUuid,
-            LocationDefaults.defaultLocationUuid(locations, settings("MAIN", SyncIds.topasSogodUuid))
-        )
-    }
-
-    @Test
-    fun teamPhoneWithAMissingAssignedLocationFallsBackToMainChurch() {
-        assertEquals(
-            SyncIds.mainChurchUuid,
-            LocationDefaults.defaultLocationUuid(locations, settings("TEAM", "deleted-location"))
+            LocationDefaults.defaultLocationUuid(listOf(topas), settings)
         )
     }
 
@@ -48,23 +37,23 @@ class LocationDefaultsTest {
     fun noDefaultBeforeSettingsLoad() {
         // The screen must wait instead of settling on Main Church first.
         assertNull(LocationDefaults.defaultLocationUuid(locations, null))
-        assertNull(LocationDefaults.defaultLocationUuid(emptyList(), settings("TEAM", SyncIds.topasSogodUuid)))
+        assertNull(LocationDefaults.defaultLocationUuid(emptyList(), settings))
     }
 
     @Test
     fun manualPickIsKeptOverTheDefault() {
         assertEquals(
-            SyncIds.mainChurchUuid,
+            SyncIds.topasSogodUuid,
             LocationDefaults.resolveSelection(
-                selectedUuid = SyncIds.mainChurchUuid,
+                selectedUuid = SyncIds.topasSogodUuid,
                 locations = locations,
-                settings = settings("TEAM", SyncIds.topasSogodUuid)
+                settings = settings
             )
         )
-        // Nothing picked yet: the assigned default fills in.
+        // Nothing picked yet: the default fills in.
         assertEquals(
-            SyncIds.topasSogodUuid,
-            LocationDefaults.resolveSelection(null, locations, settings("TEAM", SyncIds.topasSogodUuid))
+            SyncIds.mainChurchUuid,
+            LocationDefaults.resolveSelection(null, locations, settings)
         )
     }
 }

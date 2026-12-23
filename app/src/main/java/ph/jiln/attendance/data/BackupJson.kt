@@ -11,7 +11,7 @@ import java.time.LocalDate
  *
  * v2 format:
  * { "app": "JILNAttendance", "version": 2, "exportedAt": <epochMillis>,
- *   "syncEpoch": "<uuid>", "locations": [...], "gatheringTypes": [...],
+ *   "locations": [...], "gatheringTypes": [...],
  *   "people": [...], "qrTokens": [...], "gatherings": [...],
  *   "attendance": [...], "settings": { ... } }
  *
@@ -30,7 +30,6 @@ internal object BackupJson {
         root.put("version", CURRENT_VERSION)
         root.put("exportedAt", System.currentTimeMillis())
         root.put("exportedAtIso", Instant.now().toString())
-        payload.syncEpoch?.let { root.put("syncEpoch", it) }
 
         val locationArray = JSONArray()
         for (loc in payload.locations) {
@@ -340,7 +339,6 @@ internal object BackupJson {
             qrTokens = tokens,
             gatherings = gatherings,
             attendance = attendance,
-            syncEpoch = root.optStringOrNull("syncEpoch"),
             settings = settings
         )
     }
@@ -439,7 +437,6 @@ internal object BackupJson {
             qrTokens = tokens,
             gatherings = gatheringsByDate.values.toList(),
             attendance = attendance,
-            syncEpoch = null,
             settings = settings
         )
     }

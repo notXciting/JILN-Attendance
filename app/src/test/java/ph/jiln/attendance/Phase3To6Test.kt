@@ -17,9 +17,7 @@ import ph.jiln.attendance.data.PersonStatus
 import ph.jiln.attendance.data.Profile
 import ph.jiln.attendance.data.QrTokens
 import ph.jiln.attendance.data.ReportPresetCodec
-import ph.jiln.attendance.data.SyncCodec
-import ph.jiln.attendance.data.SyncMerger
-import ph.jiln.attendance.data.SyncPayload
+import ph.jiln.attendance.data.DuplicateDetection
 import ph.jiln.attendance.data.SyncIds
 import ph.jiln.attendance.data.VersionVector
 import ph.jiln.attendance.export.AttendanceSheetBuilder
@@ -65,21 +63,6 @@ class Phase3To6Test {
 
     private fun meta(p: Person, vv: Map<String, Long> = mapOf("dev-a" to 1L), updated: Long = 100L) = p.copy(
         updatedAt = updated, updatedByDevice = "dev-a", versionVector = VersionVector.encode(vv)
-    )
-
-    private fun syncPayload(
-        people: List<Person> = emptyList(),
-        attendance: List<AttendanceRecord> = emptyList(),
-        gatherings: List<Gathering> = emptyList(),
-        tokens: List<PersonQrToken> = emptyList(),
-        sourceRole: String = "MAIN",
-        assigned: String? = null,
-        epoch: String = "epoch-1"
-    ) = SyncPayload(
-        sourceDeviceId = "source-dev", sourceDeviceName = "Phone",
-        sourceRole = sourceRole, sourceAssignedLocationUuid = assigned, syncEpoch = epoch,
-        locations = listOf(mainLoc, extLoc), gatheringTypes = listOf(sundayType, prayerType),
-        people = people, qrTokens = tokens, gatherings = gatherings, attendance = attendance
     )
 
     // --------------------------------------------------------- Phase 3 guests
@@ -133,121 +116,7 @@ class Phase3To6Test {
         assertTrue(guestTable!!.rows.any { it[0] == "Guest One" })
     }
 
-    // --------------------------------------------------------- Phase 4 sync
-
-    @Test
-    fun syncCodecRoundTripsAndIsIdempotentOnReimport() {
-        val p = meta(member("p1", "Maria Santon"))
-        val g = gathering(SyncIds.sundayGatheringUuid(SyncIds.mainChurchUuid, LocalDate.of(2026, 12, 6).toEpochDay()), SyncIds.mainChurchUuid, LocalDate.of(2026, 12, 6))
-        val a = att(SyncIds.attendanceUuid("p1", g.uuid), "p1", g.uuid)
-        val payload = syncPayload(people = listOf(p), gatherings = listOf(g), attendance = listOf(a))
-        val decoded = SyncCodec.parse(SyncCodec.build(payload))
-        assertEquals("Maria Santon", decoded.people.single().name)
-        assertEquals(a.uuid, decoded.attendance.single().uuid)
-        // Importing into an empty DB then again: second import is a no-op.
-        val first = SyncMerger.merge(
-            syncPayload(), decoded, 10_000L, "MAIN", null, "epoch-1", true
-        )
-        assertEquals(1, first.summary.addedPeople)
-        assertEquals(1, first.summary.addedAttendance)
-        val second = SyncMerger.merge(
-            first.merged.copy(sourceDeviceId = "local"), decoded, 20_000L, "MAIN", null, "epoch-1", true
-        )
-        assertEquals(0, second.summary.addedPeople)
-        assertEquals(0, second.summary.updatedPeople)
-        assertEquals(0, second.summary.addedAttendance)
-        assertTrue(second.summary.conflicts.isEmpty())
-    }
-
-    @Test
-    fun identicalConcurrentRecordsJoinSilently() {
-        val pA = meta(member("p1", "Same Person"), mapOf("dev-a" to 1L), 100L)
-        val pB = meta(member("p1", "Same Person"), mapOf("dev-b" to 2L), 200L)
-        val incoming = syncPayload(people = listOf(pB))
-        val outcome = SyncMerger.merge(
-            syncPayload(people = listOf(pA)), incoming, 1_000L, "MAIN", null, "epoch-1", true
-        )
-        assertTrue(outcome.summary.conflicts.isEmpty())
-        assertEquals(mapOf("dev-a" to 1L, "dev-b" to 2L), outcome.merged.people.single().versionMap)
-    }
-
-    @Test
-    fun concurrentPersonConflictResolvesNewestAndListsConflict() {
-        val local = meta(member("p1", "Old Name"), mapOf("dev-a" to 1L), 100L)
-        val incoming = meta(member("p1", "New Name"), mapOf("dev-b" to 1L), 200L)
-        val outcome = SyncMerger.merge(
-            syncPayload(people = listOf(local)), syncPayload(people = listOf(incoming)),
-            1_000L, "MAIN", null, "epoch-1", true
-        )
-        assertEquals("New Name", outcome.merged.people.single().name)
-        assertEquals(1, outcome.summary.updatedPeople)
-        assertTrue(outcome.summary.conflicts.isEmpty())
-        val conflict = outcome.summary.personConflicts.single()
-        assertEquals("New Name", conflict.personName)
-        assertTrue(conflict.keptIncoming)
-        val nameField = conflict.fields.first { it.field == "Name" }
-        assertEquals("New Name", nameField.kept)
-        assertEquals("Old Name", nameField.lost)
-    }
-
-    @Test
-    fun tombstonedAttendanceIsNotRevivedByStaleFile() {
-        val g = gathering("g1", SyncIds.mainChurchUuid, LocalDate.of(2026, 12, 6))
-        val activeOld = att("a1", "p1", "g1", deleted = null)
-        val deletedNew = activeOld.copy(
-            deletedAt = 500L, updatedAt = 500L,
-            versionVector = VersionVector.encode(mapOf("dev-a" to 2L))
-        )
-        val outcome = SyncMerger.merge(
-            syncPayload(gatherings = listOf(g), attendance = listOf(deletedNew)),
-            syncPayload(gatherings = listOf(g), attendance = listOf(activeOld)),
-            1_000L, "MAIN", null, "epoch-1", true
-        )
-        assertEquals(true, outcome.merged.attendance.single().deletedAt != null)
-    }
-
-    @Test
-    fun teamImportDoesNotAcceptOtherLocationsAttendance() {
-        val locG = gathering("g-ext", SyncIds.topasSogodUuid, LocalDate.of(2026, 12, 6))
-        val locMainG = gathering("g-main", SyncIds.mainChurchUuid, LocalDate.of(2026, 12, 6))
-        val incoming = syncPayload(
-            people = listOf(meta(member("p1", "Person"))),
-            gatherings = listOf(locG, locMainG),
-            attendance = listOf(att("a1", "p1", "g-ext"), att("a2", "p1", "g-main"))
-        )
-        // Main phone importing a team phone file assigned to Topas Sogod.
-        val teamFile = incoming.copy(sourceRole = "TEAM", sourceAssignedLocationUuid = SyncIds.topasSogodUuid)
-        val outcome = SyncMerger.merge(
-            syncPayload(), teamFile, 1_000L, "MAIN", null, "epoch-1", true
-        )
-        assertEquals(1, outcome.merged.attendance.size)
-        assertEquals(SyncIds.topasSogodUuid, outcome.merged.gatherings.first { it.uuid == outcome.merged.attendance.single().gatheringUuid }.locationUuid)
-    }
-
-    @Test
-    fun laterFileUsingMergedPersonIdIsRedirectedToSurvivor() {
-        val survivor = meta(member("survivor", "Maria Santos"))
-        val duplicateTombstone = meta(member("duplicate", "Maria S.")).copy(
-            deletedAt = 300L, mergedIntoUuid = "survivor",
-            versionVector = VersionVector.encode(mapOf("dev-a" to 2L))
-        )
-        val g = gathering("g1", SyncIds.mainChurchUuid, LocalDate.of(2026, 12, 6))
-        val local = syncPayload(
-            people = listOf(survivor, duplicateTombstone),
-            gatherings = listOf(g)
-        )
-        // A stale team file still uses the old duplicate person UUID.
-        val incoming = syncPayload(
-            people = listOf(meta(member("duplicate", "Maria S."))),
-            gatherings = listOf(g),
-            attendance = listOf(att("old-att", "duplicate", "g1"))
-        )
-        val outcome = SyncMerger.merge(local, incoming, 1_000L, "MAIN", null, "epoch-1", true)
-        val canonical = SyncIds.attendanceUuid("survivor", "g1")
-        assertTrue(outcome.merged.attendance.any { it.uuid == canonical && it.personUuid == "survivor" })
-        assertFalse(outcome.merged.people.any { it.uuid == "duplicate" && it.deletedAt == null })
-        assertTrue(outcome.summary.redirectedFromMergedPeople > 0)
-    }
+    // ------------------------------------------------------- Duplicate review
 
     @Test
     fun duplicateCandidatesFlagLikelyDuplicates() {
@@ -256,7 +125,7 @@ class Phase3To6Test {
             meta(member("p2", "maria santos")),
             meta(member("p3", "Unique Person"))
         )
-        val pairs = SyncMerger.duplicateCandidates(people)
+        val pairs = DuplicateDetection.candidates(people)
         assertEquals(1, pairs.size)
         assertEquals(setOf("p1", "p2"), setOf(pairs[0].first.uuid, pairs[0].second.uuid))
     }

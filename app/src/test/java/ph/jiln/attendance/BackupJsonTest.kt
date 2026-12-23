@@ -59,8 +59,7 @@ class BackupJsonTest {
         people = people,
         qrTokens = tokens,
         gatherings = gatherings,
-        attendance = attendance,
-        syncEpoch = "epoch-1"
+        attendance = attendance
     )
 
     @Test
@@ -89,7 +88,6 @@ class BackupJsonTest {
             BackupJson.build(payload(listOf(ana, old), listOf(token, retired), listOf(gathering), listOf(mark)), settings)
         )
 
-        assertEquals("epoch-1", parsed.syncEpoch)
         assertEquals(2, parsed.people.size)
         val parsedAna = parsed.people.first { it.uuid == "p-1" }
         assertEquals(Profile.FT, parsedAna.secondaryProfileEnum)
