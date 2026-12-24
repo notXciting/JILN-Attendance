@@ -30,9 +30,6 @@ sample_export/
 /JILN LOGO_TBG_LS.png
 /JILN_Attendance_Sheet.docx
 
-# Agent tooling state (CommandCode taste files etc.)
-.commandcode/
-
 # OS noise
 .DS_Store
 Thumbs.db
