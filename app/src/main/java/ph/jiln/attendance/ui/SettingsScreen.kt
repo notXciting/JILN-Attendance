@@ -84,7 +84,8 @@ fun SettingsScreen(
     onChooseFolder: () -> Unit,
     onOpenAppearance: () -> Unit = {},
     onOpenGatheringTypes: () -> Unit = {},
-    onOpenGatherings: () -> Unit = {}
+    onOpenGatherings: () -> Unit = {},
+    onOpenBackups: () -> Unit = {}
 ) {
     val members by viewModel.members.collectAsState()
     val attendance by viewModel.attendance.collectAsState()
@@ -95,11 +96,6 @@ fun SettingsScreen(
     val settings = settingsOrNull ?: ph.jiln.attendance.data.AppSettings()
     val busy by viewModel.busy.collectAsState()
 
-    var backups by remember { mutableStateOf<List<BackupFileInfo>>(emptyList()) }
-    var pendingRestoreUri by remember { mutableStateOf<Uri?>(null) }
-    var pendingSummary by remember { mutableStateOf<BackupSummary?>(null) }
-    var restoreName by remember { mutableStateOf("") }
-    var showRestoreConfirm by remember { mutableStateOf(false) }
     var refreshTick by remember { mutableStateOf(0) }
     var duplicatePairs by remember { mutableStateOf<List<Pair<Person, Person>>>(emptyList()) }
     var showDuplicates by remember { mutableStateOf(false) }
@@ -114,31 +110,20 @@ fun SettingsScreen(
         }
     }
 
-    val restoreLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.OpenDocument()
-    ) { uri ->
-        if (uri != null) {
-            pendingRestoreUri = uri
-            restoreName = uri.lastPathSegment?.substringAfterLast('/') ?: "Selected backup"
-            // Load summary asynchronously through the ViewModel surface.
-            viewModel.summarizePendingRestore(uri) { summary ->
-                pendingSummary = summary
-                showRestoreConfirm = true
-            }
-        }
-    }
-
-    LaunchedEffect(settings.folderUriString, settings.lastBackupAt, settings.keepBackups, refreshTick) {
-        val uri = settings.folderUriString
-        backups = if (uri == null) emptyList() else viewModel.listBackups(uri)
-    }
     var folderAccess by remember { mutableStateOf<FolderAccessState?>(null) }
     LaunchedEffect(settings.folderUriString, refreshTick) {
         folderAccess = if (settings.folderUriString == null) FolderAccessState.NO_FOLDER
         else viewModel.folderAccessState()
     }
 
-    val distinctSundays = remember(gatherings) { gatherings.map { it.dateEpochDay }.toSet().size }
+    // Only Sundays (gathering dates) that actually have attendance recorded.
+    val distinctSundays = remember(attendance, gatherings) {
+        val dayByGathering = gatherings.associate { it.uuid to it.dateEpochDay }
+        attendance.filter { it.deletedAt == null }
+            .mapNotNull { dayByGathering[it.gatheringUuid] }
+            .toSet()
+            .size
+    }
     val activeCount = members.count { !it.isArchived }
 
     Column(
@@ -326,87 +311,15 @@ fun SettingsScreen(
             }
         }
 
-        // ---- Restore and recent backups ---------------------------------------
-        JilnCard {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                IconTile(
-                    icon = Icons.Filled.Restore,
-                    container = MaterialTheme.colorScheme.surfaceVariant,
-                    tint = MaterialTheme.colorScheme.primary
-                )
-                Spacer(Modifier.width(12.dp))
-                Column(Modifier.weight(1f)) {
-                    Text("Restore", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
-                    Text(
-                        "Replace all current data from a backup file.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            }
-            Spacer(Modifier.height(12.dp))
-            JilnSecondaryButton(
-                text = "Restore from a backup file",
+        // ---- Backups page (restore, recent backups, share, password) ---------
+        JilnCard(padding = 0.dp) {
+            SettingsRow(
                 icon = Icons.Filled.Restore,
-                onClick = { restoreLauncher.launch(arrayOf("application/json", "text/plain", "*/*")) },
-                modifier = Modifier.fillMaxWidth()
+                title = "Backups & restore",
+                subtitle = "Restore, recent backups, share latest, password",
+                onClick = onOpenBackups
             )
-            Spacer(Modifier.height(14.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                SectionLabel("Recent backups", modifier = Modifier.weight(1f))
-                IconButton(onClick = { refreshTick++ }) {
-                    Icon(Icons.Filled.Refresh, contentDescription = "Refresh backup list", tint = MaterialTheme.colorScheme.primary)
-                }
-            }
-            if (!settings.hasFolder) {
-                Text(
-                    "Choose a backup folder to see recent backups here. You can still restore from any file using the button above.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            } else if (backups.isEmpty()) {
-                if (folderAccess == FolderAccessState.LOST) {
-                    Text(
-                        "Backups can't be listed: folder access was lost. Choose the folder again above.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.error
-                    )
-                } else {
-                    Text("No backups yet in this folder.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-            } else {
-                for (backup in backups.take(8)) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(JilnTokens.Radius.md))
-                            .clickable {
-                                pendingRestoreUri = backup.uri
-                                restoreName = backup.name
-                                viewModel.summarizePendingRestore(backup.uri) { summary ->
-                                    pendingSummary = summary
-                                    showRestoreConfirm = true
-                                }
-                            }
-                            .padding(vertical = 10.dp, horizontal = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(Icons.Filled.Backup, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
-                        Spacer(Modifier.width(10.dp))
-                        Column(Modifier.weight(1f)) {
-                            Text(backup.name, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold, maxLines = 1)
-                            Text(
-                                "${formatMillis(backup.lastModified)} · ${formatSize(backup.size)}",
-                                style = MaterialTheme.typography.bodySmall.tabular(),
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                        Text("Restore", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
-                    }
-                }
-            }
         }
-
         // ---- About -----------------------------------------------------------
         SectionLabel("About", Modifier.padding(start = 4.dp, top = 6.dp))
         JilnCard {
@@ -475,42 +388,6 @@ fun SettingsScreen(
             )
         }
         Spacer(Modifier.height(8.dp))
-    }
-
-    if (showRestoreConfirm) {
-        val summary = pendingSummary
-        androidx.compose.material3.AlertDialog(
-            onDismissRequest = { showRestoreConfirm = false },
-            title = { Text("Restore this backup?", color = MaterialTheme.colorScheme.primary) },
-            text = {
-                Column {
-                    Text(restoreName, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
-                    Spacer(Modifier.height(8.dp))
-                    if (summary != null) {
-                        Text("Members: ${summary.memberCount} (${summary.archivedCount} archived)")
-                        Text("Attendance records: ${summary.attendanceCount}")
-                        if (summary.exportedAtMillis > 0) {
-                            Text("Saved: ${formatMillis(summary.exportedAtMillis)}")
-                        }
-                        Spacer(Modifier.height(8.dp))
-                    }
-                    Text("This replaces ALL current members and attendance on this device. A safety backup of your current data will be saved first when a folder is selected. Appearance and backup settings saved in the backup file will also be applied.")
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = {
-                    showRestoreConfirm = false
-                    pendingRestoreUri?.let { uri ->
-                        viewModel.restoreFromUri(uri) { refreshTick++ }
-                    }
-                }) {
-                    Text("Restore", color = MaterialTheme.colorScheme.error, fontWeight = FontWeight.Bold)
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showRestoreConfirm = false }) { Text("Cancel") }
-            }
-        )
     }
 
     if (showDuplicates) {

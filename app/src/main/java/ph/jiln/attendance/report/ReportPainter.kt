@@ -213,19 +213,30 @@ class ReportPainter(
             drawCentered(canvas, document.title, PAGE_WIDTH / 2, y + 18f, paint(19f, NAVY_TEXT, bold = true))
         }
         y += 26f
+        // Subtitles wrap onto up to two centred lines (e.g. the long Follow-up
+        // subtitle) instead of being cut off at the page edge.
+        val subPaint = paint(
+            fittedTextSize(document.subtitle, 11.5f, 9f, CONTENT_W, bold = false),
+            MUTED
+        )
+        val subLayout = android.text.StaticLayout.Builder
+            .obtain(
+                document.subtitle, 0, document.subtitle.length,
+                android.text.TextPaint(subPaint), CONTENT_W.toInt()
+            )
+            .setAlignment(android.text.Layout.Alignment.ALIGN_CENTER)
+            .setIncludePad(false)
+            .setLineSpacing(0f, 1f)
+            .setMaxLines(2)
+            .setEllipsize(android.text.TextUtils.TruncateAt.END)
+            .build()
         if (canvas != null) {
-            // Long subtitles (e.g. Follow-up with location) shrink, then ellipsize.
-            val subPaint = paint(
-                fittedTextSize(document.subtitle, 11.5f, 9f, CONTENT_W, bold = false),
-                MUTED
-            )
-            drawCentered(
-                canvas,
-                ellipsize(document.subtitle, subPaint, CONTENT_W),
-                PAGE_WIDTH / 2, y + 12f, subPaint
-            )
+            canvas.save()
+            canvas.translate(MARGIN, y + 2f)
+            subLayout.draw(canvas)
+            canvas.restore()
         }
-        y += 16f
+        y += subLayout.height + 4f
         if (canvas != null) {
             drawCentered(canvas, generatedText, PAGE_WIDTH / 2, y + 10f, paint(9f, MUTED))
         }
@@ -422,7 +433,9 @@ class ReportPainter(
         val plotTop = top + 30f
         val plotBottom = top + 140f
         val plotH = plotBottom - plotTop
-        val maxValue = chart.values.maxOrNull() ?: 0.0
+        // Non-finite values (NaN) mark periods with nothing recorded: they get a
+        // label but no bar and no value text.
+        val maxValue = chart.values.filter { it.isFinite() }.maxOrNull() ?: 0.0
         val n = chart.values.size.coerceAtLeast(1)
         val slotW = CONTENT_W / n
         val barW = minOf(slotW * 0.55f, 54f)
@@ -433,16 +446,18 @@ class ReportPainter(
         canvas.drawLine(MARGIN, plotBottom, MARGIN + CONTENT_W, plotBottom, lp)
         chart.values.forEachIndexed { i, value ->
             val cx = MARGIN + slotW * i + slotW / 2
-            val frac = if (maxValue <= 0.0) 0f else (value / maxValue).toFloat()
-            val barH = plotH * frac
-            val isBest = maxValue > 0.0 && value == maxValue
-            val fill = paint(1f, if (isBest) GOLD else NAVY)
-            canvas.drawRoundRect(
-                RectF(cx - barW / 2, plotBottom - barH, cx + barW / 2, plotBottom),
-                4f, 4f, fill
-            )
-            val vText = formatChartValue(value)
-            canvas.drawText(vText, cx - valuePaint.measureText(vText) / 2, plotBottom - barH - 5f, valuePaint)
+            if (value.isFinite()) {
+                val frac = if (maxValue <= 0.0) 0f else (value / maxValue).toFloat()
+                val barH = plotH * frac
+                val isBest = maxValue > 0.0 && value == maxValue
+                val fill = paint(1f, if (isBest) GOLD else NAVY)
+                canvas.drawRoundRect(
+                    RectF(cx - barW / 2, plotBottom - barH, cx + barW / 2, plotBottom),
+                    4f, 4f, fill
+                )
+                val vText = formatChartValue(value)
+                canvas.drawText(vText, cx - valuePaint.measureText(vText) / 2, plotBottom - barH - 5f, valuePaint)
+            }
             val label = chart.labels.getOrElse(i) { "" }
             val ellipsized = ellipsize(label, labelPaint, slotW - 4f)
             canvas.drawText(ellipsized, cx - labelPaint.measureText(ellipsized) / 2, plotBottom + 14f, labelPaint)

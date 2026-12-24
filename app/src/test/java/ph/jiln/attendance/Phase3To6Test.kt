@@ -176,6 +176,31 @@ class Phase3To6Test {
     }
 
     @Test
+    fun overallCountsAndAveragesOnlyGatheringsWithAttendanceRecorded() {
+        val day = LocalDate.of(2026, 12, 6)
+        val recorded = gathering("g-main", SyncIds.mainChurchUuid, day)
+        val empty = gathering("g-ext", SyncIds.topasSogodUuid, day.plusDays(7))
+        val people = listOf(meta(member("m1", "Member One")), meta(member("m2", "Member Two")))
+        val attendance = listOf(att("a1", "m1", "g-main"), att("a2", "m2", "g-main"))
+        val spec = ReportSpec(
+            kind = ReportKind.OVERALL, overallPeriod = OverallPeriod.MONTHLY,
+            month = YearMonth.of(2026, 12),
+            gatheringTypeUuids = setOf(SyncIds.sundayServiceTypeUuid),
+            includeGuests = false
+        )
+        val doc = OverallReportBuilder.build(
+            spec, people, listOf(recorded, empty), listOf(mainLoc, extLoc),
+            listOf(sundayType, prayerType), attendance, 0L
+        )
+        val kpis = doc.sections.filterIsInstance<KpiSection>().first().items.associate { it.label to it.value }
+        // Seven days later is still December: both Sunday gatherings are in range,
+        // but only the one with attendance recorded is counted.
+        assertEquals("1", kpis["Gatherings"])
+        assertEquals("2.0", kpis["Average per gathering"])
+        assertEquals("2", kpis["Total attendance"])
+        assertTrue(doc.glossary.any { it.term == "Gatherings" && it.meaning.contains("have attendance recorded") })
+    }
+    @Test
     fun overallWeeklyYearlyCustomRangesResolve() {
         val weekly = ReportSpec(kind = ReportKind.OVERALL, overallPeriod = OverallPeriod.WEEKLY, sunday = LocalDate.of(2026, 12, 9))
         val (ws, we) = OverallReportBuilder.effectiveRange(weekly)

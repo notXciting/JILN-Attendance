@@ -81,6 +81,7 @@ sealed interface Route {
     data class ExportPreview(val period: ExportPeriod) : Route
     data object Appearance : Route
     data object GatheringTypes : Route
+    data object Backups : Route
     data object Gatherings : Route
     data class AttendanceGathering(val gatheringUuid: String) : Route
     data class ReportSetup(
@@ -308,7 +309,8 @@ fun AppRoot(viewModel: AppViewModel) {
                                             onChooseFolder = chooseFolder,
                                             onOpenAppearance = { push(Route.Appearance) },
                                             onOpenGatheringTypes = { push(Route.GatheringTypes) },
-                                            onOpenGatherings = { push(Route.Gatherings) }
+                                            onOpenGatherings = { push(Route.Gatherings) },
+                                            onOpenBackups = { push(Route.Backups) }
                                         )
                                     }
                                 }
@@ -359,6 +361,11 @@ fun AppRoot(viewModel: AppViewModel) {
                         is Route.Appearance -> AppearanceScreen(
                             viewModel = viewModel,
                             onBack = { pop() }
+                        )
+                        is Route.Backups -> BackupsScreen(
+                            viewModel = viewModel,
+                            onBack = { pop() },
+                            onChooseFolder = chooseFolder
                         )
                         is Route.GatheringTypes -> GatheringTypesScreen(viewModel = viewModel, onBack = { pop() })
                         is Route.Gatherings -> GatheringsScreen(

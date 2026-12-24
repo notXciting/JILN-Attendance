@@ -1,5 +1,19 @@
 package ph.jiln.attendance.ui
 
+import java.io.FileOutputStream
+import android.content.Context
+import ph.jiln.attendance.export.SheetRenderer
+import androidx.core.content.FileProvider
+import androidx.compose.material.icons.filled.Print
+import android.print.PrintManager
+import android.print.PrintDocumentInfo
+import android.print.PrintDocumentAdapter
+import android.print.PrintAttributes
+import android.print.PageRange
+import android.os.ParcelFileDescriptor
+import android.os.CancellationSignal
+import android.os.Bundle
+import android.content.Intent
 import android.graphics.BitmapFactory
 import android.graphics.Paint
 import android.graphics.Typeface
@@ -307,11 +321,11 @@ fun ExportScreen(
                 )
                 if (mode == ExportMode.WEEKLY) {
                     Row(
-                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         for (sunday in sundays) {
-                            WeekPill(
+                            WeekPill(modifier = Modifier.weight(1f), dense = true,
                                 caption = "Week ${DateUtils.weekColumn(sunday)}",
                                 main = DateUtils.formatSheetWeekShort(sunday),
                                 selected = sunday == weekSunday,
@@ -351,7 +365,7 @@ fun ExportScreen(
                     )
                     StatTile(
                         value = checkCount.toString(),
-                        label = if (mode == ExportMode.WEEKLY) "present" else "Sunday marks",
+                        label = if (mode == ExportMode.WEEKLY) "present" else "attendance records",
                         modifier = Modifier.weight(1f)
                     )
                 }
@@ -412,6 +426,19 @@ fun ExportScreen(
                 }
             }
 
+            val activeMemberCount = members.count { !it.isArchived && !it.isGuest }
+            if (rows.isEmpty()) {
+                StatusBanner(
+                    tone = BannerTone.INFO,
+                    title = if (activeMemberCount == 0) "No members to export" else "Nothing to export yet",
+                    message = if (activeMemberCount == 0) {
+                        "Add members in the Members tab first — a sheet lists the members who attended this period, so Export stays off until there is someone to list."
+                    } else {
+                        "No member has attendance recorded for this period. Mark attendance or pick another month or week to export a sheet."
+                    }
+                )
+            }
+
             JilnSecondaryButton(
                 text = "Preview sheet",
                 icon = Icons.Filled.Visibility,
@@ -422,7 +449,7 @@ fun ExportScreen(
             JilnPrimaryButton(
                 text = if (busy) "Exporting…" else "Export DOCX",
                 icon = if (busy) null else Icons.Filled.Description,
-                enabled = !busy,
+                enabled = !busy && rows.isNotEmpty(),
                 onClick = { viewModel.export(period) { fileName -> lastExported = fileName } },
                 modifier = Modifier.fillMaxWidth()
             )
@@ -472,6 +499,9 @@ fun ExportPreviewScreen(
     onBack: () -> Unit
 ) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val busy by viewModel.busy.collectAsState()
+    var preparedPdf by remember(period) { mutableStateOf<ByteArray?>(null) }
 
     var rows by remember { mutableStateOf<List<SheetRow>>(emptyList()) }
     LaunchedEffect(period) {
@@ -484,8 +514,41 @@ fun ExportPreviewScreen(
         runCatching {
             context.assets.open("logo_embedded.png").use { stream ->
                 BitmapFactory.decodeStream(stream)
-            }?.asImageBitmap()
+            }
         }.getOrNull()
+    }
+
+    fun printSheet() {
+        scope.launch {
+            val bytes = preparedPdf ?: runCatching { viewModel.sheetPdfBytes(period) }.getOrNull() ?: return@launch
+            preparedPdf = bytes
+            val manager = context.getSystemService(Context.PRINT_SERVICE) as? PrintManager ?: return@launch
+            manager.print(
+                period.fileName.removeSuffix(".docx") + ".pdf",
+                SheetPrintAdapter(bytes, pages.size),
+                PrintAttributes.Builder()
+                    .setMediaSize(PrintAttributes.MediaSize.NA_LETTER)
+                    .setColorMode(PrintAttributes.COLOR_MODE_COLOR)
+                    .setMinMargins(PrintAttributes.Margins.NO_MARGINS)
+                    .build()
+            )
+        }
+    }
+
+    fun shareSheet() {
+        scope.launch {
+            val file = viewModel.sheetShareFile(period) ?: return@launch
+            runCatching {
+                val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+                val intent = Intent(Intent.ACTION_SEND).apply {
+                    type = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+                    putExtra(Intent.EXTRA_STREAM, uri)
+                    putExtra(Intent.EXTRA_SUBJECT, file.name)
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                }
+                context.startActivity(Intent.createChooser(intent, "Share attendance sheet"))
+            }
+        }
     }
 
     DocumentPreviewScaffold(
@@ -494,7 +557,61 @@ fun ExportPreviewScreen(
         pageCount = pages.size,
         pagerState = pagerState,
         pageWidth = 936f,
-        pageHeight = 612f
+        pageHeight = 612f,
+        topActions = {
+            IconButton(onClick = { printSheet() }, enabled = rows.isNotEmpty() && !busy) {
+                Icon(
+                    Icons.Filled.Print,
+                    contentDescription = "Print sheet",
+                    tint = if (rows.isNotEmpty() && !busy) Color.White else JilnColors.ChromeDisabled
+                )
+            }
+        },
+        bottomBar = {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(JilnColors.Chrome)
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                OutlinedButton(
+                    onClick = { shareSheet() },
+                    enabled = rows.isNotEmpty() && !busy,
+                    modifier = Modifier.weight(1f),
+                    shape = RoundedCornerShape(JilnTokens.Radius.lg),
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White)
+                ) {
+                    Icon(Icons.Filled.Share, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Share", style = MaterialTheme.typography.labelLarge, maxLines = 1)
+                }
+                Button(
+                    onClick = { viewModel.export(period) },
+                    enabled = !busy && rows.isNotEmpty(),
+                    modifier = Modifier.weight(1.4f),
+                    shape = RoundedCornerShape(JilnTokens.Radius.lg),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.secondary,
+                        contentColor = MaterialTheme.colorScheme.onSecondary
+                    )
+                ) {
+                    if (busy) {
+                        CircularProgressIndicator(Modifier.size(18.dp), color = MaterialTheme.colorScheme.onSecondary, strokeWidth = 2.dp)
+                        Spacer(Modifier.width(8.dp))
+                    } else {
+                        Icon(Icons.Filled.Description, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                    }
+                    Text(
+                        if (busy) "Exporting…" else "Export DOCX",
+                        style = MaterialTheme.typography.labelLarge,
+                        maxLines = 1
+                    )
+                }
+            }
+        }
     ) { page ->
         val pageRows = pages.getOrElse(page) { emptyList() }
         val startNumber = page * AttendanceSheetBuilder.ROWS_PER_PAGE + 1
@@ -508,253 +625,61 @@ fun ExportPreviewScreen(
     }
 }
 
+/** Print adapter that hands the platform the same sheet PDF the preview draws. */
+private class SheetPrintAdapter(
+    private val bytes: ByteArray,
+    private val pageCount: Int
+) : PrintDocumentAdapter() {
+    override fun onLayout(
+        oldAttributes: PrintAttributes?,
+        newAttributes: PrintAttributes?,
+        cancellationSignal: CancellationSignal?,
+        callback: LayoutResultCallback,
+        extras: Bundle?
+    ) {
+        val info = PrintDocumentInfo.Builder("JILN_Attendance_Sheet.pdf")
+            .setContentType(PrintDocumentInfo.CONTENT_TYPE_DOCUMENT)
+            .setPageCount(pageCount.coerceAtLeast(1))
+            .build()
+        callback.onLayoutFinished(info, true)
+    }
+
+    override fun onWrite(
+        pages: Array<out PageRange>?,
+        destination: ParcelFileDescriptor?,
+        cancellationSignal: CancellationSignal?,
+        callback: WriteResultCallback
+    ) {
+        try {
+            FileOutputStream(destination!!.fileDescriptor).use { out -> out.write(bytes) }
+            callback.onWriteFinished(arrayOf(PageRange.ALL_PAGES))
+        } catch (e: Exception) {
+            callback.onWriteFailed(e.message)
+        }
+    }
+}
 
 // ---------------------------------------------------------------------------
-// Sheet drawing — mirrors the DOCX measurements (936 x 612 pt page)
+// Sheet drawing - mirrors the DOCX measurements (936 x 612 pt page)
 // ---------------------------------------------------------------------------
-
-// Shared with the DOCX template grid so preview and export always match.
-private val COLUMN_TWIPS = SHEET_COLUMN_TWIPS
 
 @Composable
 private fun SheetCanvas(
     rows: List<SheetRow>,
     period: ExportPeriod,
     startNumber: Int,
-    logoBitmap: ImageBitmap?,
+    logoBitmap: android.graphics.Bitmap?,
     modifier: Modifier = Modifier
 ) {
     Canvas(modifier = modifier) {
-        val isWeekly = period is ExportPeriod.Weekly
-        val weeklyPeriod = period as? ExportPeriod.Weekly
-        val scale = size.width / 936f
-        withTransform({ scale(scale, scale, Offset.Zero) }) {
-            val canvas = drawContext.canvas.nativeCanvas
-
-            fun paint(sizePt: Float, bold: Boolean = false, color: Color = Color.Black, align: Paint.Align = Paint.Align.LEFT): Paint =
-                Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                    this.textSize = sizePt
-                    this.color = color.toArgb()
-                    this.textAlign = align
-                    typeface = if (bold) Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
-                    else Typeface.SANS_SERIF
-                }
-
-            fun fillRect(x: Float, y: Float, w: Float, h: Float, color: Color) {
-                canvas.drawRect(x, y, x + w, y + h, paint(1f).apply { this.color = color.toArgb(); style = Paint.Style.FILL })
-            }
-
-            fun strokeRect(x: Float, y: Float, w: Float, h: Float) {
-                val p = paint(1f).apply {
-                    this.color = JilnColors.BorderBlue.toArgb()
-                    style = Paint.Style.STROKE
-                    strokeWidth = 0.6f
-                }
-                canvas.drawRect(x, y, x + w, y + h, p)
-            }
-
-            fun drawTextCentered(text: String, cx: Float, baseline: Float, sizePt: Float, bold: Boolean, color: Color) {
-                canvas.drawText(text, cx, baseline, paint(sizePt, bold, color, Paint.Align.CENTER))
-            }
-
-            fun drawTextLeft(text: String, x: Float, baseline: Float, sizePt: Float, bold: Boolean, color: Color) {
-                canvas.drawText(text, x, baseline, paint(sizePt, bold, color, Paint.Align.LEFT))
-            }
-
-            // Page
-            fillRect(0f, 0f, 936f, 612f, Color.White)
-
-            // Logo (docx render box: 334.88, 21.5, 266.25 x 51.75)
-            logoBitmap?.let { bmp ->
-                drawImage(
-                    image = bmp,
-                    dstOffset = androidx.compose.ui.unit.IntOffset(334, 21),
-                    dstSize = androidx.compose.ui.unit.IntSize(267, 52)
-                )
-            }
-
-            // Gold rule under logo
-            fillRect(34.56f, 77.18f, 866.98f, 1.44f, Color(0xFFD9BF6A))
-
-            // Period line
-            drawTextCentered(
-                period.heading,
-                468f, 94f, 13f, true, Color(0xFF001F5B)
-            )
-
-            // Column geometry
-            val colX = mutableListOf<Float>()
-            var acc = 36f
-            for (tw in COLUMN_TWIPS) {
-                colX += acc
-                acc += tw / 20f
-            }
-            val tableRight = acc
-            fun colCenter(i: Int): Float = colX[i] + COLUMN_TWIPS[i] / 40f
-            fun spanCenter(from: Int, to: Int): Float = (colX[from] + (colX[to] + COLUMN_TWIPS[to] / 20f)) / 2f
-
-            val header1Top = 101.66f
-            val header1H = 18.96f
-            val header2Top = header1Top + header1H
-            val header2H = 17.40f
-            val dataTop = header2Top + header2H
-            val dataRowH = 17.52f
-
-            // Header row 1 fill + merged borders
-            fillRect(36f, header1Top, tableRight - 36f, header1H, Color(0xFFD3DEEF))
-            val header1Spans = listOf(0 to 0, 1 to 1, 2 to 6, 7 to 7, 8 to 8, 9 to 9, 10 to 16)
-            for ((a, b) in header1Spans) {
-                val x2 = colX[b] + COLUMN_TWIPS[b] / 20f
-                strokeRect(colX[a], header1Top, x2 - colX[a], header1H)
-            }
-            val header1Baseline = header1Top + header1H / 2f + 3.2f
-            val navy = Color(0xFF0B1A3A)
-            drawTextCentered("NO.", colCenter(0), header1Baseline, 8f, true, navy)
-            drawTextCentered("NAME", colCenter(1), header1Baseline, 10f, true, navy)
-            drawTextCentered(
-                if (isWeekly) "ATTENDANCE" else "WEEK",
-                spanCenter(2, 6), header1Baseline - 1f, 8.5f, true, navy
-            )
-            drawTextCentered("CELLPHONE NO.", colCenter(7), header1Baseline, 8f, true, navy)
-            drawTextCentered("BIRTHDATE", colCenter(8), header1Baseline, 8f, true, navy)
-            drawTextCentered("AGE", colCenter(9), header1Baseline, 8f, true, navy)
-            drawTextCentered("PROFILE", spanCenter(10, 16), header1Baseline - 1f, 8.5f, true, navy)
-
-            // Header row 2
-            fillRect(36f, header2Top, tableRight - 36f, header2H, Color.White)
-            val subBaseline = header2Top + header2H / 2f + 3.2f
-            val weekRight = colX[6] + COLUMN_TWIPS[6] / 20f
-            if (isWeekly) {
-                fillRect(colX[2], header2Top, weekRight - colX[2], header2H, Color(0xFFE4EBF6))
-                drawTextCentered(
-                    weeklyPeriod?.shortWeekLabel ?: "",
-                    spanCenter(2, 6), subBaseline, 8f, true, navy
-                )
-            } else {
-                for (i in 2..6) {
-                    fillRect(colX[i], header2Top, COLUMN_TWIPS[i] / 20f, header2H, Color(0xFFE4EBF6))
-                    drawTextCentered((i - 1).toString(), colCenter(i), subBaseline, 8f, true, navy)
-                }
-            }
-            val profileLabels = listOf("M", "W", "YA", "KKB", "KIDS", "FT", "VISIT")
-            for (j in profileLabels.indices) {
-                val i = 10 + j
-                val fill = if (j >= 5) Color(0xFFF4EBC4) else Color(0xFFE4EBF6)
-                fillRect(colX[i], header2Top, COLUMN_TWIPS[i] / 20f, header2H, fill)
-                drawTextCentered(profileLabels[j], colCenter(i), subBaseline, 8f, true, navy)
-            }
-            for (i in 0..16) {
-                if (isWeekly && i in 3..6) continue
-                if (isWeekly && i == 2) {
-                    strokeRect(colX[2], header2Top, weekRight - colX[2], header2H)
-                } else {
-                    strokeRect(colX[i], header2Top, COLUMN_TWIPS[i] / 20f, header2H)
-                }
-            }
-
-            // Data rows (always 24 slots)
-            for (slot in 0 until AttendanceSheetBuilder.ROWS_PER_PAGE) {
-                val globalIndex = (startNumber - 1) + slot
-                val top = dataTop + slot * dataRowH
-                val baseline = top + dataRowH / 2f + 4f
-                val baseFill = if (globalIndex % 2 == 0) Color.White else Color(0xFFF7F9FC)
-                fillRect(36f, top, tableRight - 36f, dataRowH, baseFill)
-                fillRect(colX[0], top, COLUMN_TWIPS[0] / 20f, dataRowH, Color(0xFFEEF2F8))
-                val weekRight = colX[6] + COLUMN_TWIPS[6] / 20f
-                for (i in 0..16) {
-                    if (isWeekly && i in 3..6) continue
-                    if (isWeekly && i == 2) {
-                        strokeRect(colX[2], top, weekRight - colX[2], dataRowH)
-                    } else {
-                        strokeRect(colX[i], top, COLUMN_TWIPS[i] / 20f, dataRowH)
-                    }
-                }
-                drawTextCentered(
-                    (globalIndex + 1).toString(), colCenter(0), baseline, 11f, true, navy
-                )
-
-                val row = rows.getOrNull(slot) ?: continue
-                // Name with shrink-to-fit
-                val namePaint = paint(11f, false, Color.Black, Paint.Align.LEFT)
-                val maxNameW = COLUMN_TWIPS[1] / 20f - 10f
-                var nameSize = 11f
-                while (namePaint.measureText(row.name) > maxNameW && nameSize > 6.5f) {
-                    nameSize -= 0.5f
-                    namePaint.textSize = nameSize
-                }
-                val displayName = if (namePaint.measureText(row.name) > maxNameW) {
-                    var t = row.name
-                    while (t.isNotEmpty() && namePaint.measureText("$t…") > maxNameW) t = t.dropLast(1)
-                    "$t…"
-                } else row.name
-                canvas.drawText(displayName, colX[1] + 5f, baseline, namePaint)
-
-                if (isWeekly) {
-                    drawTextCentered("✓", spanCenter(2, 6), baseline, 12f, true, navy)
-                } else {
-                    for (week in row.attendedWeeks) {
-                        if (week in 1..5) {
-                            drawTextCentered("✓", colCenter(1 + week), baseline, 12f, true, navy)
-                        }
-                    }
-                }
-                if (row.phone.isNotEmpty()) {
-                    drawTextLeft(row.phone, colX[7] + 5f, baseline, 10f, false, Color.Black)
-                }
-                if (row.birthdateText.isNotEmpty()) {
-                    drawTextCentered(row.birthdateText, colCenter(8), baseline, 9.5f, false, Color.Black)
-                }
-                row.age?.let {
-                    drawTextCentered(it.toString(), colCenter(9), baseline, 10f, false, Color.Black)
-                }
-                drawTextCentered("✓", colCenter(10 + row.profile.ordinal), baseline, 12f, true, navy)
-                row.secondaryProfile?.let { secondary ->
-                    if (secondary != row.profile) {
-                        drawTextCentered("✓", colCenter(10 + secondary.ordinal), baseline, 12f, true, navy)
-                    }
-                }
-            }
-
-            // NOTES footer
-            val notesTop = dataTop + AttendanceSheetBuilder.ROWS_PER_PAGE * dataRowH + 6.64f
-            val lineH = 9.84f
-            fillRect(44.52f, notesTop, tableRight + 0.66f - 44.52f, lineH, Color(0xFFEEF2F8))
-            fillRect(44.52f, notesTop + lineH, tableRight + 0.66f - 44.52f, lineH, Color(0xFFEEF2F8))
-            fillRect(33.6f, notesTop, 3f, lineH * 2, Color(0xFF001F5B))
-
-            fun drawMixed(startX: Float, baseline: Float, segments: List<Pair<Boolean, String>>) {
-                var x = startX
-                for ((bold, text) in segments) {
-                    val p = paint(8.5f, bold, if (bold) navy else Color(0xFF1A1A1A), Paint.Align.LEFT)
-                    canvas.drawText(text, x, baseline, p)
-                    x += p.measureText(text)
-                }
-            }
-
-            drawMixed(
-                45.96f, notesTop + 7.6f,
-                listOf(
-                    true to "NOTES:  M",
-                    false to " = Adult Men (36yrs & Above)     ",
-                    true to "W",
-                    false to " = Adult Women (36yrs & above)     ",
-                    true to "YA",
-                    false to " = Young Adult (MEN & WOMEN 23-35yrs old)"
-                )
-            )
-            drawMixed(
-                45.96f, notesTop + lineH + 7.6f,
-                listOf(
-                    true to "KKB",
-                    false to " = Young People (13-22yrs old)     ",
-                    true to "KIDS",
-                    false to " = Children (3-12yrs old)     ",
-                    true to "FT",
-                    false to " = First Timer     ",
-                    true to "VISIT",
-                    false to " = Visitors"
-                )
-            )
+        SheetRenderer.drawPage(
+            canvas = drawContext.canvas.nativeCanvas,
+            widthPx = size.width,
+            rows = rows,
+            period = period,
+            startNumber = startNumber,
+            logo = logoBitmap
+        )
     }
 }
-}
+

@@ -1,5 +1,21 @@
 package ph.jiln.attendance.ui
 
+import androidx.compose.foundation.clickable
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.AnimatedVisibility
+import kotlinx.coroutines.launch
+import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.SnackbarResult
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
@@ -173,11 +189,20 @@ fun AttendanceScreen(
         }
     }
     val haptics = LocalHapticFeedback.current
+    val listState = rememberLazyListState()
+    val scope = rememberCoroutineScope()
+    val snackbarHostState = remember { SnackbarHostState() }
+    val calendarCollapsed by remember {
+        derivedStateOf {
+            listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 48
+        }
+    }
 
     Box(Modifier.fillMaxSize().imePadding()) {
         LazyColumn(
+            state = listState,
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 104.dp),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             item(key = "heading") {
@@ -193,11 +218,44 @@ fun AttendanceScreen(
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
-                    TextButton(onClick = onNewGathering) {
-                        Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(4.dp))
-                        Text("New gathering", style = MaterialTheme.typography.labelLarge)
+                }
+            }
+            // Action chips sit in the scrolling content (not floating), so
+            // Scan QR can never cover members while the list scrolls.
+            item(key = "actions") {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    if (selectedGatheringUuid != null) {
+                        AssistChip(
+                            onClick = { selectedGatheringUuid?.let { onScanQr(it) } },
+                            label = { Text("Scan QR", style = MaterialTheme.typography.labelLarge) },
+                            leadingIcon = { Icon(Icons.Filled.QrCodeScanner, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                            shape = RoundedCornerShape(JilnTokens.PillPercent),
+                            colors = AssistChipDefaults.assistChipColors(
+                                containerColor = MaterialTheme.colorScheme.primaryContainer,
+                                labelColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                                leadingIconContentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                            ),
+                            border = null,
+                            modifier = Modifier.heightIn(min = JilnTokens.Size.touchTarget)
+                        )
                     }
+                    AssistChip(
+                        onClick = onNewGathering,
+                        label = { Text("New gathering", style = MaterialTheme.typography.labelLarge) },
+                        leadingIcon = { Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                        shape = RoundedCornerShape(JilnTokens.PillPercent),
+                        colors = AssistChipDefaults.assistChipColors(
+                            containerColor = MaterialTheme.colorScheme.surface,
+                            labelColor = MaterialTheme.colorScheme.primary,
+                            leadingIconContentColor = MaterialTheme.colorScheme.primary
+                        ),
+                        border = AssistChipDefaults.assistChipBorder(enabled = true, borderColor = MaterialTheme.colorScheme.outline),
+                        modifier = Modifier.heightIn(min = JilnTokens.Size.touchTarget)
+                    )
                 }
             }
 
@@ -228,15 +286,18 @@ fun AttendanceScreen(
                             }
                         }
                     )
+                    // All 4 or 5 week pills share one row, equal width.
                     Row(
-                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp, vertical = 4.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         for (sunday in sundays) {
                             val uuid = canonicalSundayUuid(sunday)
                             val dayGatherings = gatheringsInMonth.filter { it.dateEpochDay == sunday.toEpochDay() }
                             val count = attendance.count { it.gatheringUuid == uuid && it.deletedAt == null }
                             WeekPill(
+                                modifier = Modifier.weight(1f),
+                                dense = true,
                                 caption = "Week ${DateUtils.weekColumn(sunday)}",
                                 main = sunday.dayOfMonth.toString(),
                                 footnote = if (count == 0) "—" else "$count present",
@@ -478,31 +539,71 @@ fun AttendanceScreen(
                             today = LocalDate.now(),
                             modifier = Modifier.animateItem(),
                             onTogglePresent = {
-                                val g = selectedGatheringUuid
-                                if (g != null) {
-                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    viewModel.setAttendance(member.uuid, g, !isPresent)
-                                }
-                            }
+    val g = selectedGatheringUuid
+    if (g != null) {
+        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+        viewModel.setAttendance(member.uuid, g, !isPresent)
+        scope.launch {
+            snackbarHostState.currentSnackbarData?.dismiss()
+            val result = snackbarHostState.showSnackbar(
+                message = if (isPresent) "${member.name} marked not present" else "${member.name} marked present",
+                actionLabel = "Undo",
+                duration = SnackbarDuration.Short
+            )
+            if (result == SnackbarResult.ActionPerformed) {
+                viewModel.setAttendance(member.uuid, g, isPresent)
+            }
+        }
+    }
+}
                         )
                     }
                 }
             }
         }
 
-        if (selectedGatheringUuid != null) {
-            ExtendedFloatingActionButton(
-                onClick = { selectedGatheringUuid?.let { onScanQr(it) } },
-                modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp),
-                containerColor = MaterialTheme.colorScheme.primary,
-                contentColor = MaterialTheme.colorScheme.onPrimary,
-                shape = RoundedCornerShape(JilnTokens.PillPercent)
+        // Collapsed calendar summary: once the list scrolls past the month card
+        // it shrinks into this compact bar; tap it to jump back to the calendar.
+        AnimatedVisibility(
+            visible = calendarCollapsed,
+            enter = fadeIn() + expandVertically(),
+            exit = fadeOut() + shrinkVertically(),
+            modifier = Modifier.align(Alignment.TopCenter)
+        ) {
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .background(MaterialTheme.colorScheme.surface)
+                    .clickable { scope.launch { listState.animateScrollToItem(0) } }
             ) {
-                Icon(Icons.Filled.QrCodeScanner, contentDescription = null)
-                Spacer(Modifier.width(8.dp))
-                Text("Scan QR", style = MaterialTheme.typography.labelLarge)
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            DateUtils.formatMonthYear(month),
+                            style = MaterialTheme.typography.titleSmall,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            selectedDate?.let { d ->
+                                "${DateUtils.formatSheetWeekShort(d)} · $memberPresentCount of $memberActiveCount present"
+                            } ?: "No gathering selected",
+                            style = MaterialTheme.typography.bodySmall.tabular(),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Icon(Icons.Filled.ExpandMore, contentDescription = "Show calendar", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                HorizontalDivider(thickness = 1.dp, color = MaterialTheme.colorScheme.outlineVariant)
             }
         }
+
+        SnackbarHost(
+            hostState = snackbarHostState,
+            modifier = Modifier.align(Alignment.BottomCenter).padding(12.dp)
+        )
     }
 
     if (showClearConfirm && selectedGatheringUuid != null) {

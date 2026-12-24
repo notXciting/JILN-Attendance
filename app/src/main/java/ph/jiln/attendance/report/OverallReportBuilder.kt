@@ -51,6 +51,9 @@ object OverallReportBuilder {
 
         val uniquePeople = marks.map { it.attendance.personUuid }.toSet().size
         val totalAttendance = marks.size
+        // Only gatherings with attendance recorded count toward the totals and
+        // the average; a gathering nobody was marked at is not counted.
+        val recordedGatherings = marks.map { it.gathering.uuid }.toSet().size
 
         data class Bucket(val label: String, val start: LocalDate)
 
@@ -113,9 +116,9 @@ object OverallReportBuilder {
                     listOf(
                         Kpi("Total attendance", totalAttendance.toString()),
                         Kpi("Unique people", uniquePeople.toString()),
-                        Kpi("Gatherings", filteredGatherings.size.toString()),
+                        Kpi("Gatherings", recordedGatherings.toString()),
                         Kpi("Period", "${DateUtils.formatShort(start)} – ${DateUtils.formatShort(end)}"),
-                        Kpi("Average per gathering", if (filteredGatherings.isEmpty()) "0.0" else "%.1f".format(totalAttendance.toDouble() / filteredGatherings.size))
+                        Kpi("Average per gathering", if (recordedGatherings == 0) "0.0" else "%.1f".format(totalAttendance.toDouble() / recordedGatherings))
                     )
                 )
             )
@@ -127,7 +130,7 @@ object OverallReportBuilder {
             if (orderedBuckets.isNotEmpty()) {
                 add(
                     TableSection(
-                        title = "By ${spec.overallPeriod.label.lowercase()}",
+                        title = "By ${periodNoun(spec.overallPeriod)}",
                         headers = listOf("Period", "Attendance", "Unique people"),
                         rows = orderedBuckets.map { (label, rows) ->
                             listOf(
@@ -142,7 +145,7 @@ object OverallReportBuilder {
                 )
                 add(
                     ChartSection(
-                        title = "Attendance by ${spec.overallPeriod.label.lowercase()}",
+                        title = "Attendance by ${periodNoun(spec.overallPeriod)}",
                         labels = orderedBuckets.map { it.key.take(14) },
                         values = orderedBuckets.map { it.value.size.toDouble() }
                     )
@@ -181,12 +184,21 @@ object OverallReportBuilder {
             sections = sections,
             footnotes = listOf(
                 "Total attendance counts attendance marks; unique people counts distinct people in the selected range.",
+                "Gatherings counts only gatherings with attendance recorded; the average divides total attendance by that count.",
                 if (spec.includeGuests) "Guests are included in total attendance and unique people." else "Guests are excluded; enable Guests included to count them."
             ),
             glossary = ReportBuilder.overallGlossary(spec),
             includeGlossary = spec.includeGlossary,
             locationLabel = locationLabel
         )
+    }
+
+    /** Bucket noun for table and chart titles: "By month", "By week", "By year", "By date". */
+    private fun periodNoun(period: OverallPeriod): String = when (period) {
+        OverallPeriod.WEEKLY -> "week"
+        OverallPeriod.MONTHLY -> "month"
+        OverallPeriod.YEARLY -> "year"
+        OverallPeriod.CUSTOM -> "date"
     }
 
     private data class AttendanceMark(

@@ -11,6 +11,7 @@ import ph.jiln.attendance.data.Profile
 import ph.jiln.attendance.report.CellAlign
 import ph.jiln.attendance.report.ChartSection
 import ph.jiln.attendance.report.KpiSection
+import ph.jiln.attendance.report.ParagraphSection
 import ph.jiln.attendance.report.ReportCsv
 import ph.jiln.attendance.report.ReportKind
 import ph.jiln.attendance.report.ReportSpec
@@ -93,6 +94,8 @@ class ReportBuilderTest {
         // Dec 20: 1 present, active = Ana/Juan/Kid/New = 4 -> 25%
         assertEquals("25%", sundayTable.rows[2].last())
         assertTrue(sundayTable.rows[0][0].contains("December 6"))
+        // Dec 27 is after today (Dec 16) and has no attendance: Upcoming, no absences or rate.
+        assertEquals(listOf("Upcoming", "—", "—", "—", "—"), sundayTable.rows[3].drop(1))
 
         val byProfile = tables(doc).first { it.title == "By profile" }
         val menRow = byProfile.rows.first { it[0].startsWith("M ") }
@@ -101,7 +104,29 @@ class ReportBuilderTest {
         assertEquals("3", menRow[3]) // Juan x2 + Old x1
 
         val chart = doc.sections.filterIsInstance<ChartSection>().single()
-        assertEquals(listOf(3.0, 2.0, 1.0, 0.0), chart.values)
+        // Recorded Sundays plot a bar; the unrecorded future Sunday has none (NaN).
+        assertEquals(3.0, chart.values[0], 0.001)
+        assertEquals(2.0, chart.values[1], 0.001)
+        assertEquals(1.0, chart.values[2], 0.001)
+        assertTrue(chart.values[3].isNaN())
+    }
+
+    @Test
+    fun `monthly summary past unrecorded sunday shows No record without absences or rate`() {
+        // Viewed after all of December: Dec 27 is in the past but was never recorded.
+        val later = LocalDate.of(2027, 1, 10)
+        val doc = ph.jiln.attendance.report.ReportBuilder.build(
+            ReportSpec(ReportKind.MONTHLY_SUMMARY, month = dec, asOf = later),
+            members, attendance, today = later, generatedAtMillis = 0L
+        )
+        val sundayTable = tables(doc).first { it.title == "Sunday by Sunday" }
+        assertEquals(listOf("No record", "—", "—", "—", "—"), sundayTable.rows[3].drop(1))
+        val chart = doc.sections.filterIsInstance<ChartSection>().single()
+        assertTrue(chart.values[3].isNaN())
+        // Averages and rates only use recorded Sundays (still 3 of 4, avg 2.0, 55%).
+        assertEquals("3 of 4", kpis(doc)["Sundays recorded"])
+        assertEquals("2.0", kpis(doc)["Avg per Sunday"])
+        assertEquals("55%", kpis(doc)["Attendance rate"])
     }
 
     @Test
@@ -197,9 +222,47 @@ class ReportBuilderTest {
         assertEquals("—", table.rows[0][3])  // average undefined
         assertEquals("2.0", table.rows[1][3]) // December: 6 marks / 3 Sundays
 
+        // Only one month has records, so Best/Lowest stay "—" until two months do.
         val k = kpis(doc)
         assertEquals("2.0", k["Latest month avg"])
+        assertEquals("—", k["Best month"])
+        assertEquals("—", k["Lowest recorded month"])
+        val chart = doc.sections.filterIsInstance<ChartSection>().single()
+        assertTrue(chart.values[0].isNaN()) // November: no bar
+        assertEquals(2.0, chart.values[1], 0.001)
+    }
+
+    @Test
+    fun `trends show best and lowest only once two months have records`() {
+        // November + December both get marks; the latest month is December.
+        val novAttendance = listOf(
+            LegacyAttendance(personUuid = "person-1", dateEpochDay = LocalDate.of(2026, 11, 1).toEpochDay()),
+            LegacyAttendance(personUuid = "person-2", dateEpochDay = LocalDate.of(2026, 11, 8).toEpochDay()),
+            LegacyAttendance(personUuid = "person-2", dateEpochDay = LocalDate.of(2026, 11, 15).toEpochDay()),
+            LegacyAttendance(personUuid = "person-2", dateEpochDay = LocalDate.of(2026, 11, 22).toEpochDay())
+        )
+        val doc = ph.jiln.attendance.report.ReportBuilder.build(
+            ReportSpec(ReportKind.TRENDS, month = dec, monthsBack = 2, asOf = today),
+            members, attendance + novAttendance, today = today, generatedAtMillis = 0L
+        )
+        val k = kpis(doc)
+        // November avg 4/4 = 1.0, December avg 6/3 = 2.0 -> Best Dec, Lowest Nov.
         assertTrue(k["Best month"]!!.contains("Dec 2026"))
+        assertTrue(k["Lowest recorded month"]!!.contains("Nov 2026"))
+    }
+
+    @Test
+    fun `follow-up says not enough records yet when recorded sundays are below threshold`() {
+        val doc = build(
+            ReportSpec(
+                ReportKind.FOLLOW_UP, month = dec, sunday = sunday(27),
+                absentThreshold = 5, asOf = today
+            )
+        )
+        assertEquals("0", kpis(doc)["Members flagged"])
+        assertTrue(tables(doc).isEmpty())
+        val paragraph = doc.sections.filterIsInstance<ParagraphSection>().single().text
+        assertTrue(paragraph.contains("Not enough records yet (3 of 5)"))
     }
 
     @Test

@@ -643,48 +643,6 @@ private fun QrLayoutGlyph(layout: QrCardLayout, active: Boolean) {
     }
 }
 
-/** One option inside a bottom sheet: radio dot, label and optional count/detail. */
-@Composable
-private fun SheetRadioRow(
-    label: String,
-    count: Int? = null,
-    detail: String? = null,
-    selected: Boolean,
-    onClick: () -> Unit
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(JilnTokens.Radius.md))
-            .selectable(selected = selected, onClick = onClick, role = Role.RadioButton)
-            .padding(vertical = 10.dp, horizontal = 2.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        RadioButton(
-            selected = selected,
-            onClick = null,
-            colors = RadioButtonDefaults.colors(
-                selectedColor = MaterialTheme.colorScheme.primary,
-                unselectedColor = MaterialTheme.colorScheme.outline
-            )
-        )
-        Spacer(Modifier.width(8.dp))
-        Column(Modifier.weight(1f)) {
-            Text(label, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
-            if (detail != null) {
-                Text(detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-        }
-        if (count != null) {
-            Text(
-                count.toString(),
-                style = MaterialTheme.typography.labelLarge.tabular(),
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        }
-    }
-}
-
 /** Collapsible "Lost a card?" note: one compact row, expands to the full text. */
 @Composable
 private fun LostCardRow(expanded: Boolean, onToggle: () -> Unit) {

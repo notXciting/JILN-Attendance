@@ -65,7 +65,7 @@ class ReportGlossaryAndKpiGridTest {
 
         val trends = build(ReportKind.TRENDS)
         val trendsHeaders = trends.sections.filterIsInstance<TableSection>().flatMap { it.headers }
-        assertTrue(trendsHeaders.containsAll(listOf("Marks", "Unique people", "Attendance rate")))
+        assertTrue(trendsHeaders.containsAll(listOf("Attendance", "Unique people", "Attendance rate")))
         val trendsTerms = trends.glossary.map { it.term }.toSet()
         assertTrue(trendsTerms.containsAll(listOf("Avg / Sunday", "Unique people", "Attendance rate")))
 

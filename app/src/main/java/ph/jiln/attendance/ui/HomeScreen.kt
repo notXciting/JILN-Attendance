@@ -166,7 +166,7 @@ fun HomeScreen(
             Image(
                 painter = painterResource(R.drawable.logo_header),
                 contentDescription = "Jesus Is Lord Church Nabua",
-                modifier = Modifier.fillMaxWidth().aspectRatio(1400f / 303f),
+                modifier = Modifier.fillMaxWidth(0.66f).aspectRatio(1400f / 303f),
                 contentScale = ContentScale.Fit
             )
         }
@@ -382,7 +382,11 @@ fun HomeScreen(
                             overflow = TextOverflow.Ellipsis
                         )
                         Text(
-                            text = if (count == 0) "Not taken yet" else "$count present",
+                            text = when {
+                                count > 0 -> "$count present"
+                                sunday.isAfter(today) -> "Upcoming"
+                                else -> "No record"
+                            },
                             style = MaterialTheme.typography.bodyMedium,
                             color = if (count == 0) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.primary
                         )
@@ -424,18 +428,20 @@ fun HomeScreen(
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
                     Text(
-                        text = settings.folderName ?: "No backup folder selected",
+                        text = if (settings.lastBackupAt > 0L) "Last backup" else "No backup yet",
                         style = MaterialTheme.typography.titleMedium,
                         color = MaterialTheme.colorScheme.onSurface,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
                     Text(
-                        text = backupStatusText(
-                            settings.lastBackupAt, settings.lastBackupFileName, settings.hasFolder,
-                            settings.autoBackupFrequency.label, settings.autoBackup
-                        ),
-                        style = MaterialTheme.typography.bodyMedium,
+                        text = if (settings.lastBackupAt > 0L) {
+                            Instant.ofEpochMilli(settings.lastBackupAt).atZone(ZoneId.systemDefault())
+                                .format(DateTimeFormatter.ofPattern("MMM d, yyyy · h:mm a", Locale.US))
+                        } else {
+                            "Folder: ${settings.folderName ?: "not selected"}"
+                        },
+                        style = MaterialTheme.typography.bodyMedium.tabular(),
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }

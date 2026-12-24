@@ -90,6 +90,8 @@ fun DocumentPreviewScaffold(
     caption: String? = null,
     showLoading: Boolean = false,
     emptyMessage: String? = null,
+    /** Optional pinned bar below the footer (e.g. Export / Print / Share). */
+    bottomBar: (@Composable () -> Unit)? = null,
     content: @Composable (page: Int) -> Unit
 ) {
     val scope = rememberCoroutineScope()
@@ -316,57 +318,68 @@ fun DocumentPreviewScaffold(
             Text(
                 text = "Page ${pagerState.currentPage + 1} of $pageCountSafe · " +
                     if (zoom > 1.01f) "Drag to pan · Double-tap to fit"
-                    else "Swipe to change page · Pinch to zoom",
+                    else if (pageCountSafe > 1) "Swipe to change page · Pinch to zoom"
+                    else "Pinch to zoom · Double-tap to fit",
                 style = MaterialTheme.typography.bodySmall,
                 color = JilnColors.ChromeMuted,
                 textAlign = TextAlign.Center,
                 maxLines = 2
             )
             Spacer(Modifier.height(4.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                val hasPrev = pagerState.currentPage > 0
-                val hasNext = pagerState.currentPage < pageCountSafe - 1
-                IconButton(
-                    onClick = {
-                        scope.launch {
-                            pagerState.animateScrollToPage((pagerState.currentPage - 1).coerceAtLeast(0))
-                        }
-                    },
-                    enabled = hasPrev
+            // One-page previews have nothing to navigate: no arrows, just the action.
+            if (pageCountSafe > 1 || footerAction != null) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Icon(
-                        Icons.Filled.ChevronLeft,
-                        contentDescription = "Previous page",
-                        tint = if (hasPrev) Color.White else JilnColors.ChromeDisabled
-                    )
-                }
-                if (footerAction != null) {
-                    Box(Modifier.weight(1f).padding(horizontal = 8.dp), contentAlignment = Alignment.Center) {
-                        footerAction()
-                    }
-                } else {
-                    Spacer(Modifier.weight(1f))
-                }
-                IconButton(
-                    onClick = {
-                        scope.launch {
-                            pagerState.animateScrollToPage(
-                                (pagerState.currentPage + 1).coerceAtMost(pageCountSafe - 1)
+                    val hasPrev = pagerState.currentPage > 0
+                    val hasNext = pagerState.currentPage < pageCountSafe - 1
+                    if (pageCountSafe > 1) {
+                        IconButton(
+                            onClick = {
+                                scope.launch {
+                                    pagerState.animateScrollToPage((pagerState.currentPage - 1).coerceAtLeast(0))
+                                }
+                            },
+                            enabled = hasPrev
+                        ) {
+                            Icon(
+                                Icons.Filled.ChevronLeft,
+                                contentDescription = "Previous page",
+                                tint = if (hasPrev) Color.White else JilnColors.ChromeDisabled
                             )
                         }
-                    },
-                    enabled = hasNext
-                ) {
-                    Icon(
-                        Icons.Filled.ChevronRight,
-                        contentDescription = "Next page",
-                        tint = if (hasNext) Color.White else JilnColors.ChromeDisabled
-                    )
+                    }
+                    if (footerAction != null) {
+                        Box(Modifier.weight(1f).padding(horizontal = 8.dp), contentAlignment = Alignment.Center) {
+                            footerAction()
+                        }
+                    } else if (pageCountSafe > 1) {
+                        Spacer(Modifier.weight(1f))
+                    }
+                    if (pageCountSafe > 1) {
+                        IconButton(
+                            onClick = {
+                                scope.launch {
+                                    pagerState.animateScrollToPage(
+                                        (pagerState.currentPage + 1).coerceAtMost(pageCountSafe - 1)
+                                    )
+                                }
+                            },
+                            enabled = hasNext
+                        ) {
+                            Icon(
+                                Icons.Filled.ChevronRight,
+                                contentDescription = "Next page",
+                                tint = if (hasNext) Color.White else JilnColors.ChromeDisabled
+                            )
+                        }
+                    }
                 }
             }
+        }
+        if (bottomBar != null) {
+            bottomBar()
         }
     }
 }
