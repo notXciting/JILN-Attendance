@@ -113,19 +113,36 @@ import ph.jiln.attendance.export.QrExportSpec
 import java.io.FileOutputStream
 import java.time.LocalDate
 import kotlin.math.roundToInt
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.People
+import androidx.compose.material.icons.filled.PersonAdd
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.RadioButtonDefaults
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.semantics.Role
+import androidx.compose.foundation.verticalScroll
 
 // ---------------------------------------------------------------------------
 // ID cards panel (inside the Export tab when "ID cards" is selected)
 // ---------------------------------------------------------------------------
 
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
 fun QrCardsExportPanel(
     viewModel: AppViewModel,
     selection: ExportSelection,
     onSelectionChange: (ExportSelection) -> Unit,
     onChooseFolder: () -> Unit,
-    onPreview: (QrExportSpec) -> Unit
+    onPreview: (QrExportSpec) -> Unit,
+    modifier: Modifier = Modifier
 ) {
     val members by viewModel.members.collectAsState()
     val settingsOrNull by viewModel.settings.collectAsState()
@@ -136,6 +153,9 @@ fun QrCardsExportPanel(
     var showExportConfirm by remember { mutableStateOf(false) }
     var showImageConfirm by remember { mutableStateOf(false) }
     var showMemberPicker by remember { mutableStateOf(false) }
+    var showProfileSheet by remember { mutableStateOf(false) }
+    var showLayoutSheet by remember { mutableStateOf(false) }
+    var lostCardExpanded by remember { mutableStateOf(false) }
     var memberQuery by remember { mutableStateOf("") }
 
     val spec = QrExportSpec(
@@ -145,6 +165,9 @@ fun QrCardsExportPanel(
         asOf = LocalDate.now()
     )
     val activeMembers = remember(members) { members.filter { !it.isArchived && it.deletedAt == null } }
+    val profileCounts = remember(activeMembers) {
+        Profile.entries.associateWith { profile -> activeMembers.count { it.hasProfile(profile) } }
+    }
     val profileMembers = remember(activeMembers, spec.profileFilter) {
         activeMembers.filter { spec.profileFilter == null || it.hasProfile(spec.profileFilter) }
     }
@@ -157,244 +180,173 @@ fun QrCardsExportPanel(
     }
     val selectedMembers = remember(members, spec) { QrCardSelection.select(members, spec) }
     val pages = spec.layout.pageCount(selectedMembers.size)
+    val layouts = QrCardLayout.entries.toList()
+    // With five or more layouts the stacked radio cards get long, so the
+    // picker moves behind a single "Layout" row + bottom sheet instead.
+    val useLayoutSheet = layouts.size >= 5
+    val profileSummary = selection.qrProfileFilter?.let { "${it.code} — ${it.title}" } ?: "All profiles"
+    val memberSummary = if (selectedMembers.isEmpty()) {
+        "No members selected"
+    } else {
+        "${selectedMembers.size} member${if (selectedMembers.size == 1) "" else "s"}, " +
+            "$pages page${if (pages == 1) "" else "s"}"
+    }
 
-    Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        Text(
-            "Print a QR card or sticker for each active member. Members scan their card at the door to be marked present — first-timers, visitors, and anyone without a card can still be marked by hand.",
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-
-        SettingsCard {
+    Column(modifier.fillMaxSize()) {
+        // Scrollable content: the settings and the preview entry point. The
+        // pinned Export footer is a sibling below, so it never covers content.
+        Column(
+            Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
             Text(
-                "Layout",
-                style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.primary
-            )
-            Spacer(Modifier.height(6.dp))
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                for (layout in QrCardLayout.entries) {
-                    FilterChip(
-                        selected = selection.qrLayout == layout,
-                        onClick = { onSelectionChange(selection.copy(qrLayout = layout)) },
-                        label = { Text("${layout.label} · ${layout.sizeLabel}") },
-                        shape = RoundedCornerShape(12.dp)
-                    )
-                }
-            }
-            Spacer(Modifier.height(14.dp))
-            Text(
-                "Profile (optional)",
-                style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.primary
-            )
-            Spacer(Modifier.height(6.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                FilterChip(
-                    selected = selection.qrProfileFilter == null,
-                    onClick = { onSelectionChange(selection.copy(qrProfileFilter = null)) },
-                    label = { Text("All profiles") },
-                    shape = RoundedCornerShape(JilnTokens.PillPercent)
-                )
-                for (profile in Profile.entries) {
-                    FilterChip(
-                        selected = selection.qrProfileFilter == profile,
-                        onClick = { onSelectionChange(selection.copy(qrProfileFilter = profile)) },
-                        label = { Text("${profile.code} — ${profile.title}") },
-                        shape = RoundedCornerShape(JilnTokens.PillPercent)
-                    )
-                }
-            }
-            Spacer(Modifier.height(12.dp))
-            Text(
-                "${selectedMembers.size} active member${if (selectedMembers.size == 1) "" else "s"} · " +
-                    "$pages page${if (pages == 1) "" else "s"} · ${spec.layout.perPage} per page",
-                style = MaterialTheme.typography.bodyLarge,
-                color = MaterialTheme.colorScheme.onSurface,
-                fontWeight = FontWeight.SemiBold
-            )
-            Text(
-                "File name: ${spec.fileName}",
-                style = MaterialTheme.typography.bodySmall,
+                "Members scan their card at the door. Anyone without one can be marked by hand.",
+                style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
-        }
 
-        SettingsCard {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text(
-                        "Choose members",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.primary
-                    )
-                    Text(
-                        "$selectedCount of ${profileMembers.size} selected",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+            // ---- Layout ------------------------------------------------------
+            if (useLayoutSheet) {
+                JilnCard(padding = 0.dp) {
+                    SettingsRow(
+                        icon = Icons.Filled.Description,
+                        title = "Layout",
+                        subtitle = "${spec.layout.label} · ${spec.layout.sizeLabel}",
+                        onClick = { showLayoutSheet = true }
                     )
                 }
-                OutlinedButton(
+            } else {
+                SectionLabel("Layout", Modifier.padding(start = 4.dp, top = 4.dp))
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    for (layout in layouts) {
+                        QrLayoutRadioCard(
+                            layout = layout,
+                            selected = selection.qrLayout == layout,
+                            onClick = { onSelectionChange(selection.copy(qrLayout = layout)) }
+                        )
+                    }
+                }
+            }
+
+            // ---- Who to print -------------------------------------------------
+            JilnCard(padding = 0.dp) {
+                SettingsRow(
+                    icon = Icons.Filled.People,
+                    title = "Profile",
+                    subtitle = "$profileSummary · ${profileMembers.size} member${if (profileMembers.size == 1) "" else "s"}",
+                    onClick = { showProfileSheet = true }
+                )
+                SettingsRowDivider()
+                SettingsRow(
+                    icon = Icons.Filled.PersonAdd,
+                    title = "Choose members",
+                    subtitle = "$selectedCount of ${profileMembers.size} selected",
                     onClick = {
                         memberQuery = ""
                         showMemberPicker = true
-                    },
-                    shape = RoundedCornerShape(12.dp)
-                ) { Text("Choose", fontWeight = FontWeight.Bold) }
-            }
-        }
-
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(20.dp))
-                .background(MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.7f))
-                .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.5f), RoundedCornerShape(20.dp))
-                .padding(16.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Column {
-                Text(
-                    "Printed cards carry each member's current QR code.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    fontWeight = FontWeight.SemiBold
-                )
-                Text(
-                    "If a member loses their card, regenerate their QR code in Member detail — the old card will stop working and a new one should be printed.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    }
                 )
             }
-        }
 
-        if (!settings.hasFolder) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(20.dp))
-                    .background(MaterialTheme.colorScheme.tertiaryContainer)
-                    .border(1.dp, MaterialTheme.colorScheme.tertiary, RoundedCornerShape(20.dp))
-                    .padding(16.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Icon(Icons.Filled.FolderOpen, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(28.dp))
-                Spacer(Modifier.width(12.dp))
-                Column(Modifier.weight(1f)) {
-                    Text("No export folder selected", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
-                    Text(
-                        "Choose the folder where Backups and Exports subfolders will be created. Preview, share and print still work without one.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-                Spacer(Modifier.width(8.dp))
-                Button(
-                    onClick = onChooseFolder,
-                    shape = RoundedCornerShape(12.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
-                ) {
-                    Text("Choose", fontWeight = FontWeight.Bold)
-                }
+            // ---- Lost a card? ---------------------------------------------------
+            JilnCard(padding = 0.dp) {
+                LostCardRow(expanded = lostCardExpanded, onToggle = { lostCardExpanded = !lostCardExpanded })
             }
-        } else {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(20.dp))
-                    .background(MaterialTheme.colorScheme.surface)
-                    .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.55f), RoundedCornerShape(20.dp))
-                    .padding(16.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Icon(Icons.Filled.FolderOpen, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(28.dp))
-                Spacer(Modifier.width(12.dp))
-                Column {
-                    Text("Saving to", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text(
-                        "${settings.folderName ?: "Selected folder"}/Exports",
-                        style = MaterialTheme.typography.titleMedium,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                }
-            }
-        }
 
-        OutlinedButton(
-            onClick = { onPreview(spec) },
-            enabled = selectedMembers.isNotEmpty(),
-            modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
-            shape = RoundedCornerShape(18.dp)
-        ) {
-            Icon(Icons.Filled.Visibility, contentDescription = null)
-            Spacer(Modifier.width(8.dp))
-            Text("Preview cards", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
-        }
-
-        Button(
-            onClick = { showExportConfirm = true },
-            enabled = !busy && selectedMembers.isNotEmpty() && settings.hasFolder,
-            modifier = Modifier.fillMaxWidth().heightIn(min = 58.dp),
-            shape = RoundedCornerShape(18.dp),
-            colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
-        ) {
-            if (busy) {
-                CircularProgressIndicator(Modifier.size(22.dp), color = MaterialTheme.colorScheme.onPrimary, strokeWidth = 2.dp)
-                Spacer(Modifier.width(10.dp))
-                Text("Preparing…", fontWeight = FontWeight.Bold)
+            // ---- Saving to ------------------------------------------------------
+            SectionLabel("Saving to", Modifier.padding(start = 4.dp, top = 4.dp))
+            if (!settings.hasFolder) {
+                StatusBanner(
+                    tone = BannerTone.WARNING,
+                    title = "No export folder selected",
+                    message = "Choose the folder where Backups and Exports subfolders will be created. Preview, share and print still work without one.",
+                    icon = Icons.Filled.FolderOpen,
+                    action = {
+                        TextButton(onClick = onChooseFolder) {
+                            Text("Choose", style = MaterialTheme.typography.labelLarge)
+                        }
+                    }
+                )
             } else {
-                Icon(Icons.Filled.Share, contentDescription = null)
-                Spacer(Modifier.width(8.dp))
-                Text(
-                    "Export ${spec.layout.label} PDF",
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = FontWeight.Bold
+                JilnCard {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        IconTile(
+                            icon = Icons.Filled.FolderOpen,
+                            size = 40.dp,
+                            container = MaterialTheme.colorScheme.surfaceVariant,
+                            tint = MaterialTheme.colorScheme.primary
+                        )
+                        Spacer(Modifier.width(12.dp))
+                        Column {
+                            Text(
+                                "${settings.folderName ?: "Selected folder"}/Exports",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                "PDF, printouts and PNG images are saved here.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
+            }
+
+            // ---- Preview cards ---------------------------------------------------
+            JilnSecondaryButton(
+                text = "Preview cards",
+                icon = Icons.Filled.Visibility,
+                enabled = selectedMembers.isNotEmpty(),
+                onClick = { onPreview(spec) },
+                modifier = Modifier.fillMaxWidth()
+            )
+
+            JilnSecondaryButton(
+                text = "Export PNG images (one per member)",
+                icon = Icons.Filled.Description,
+                enabled = !busy && selectedMembers.isNotEmpty() && settings.hasFolder,
+                onClick = { showImageConfirm = true },
+                modifier = Modifier.fillMaxWidth()
+            )
+
+            if (lastExported != null) {
+                StatusBanner(
+                    tone = BannerTone.SUCCESS,
+                    title = "Exported successfully",
+                    message = "${lastExported!!} — find it in the Exports subfolder" +
+                        (settings.folderName?.let { " of $it" } ?: " you selected") + "."
                 )
             }
         }
 
-        OutlinedButton(
-            onClick = { showImageConfirm = true },
-            enabled = !busy && selectedMembers.isNotEmpty() && settings.hasFolder,
-            modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
-            shape = RoundedCornerShape(18.dp)
+        // ---- Pinned Export footer (above the bottom navigation) ----------------
+        HorizontalDivider(thickness = 1.dp, color = MaterialTheme.colorScheme.outlineVariant)
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .background(MaterialTheme.colorScheme.surface)
+                .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 10.dp)
         ) {
-            Icon(Icons.Filled.Description, contentDescription = null)
-            Spacer(Modifier.width(8.dp))
             Text(
-                "Export PNG images (one per member)",
-                style = MaterialTheme.typography.labelLarge,
-                fontWeight = FontWeight.Bold
+                memberSummary,
+                style = MaterialTheme.typography.bodySmall.tabular(),
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Spacer(Modifier.height(6.dp))
+            JilnPrimaryButton(
+                text = if (busy) "Preparing…" else "Export ${spec.layout.label} PDF",
+                icon = if (busy) null else Icons.Filled.Share,
+                enabled = !busy && selectedMembers.isNotEmpty() && settings.hasFolder,
+                onClick = { showExportConfirm = true },
+                modifier = Modifier.fillMaxWidth()
             )
         }
-
-        if (lastExported != null) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(20.dp))
-                    .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f))
-                    .padding(16.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Icon(Icons.Filled.Description, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(30.dp))
-                Spacer(Modifier.width(12.dp))
-                Column {
-                    Text("Exported successfully", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
-                    Text(lastExported!!, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text(
-                        "Find it in the Exports subfolder${settings.folderName?.let { " of $it" } ?: " you selected"}.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            }
-        }
     }
-
     if (showMemberPicker) {
         val listed = profileMembers.filter {
             memberQuery.isBlank() || it.name.contains(memberQuery.trim(), ignoreCase = true)
@@ -498,6 +450,288 @@ fun QrCardsExportPanel(
             onDismiss = { showImageConfirm = false }
         )
     }
+
+    if (showProfileSheet) {
+        ModalBottomSheet(onDismissRequest = { showProfileSheet = false }) {
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(start = 20.dp, end = 20.dp, bottom = 28.dp)
+            ) {
+                Text("Profile", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurface)
+                Text(
+                    "Counts include active members only.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(Modifier.height(8.dp))
+                SheetRadioRow(
+                    label = "All profiles",
+                    count = activeMembers.size,
+                    selected = selection.qrProfileFilter == null,
+                    onClick = {
+                        onSelectionChange(selection.copy(qrProfileFilter = null))
+                        showProfileSheet = false
+                    }
+                )
+                for (profile in Profile.entries) {
+                    SheetRadioRow(
+                        label = "${profile.code} — ${profile.title}",
+                        count = profileCounts[profile] ?: 0,
+                        selected = selection.qrProfileFilter == profile,
+                        onClick = {
+                            onSelectionChange(selection.copy(qrProfileFilter = profile))
+                            showProfileSheet = false
+                        }
+                    )
+                }
+            }
+        }
+    }
+
+    if (showLayoutSheet) {
+        ModalBottomSheet(onDismissRequest = { showLayoutSheet = false }) {
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(start = 20.dp, end = 20.dp, bottom = 28.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text("Layout", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurface)
+                Spacer(Modifier.height(4.dp))
+                for (layout in layouts) {
+                    QrLayoutRadioCard(
+                        layout = layout,
+                        selected = selection.qrLayout == layout,
+                        onClick = {
+                            onSelectionChange(selection.copy(qrLayout = layout))
+                            showLayoutSheet = false
+                        }
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** Full-width radio card for one print layout: shape glyph, name, size + per page. */
+@Composable
+private fun QrLayoutRadioCard(layout: QrCardLayout, selected: Boolean, onClick: () -> Unit) {
+    val shape = RoundedCornerShape(JilnTokens.Radius.lg)
+    val highlighted = selected
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(
+                if (highlighted) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface
+            )
+            .border(
+                if (highlighted) 2.dp else 1.dp,
+                if (highlighted) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
+                shape
+            )
+            .selectable(selected = selected, onClick = onClick, role = Role.RadioButton)
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        QrLayoutGlyph(layout, active = highlighted)
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(
+                layout.label,
+                style = MaterialTheme.typography.titleMedium,
+                color = if (highlighted) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface
+            )
+            Text(
+                "${layout.sizeText} · ${layout.perPage} per page",
+                style = MaterialTheme.typography.bodySmall.tabular(),
+                color = if (highlighted) MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f)
+                else MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        RadioButton(
+            selected = selected,
+            onClick = null,
+            colors = RadioButtonDefaults.colors(
+                selectedColor = MaterialTheme.colorScheme.primary,
+                unselectedColor = MaterialTheme.colorScheme.outline
+            )
+        )
+    }
+}
+
+/** Small shape icon hinting at a layout's arrangement on the page. */
+@Composable
+private fun QrLayoutGlyph(layout: QrCardLayout, active: Boolean) {
+    val container = if (active) MaterialTheme.colorScheme.surface else MaterialTheme.colorScheme.surfaceVariant
+    val ink = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+    Box(
+        modifier = Modifier
+            .size(40.dp)
+            .clip(RoundedCornerShape(JilnTokens.Radius.sm))
+            .background(container),
+        contentAlignment = Alignment.Center
+    ) {
+        Canvas(Modifier.size(26.dp)) {
+            val strokeWidth = 1.4.dp.toPx()
+            val stroke = Stroke(width = strokeWidth)
+            when (layout) {
+                QrCardLayout.WALLET -> {
+                    // Wide ID card with a header band line.
+                    val top = size.height * 0.22f
+                    val h = size.height * 0.56f
+                    drawRoundRect(
+                        color = ink,
+                        topLeft = Offset(0f, top),
+                        size = Size(size.width, h),
+                        cornerRadius = CornerRadius(2.dp.toPx()),
+                        style = stroke
+                    )
+                    drawLine(
+                        color = ink,
+                        start = Offset(2.dp.toPx(), top + h * 0.28f),
+                        end = Offset(size.width - 2.dp.toPx(), top + h * 0.28f),
+                        strokeWidth = strokeWidth
+                    )
+                }
+                QrCardLayout.ID_CARD_30 -> {
+                    // Small card with a filled header bar.
+                    val top = size.height * 0.30f
+                    val h = size.height * 0.40f
+                    drawRoundRect(
+                        color = ink,
+                        topLeft = Offset(size.width * 0.08f, top),
+                        size = Size(size.width * 0.84f, h),
+                        cornerRadius = CornerRadius(1.5.dp.toPx()),
+                        style = stroke
+                    )
+                    drawRect(
+                        color = ink,
+                        topLeft = Offset(size.width * 0.16f, top + h * 0.18f),
+                        size = Size(size.width * 0.68f, h * 0.22f)
+                    )
+                }
+                QrCardLayout.STICKER -> {
+                    // Horizontal strip with a side bar and a QR square.
+                    val top = size.height * 0.36f
+                    val h = size.height * 0.28f
+                    drawRoundRect(
+                        color = ink,
+                        topLeft = Offset(size.width * 0.05f, top),
+                        size = Size(size.width * 0.9f, h),
+                        cornerRadius = CornerRadius(1.5.dp.toPx()),
+                        style = stroke
+                    )
+                    drawRect(
+                        color = ink,
+                        topLeft = Offset(size.width * 0.10f, top + h * 0.2f),
+                        size = Size(h * 0.55f, h * 0.6f)
+                    )
+                }
+                else -> {
+                    drawRoundRect(
+                        color = ink,
+                        topLeft = Offset(size.width * 0.1f, size.height * 0.25f),
+                        size = Size(size.width * 0.8f, size.height * 0.5f),
+                        cornerRadius = CornerRadius(2.dp.toPx()),
+                        style = stroke
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** One option inside a bottom sheet: radio dot, label and optional count/detail. */
+@Composable
+private fun SheetRadioRow(
+    label: String,
+    count: Int? = null,
+    detail: String? = null,
+    selected: Boolean,
+    onClick: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(JilnTokens.Radius.md))
+            .selectable(selected = selected, onClick = onClick, role = Role.RadioButton)
+            .padding(vertical = 10.dp, horizontal = 2.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        RadioButton(
+            selected = selected,
+            onClick = null,
+            colors = RadioButtonDefaults.colors(
+                selectedColor = MaterialTheme.colorScheme.primary,
+                unselectedColor = MaterialTheme.colorScheme.outline
+            )
+        )
+        Spacer(Modifier.width(8.dp))
+        Column(Modifier.weight(1f)) {
+            Text(label, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
+            if (detail != null) {
+                Text(detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+        if (count != null) {
+            Text(
+                count.toString(),
+                style = MaterialTheme.typography.labelLarge.tabular(),
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
+}
+
+/** Collapsible "Lost a card?" note: one compact row, expands to the full text. */
+@Composable
+private fun LostCardRow(expanded: Boolean, onToggle: () -> Unit) {
+    Column(Modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable(role = Role.Button, onClick = onToggle)
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            IconTile(
+                icon = Icons.Filled.Refresh,
+                container = MaterialTheme.colorScheme.surfaceVariant,
+                tint = MaterialTheme.colorScheme.primary
+            )
+            Spacer(Modifier.width(12.dp))
+            Text(
+                "Lost a card?",
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.weight(1f)
+            )
+            Icon(
+                if (expanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
+                contentDescription = if (expanded) "Hide details" else "Show details",
+                tint = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        AnimatedVisibility(visible = expanded) {
+            Column(
+                Modifier.padding(start = 74.dp, end = 16.dp, bottom = 14.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Text(
+                    "Printed cards carry each member's current QR code.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Text(
+                    "If a member loses their card, regenerate their QR code in Member detail — the old card will stop working and a new one should be printed.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -543,6 +777,7 @@ fun QrCardsPreviewScreen(
         pageHeight = QrCardPainter.PAGE_HEIGHT,
         showLoading = !loaded,
         emptyMessage = if (loaded && members.isEmpty()) "No active members to print." else null,
+        caption = "File: ${spec.fileName}",
         topActions = {
             IconButton(
                 onClick = {

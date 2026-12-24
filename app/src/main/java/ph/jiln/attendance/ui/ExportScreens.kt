@@ -203,13 +203,10 @@ fun ExportScreen(
             .filter { it.second > 0 }
     }
 
-    Column(
-        Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
-    ) {
+    Column(Modifier.fillMaxSize()) {
+        Column(
+            Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 16.dp)
+        ) {
         Column {
             Text("Export", style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.primary)
             Text(
@@ -225,7 +222,7 @@ fun ExportScreen(
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
-
+            Spacer(Modifier.height(12.dp))
         SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
             ExportSection.entries.forEachIndexed { index, option ->
                 SegmentedButton(
@@ -250,22 +247,32 @@ fun ExportScreen(
                 )
             }
         }
+        }
 
-        when (selection.section) {
-            ExportSection.REPORTS -> {
-                ReportsCatalog(onOpen = onOpenReport)
-            }
-            ExportSection.QR_CARDS -> {
-                QrCardsExportPanel(
-                    viewModel = viewModel,
-                    selection = selection,
-                    onSelectionChange = onSelectionChange,
-                    onChooseFolder = onChooseFolder,
-                    onPreview = onOpenQrPreview
-                )
-            }
-            else -> {
-
+        // ID cards keeps its Export button pinned above the bottom bar: the
+        // panel owns a scrolling area plus a fixed footer, so the button never
+        // covers content. The other sections stay one scrolling column.
+        if (selection.section == ExportSection.QR_CARDS) {
+            QrCardsExportPanel(
+                viewModel = viewModel,
+                selection = selection,
+                onSelectionChange = onSelectionChange,
+                onChooseFolder = onChooseFolder,
+                onPreview = onOpenQrPreview,
+                modifier = Modifier.weight(1f).fillMaxWidth()
+            )
+        } else {
+            Column(
+                Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp)
+            ) {
+                if (selection.section == ExportSection.REPORTS) {
+                    ReportsCatalog(onOpen = onOpenReport)
+                } else {
             SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
                 ExportMode.entries.forEachIndexed { index, option ->
                     SegmentedButton(
@@ -448,6 +455,7 @@ fun ExportScreen(
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
+                }
             }
         }
     }
