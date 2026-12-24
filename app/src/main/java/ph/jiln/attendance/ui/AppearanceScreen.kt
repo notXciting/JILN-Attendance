@@ -398,4 +398,8 @@ private fun accentSwatch(accent: AccentTheme): Color = when (accent) {
     AccentTheme.ROYAL_BLUE -> Color(0xFF1E40AF)
     AccentTheme.FOREST -> Color(0xFF166534)
     AccentTheme.BURGUNDY -> Color(0xFF991B1B)
+    AccentTheme.BLACK_WHITE -> Color(0xFF111827)
+    AccentTheme.TEAL -> Color(0xFF0F766E)
+    AccentTheme.PURPLE -> Color(0xFF6B21A8)
+    AccentTheme.ROSE -> Color(0xFFBE185D)
 }

@@ -17,7 +17,11 @@ enum class AccentTheme(val label: String, val description: String) {
     NAVY_GOLD("Navy & Gold", "Church navy with gold accents"),
     ROYAL_BLUE("Royal Blue", "Bright blue with gold accents"),
     FOREST("Forest Green", "Deep green with gold accents"),
-    BURGUNDY("Burgundy", "Deep red with gold accents");
+    BURGUNDY("Burgundy", "Deep red with gold accents"),
+    BLACK_WHITE("Black & White", "Monochrome black with white accents"),
+    TEAL("Teal", "Calm blue-green with gold accents"),
+    PURPLE("Purple", "Deep violet with gold accents"),
+    ROSE("Rose", "Warm rose-red with gold accents");
 
     companion object {
         fun fromName(name: String?): AccentTheme =

@@ -86,6 +86,8 @@ fun DocumentPreviewScaffold(
     topActions: @Composable RowScope.() -> Unit = {},
     footerAction: (@Composable () -> Unit)? = null,
     overlay: @Composable BoxScope.() -> Unit = {},
+    /** Optional one-line caption under the page, e.g. the file name. */
+    caption: String? = null,
     showLoading: Boolean = false,
     emptyMessage: String? = null,
     content: @Composable (page: Int) -> Unit
@@ -298,6 +300,18 @@ fun DocumentPreviewScaffold(
                     }
                 }
                 Spacer(Modifier.height(6.dp))
+            }
+            if (caption != null) {
+                Text(
+                    text = caption,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = JilnColors.ChromeMuted,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp)
+                )
+                Spacer(Modifier.height(2.dp))
             }
             Text(
                 text = "Page ${pagerState.currentPage + 1} of $pageCountSafe · " +

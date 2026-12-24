@@ -55,8 +55,9 @@ class QrCardPainter(
 
         val cardW = layout.cardWidthPt
         val cardH = layout.cardHeightPt
-        val marginX = (PAGE_WIDTH - cardW * layout.columns) / 2f
-        val marginY = (PAGE_HEIGHT - cardH * layout.rows) / 2f
+        // Centre the grid and keep a scissor gap between neighbouring cards.
+        val marginX = (PAGE_WIDTH - layout.gridWidthPt) / 2f
+        val marginY = (PAGE_HEIGHT - layout.gridHeightPt) / 2f
 
         val slice = cards
             .drop(pageIndex * layout.perPage)
@@ -65,8 +66,8 @@ class QrCardPainter(
         slice.forEachIndexed { index, (person, token) ->
             val col = index % layout.columns
             val row = index / layout.columns
-            val x = marginX + col * cardW
-            val y = marginY + row * cardH
+            val x = marginX + col * (cardW + layout.gapXPt)
+            val y = marginY + row * (cardH + layout.gapYPt)
             drawCard(canvas, person, token, x, y, cardW, cardH)
         }
     }
@@ -75,6 +76,7 @@ class QrCardPainter(
     fun drawCard(canvas: Canvas, person: Person, token: String, x: Float, y: Float, w: Float, h: Float) {
         when (layout) {
             QrCardLayout.WALLET -> drawWalletCard(canvas, person, token, x, y, w, h)
+            QrCardLayout.ID_CARD_30 -> drawCompactIdCard(canvas, person, token, x, y, w, h)
             QrCardLayout.STICKER -> drawSticker(canvas, person, token, x, y, w, h)
         }
     }
@@ -137,6 +139,51 @@ class QrCardPainter(
             initialSize = 8.5f, minSize = 6.5f, bold = false, color = MUTED
         )
         canvas.drawText(footer, x + 12f, y + h - 12f, footerPaint)
+    }
+
+    // ------------------------------------------------------- compact ID card
+
+    /**
+     * The ID-card design scaled down for 30-per-page sheets (2.6 × 1 in):
+     * navy header band with the church name, QR on the right, name and
+     * profile pill on the left.
+     */
+    private fun drawCompactIdCard(canvas: Canvas, person: Person, token: String, x: Float, y: Float, w: Float, h: Float) {
+        fillRect(canvas, x, y, w, h, WHITE)
+        strokeRect(canvas, x, y, w, h, BORDER, 0.8f)
+
+        val bandH = 13f
+        fillRect(canvas, x + 0.5f, y + 0.5f, w - 1f, bandH, NAVY)
+        fillRect(canvas, x + 0.5f, y + 0.5f + bandH, w - 1f, 1.5f, GOLD)
+        val header = "JESUS IS LORD CHURCH · NABUA"
+        val headerPaint = fittedPaint(
+            text = header, maxWidth = w - 12f,
+            initialSize = 5.8f, minSize = 4.2f, bold = true, color = WHITE
+        )
+        canvas.drawText(header, x + 6f, y + 0.5f + bandH - 3.6f, headerPaint)
+
+        // QR at the right.
+        val qrSize = 46f
+        val qrX = x + w - qrSize - 8f
+        val qrY = y + bandH + 1.5f + (h - bandH - 1.5f - qrSize) / 2f
+        strokeRect(canvas, qrX - 2.5f, qrY - 2.5f, qrSize + 5f, qrSize + 5f, BORDER, 0.5f)
+        drawQr(canvas, token, qrX, qrY, qrSize)
+
+        // Name + profile pill on the left.
+        val textX = x + 8f
+        val textMaxW = qrX - textX - 7f
+        val namePaint = fittedPaint(
+            text = person.name, maxWidth = textMaxW,
+            initialSize = 10f, minSize = 6f, bold = true, color = NAVY_DARK
+        )
+        canvas.drawText(
+            ellipsize(person.name, namePaint, textMaxW),
+            textX, y + bandH + 23f, namePaint
+        )
+        drawProfilePill(
+            canvas, person.profileDisplayCode, textX,
+            y + bandH + 29f, pillHeight = 14f, textSize = 7.2f
+        )
     }
 
     // --------------------------------------------------------------- sticker

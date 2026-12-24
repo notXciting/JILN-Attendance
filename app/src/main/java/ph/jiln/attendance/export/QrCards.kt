@@ -6,9 +6,15 @@ import ph.jiln.attendance.data.Profile
 import java.time.LocalDate
 
 /**
- * Printable QR layouts on US Letter (612 × 792 pt):
+ * Printable QR layouts on US Letter (612 × 792 pt). Every layout leaves a
+ * scissor gap ([gapXPt] × [gapYPt]) between neighbouring cards so printed
+ * sheets are easy to cut apart:
  * - [WALLET] ID cards, 3.5 × 2.25 in, 2 × 4 per page (8 per sheet)
+ * - [ID_CARD_30] compact ID cards, 2.6 × 1 in, 3 × 10 per page (30 per sheet)
  * - [STICKER] stickers, 2.625 × 1 in, 3 × 10 per page (30 per sheet)
+ *
+ * Layouts are listed in display order; the ID cards screen builds its layout
+ * picker from [entries] so a new layout only has to be added here.
  */
 enum class QrCardLayout(
     val label: String,
@@ -17,16 +23,31 @@ enum class QrCardLayout(
     val rows: Int,
     val cardWidthPt: Float,
     val cardHeightPt: Float,
-    val sizeLabel: String
+    val sizeText: String,
+    val gapXPt: Float = 9f,
+    val gapYPt: Float = 6f
 ) {
     WALLET(
-        "ID cards", "ID_Cards", 2, 4, 252f, 162f, "3.5 × 2.25 in · 8 per page"
+        "ID cards", "ID_Cards", 2, 4, 252f, 162f, "3.5 × 2.25 in",
+        gapXPt = 12f, gapYPt = 12f
+    ),
+    ID_CARD_30(
+        "Compact ID cards", "ID_Cards_Compact", 3, 10, 189f, 72f, "2.6 × 1 in",
+        gapXPt = 9f, gapYPt = 6f
     ),
     STICKER(
-        "Stickers", "Stickers", 3, 10, 189f, 72f, "2.625 × 1 in · 30 per page"
+        "Stickers", "Stickers", 3, 10, 189f, 72f, "2.625 × 1 in",
+        gapXPt = 9f, gapYPt = 6f
     );
 
     val perPage: Int get() = columns * rows
+
+    /** Size and cards per page, e.g. "3.5 × 2.25 in · 8 per page". */
+    val sizeLabel: String get() = "$sizeText · $perPage per page"
+
+    /** Total width / height of the card grid on one page, gaps included. */
+    val gridWidthPt: Float get() = cardWidthPt * columns + gapXPt * (columns - 1)
+    val gridHeightPt: Float get() = cardHeightPt * rows + gapYPt * (rows - 1)
 
     fun pageCount(memberCount: Int): Int =
         if (memberCount <= 0) 1 else (memberCount + perPage - 1) / perPage

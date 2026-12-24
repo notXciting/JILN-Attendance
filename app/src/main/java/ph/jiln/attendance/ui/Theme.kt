@@ -151,6 +151,30 @@ private fun accentColors(accent: AccentTheme): AccentColors = when (accent) {
         primaryDark = Color(0xFFF0A3A3), containerDark = Color(0xFF3D1A24),
         onContainerDark = Color(0xFFF7E0E0)
     )
+    AccentTheme.BLACK_WHITE -> AccentColors(
+        primaryLight = Color(0xFF111827), containerLight = Color(0xFFE5E7EB),
+        onContainerLight = Color(0xFF111827),
+        primaryDark = Color(0xFFE5E7EB), containerDark = Color(0xFF2A3140),
+        onContainerDark = Color(0xFFE5E7EB)
+    )
+    AccentTheme.TEAL -> AccentColors(
+        primaryLight = Color(0xFF0F766E), containerLight = Color(0xFFCCFBF1),
+        onContainerLight = Color(0xFF134E4A),
+        primaryDark = Color(0xFF5EEAD4), containerDark = Color(0xFF134E4A),
+        onContainerDark = Color(0xFFCCFBF1)
+    )
+    AccentTheme.PURPLE -> AccentColors(
+        primaryLight = Color(0xFF6B21A8), containerLight = Color(0xFFF3E8FF),
+        onContainerLight = Color(0xFF3B0764),
+        primaryDark = Color(0xFFD8B4FE), containerDark = Color(0xFF3B1E5E),
+        onContainerDark = Color(0xFFF3E8FF)
+    )
+    AccentTheme.ROSE -> AccentColors(
+        primaryLight = Color(0xFFBE185D), containerLight = Color(0xFFFCE7F3),
+        onContainerLight = Color(0xFF831843),
+        primaryDark = Color(0xFFF9A8D4), containerDark = Color(0xFF4A1D3A),
+        onContainerDark = Color(0xFFFCE7F3)
+    )
 }
 
 /**
