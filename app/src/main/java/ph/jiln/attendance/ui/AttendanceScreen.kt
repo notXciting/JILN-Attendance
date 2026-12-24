@@ -324,17 +324,11 @@ fun AttendanceScreen(
             }
 
             item(key = "search") {
-                OutlinedTextField(
-                    value = query, onValueChange = { query = it }, modifier = Modifier.fillMaxWidth(),
-                    placeholder = { Text("Search members…") },
-                    leadingIcon = { Icon(Icons.Filled.Search, contentDescription = "Search") },
-                    singleLine = true, shape = RoundedCornerShape(16.dp),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = MaterialTheme.colorScheme.primary,
-                        unfocusedBorderColor = MaterialTheme.colorScheme.outline,
-                        focusedContainerColor = MaterialTheme.colorScheme.surface,
-                        unfocusedContainerColor = MaterialTheme.colorScheme.surface
-                    )
+                JilnTextField(
+                    value = query,
+                    onValueChange = { query = it },
+                    placeholder = "Search members…",
+                    leadingIcon = Icons.Filled.Search
                 )
             }
 

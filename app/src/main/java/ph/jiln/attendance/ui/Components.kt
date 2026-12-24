@@ -2,50 +2,329 @@ package ph.jiln.attendance.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.ChevronLeft
 import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material.icons.filled.Error
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import ph.jiln.attendance.data.Person
 import ph.jiln.attendance.data.Profile
+
+// ---------------------------------------------------------------------------
+// Cards, tiles and labels
+// ---------------------------------------------------------------------------
+
+/**
+ * The app's single card surface: white (or tonal) container, 20 dp radius,
+ * a hairline outline and a soft 2 dp elevation. Pass [onClick] to make the
+ * whole card tappable; every list/card surface should use this instead of
+ * hand-built clip/background/border chains.
+ */
+@Composable
+fun JilnCard(
+    modifier: Modifier = Modifier,
+    onClick: (() -> Unit)? = null,
+    tonal: Boolean = false,
+    padding: Dp = JilnTokens.CardPadding,
+    verticalArrangement: Arrangement.Vertical = Arrangement.Top,
+    content: @Composable ColumnScope.() -> Unit
+) {
+    val shape = RoundedCornerShape(JilnTokens.Radius.card)
+    val container = if (tonal) MaterialTheme.colorScheme.surfaceContainerHigh else MaterialTheme.colorScheme.surface
+    var surface = modifier.fillMaxWidth()
+    if (!tonal) surface = surface.shadow(elevation = 2.dp, shape = shape, clip = false)
+    surface = surface
+        .clip(shape)
+        .background(container)
+        .border(1.dp, MaterialTheme.colorScheme.outlineVariant, shape)
+    if (onClick != null) surface = surface.clickable(onClick = onClick)
+    surface = surface.padding(padding)
+    Column(modifier = surface, verticalArrangement = verticalArrangement, content = content)
+}
+
+/** Small uppercase caption used above groups of content ("GATHERINGS", "STATUS"). */
+@Composable
+fun SectionLabel(
+    text: String,
+    modifier: Modifier = Modifier,
+    color: Color = MaterialTheme.colorScheme.primary
+) {
+    Text(
+        text = text.uppercase(),
+        modifier = modifier,
+        style = MaterialTheme.typography.labelSmall,
+        color = color,
+        letterSpacing = MaterialTheme.typography.labelSmall.letterSpacing
+    )
+}
+
+/** Rounded square holding an icon; the shared leading visual for cards and rows. */
+@Composable
+fun IconTile(
+    icon: ImageVector,
+    modifier: Modifier = Modifier,
+    size: Dp = JilnTokens.Size.iconTile,
+    container: Color = MaterialTheme.colorScheme.primaryContainer,
+    tint: Color = MaterialTheme.colorScheme.onPrimaryContainer,
+    contentDescription: String? = null
+) {
+    Box(
+        modifier = modifier
+            .size(size)
+            .clip(RoundedCornerShape(size * 0.3f))
+            .background(container),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = contentDescription,
+            tint = tint,
+            modifier = Modifier.size(size * 0.52f)
+        )
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Buttons and fields
+// ---------------------------------------------------------------------------
+
+/** Primary action button: 52 dp minimum height, 16 dp radius, theme colors. */
+@Composable
+fun JilnPrimaryButton(
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    icon: ImageVector? = null,
+    containerColor: Color = MaterialTheme.colorScheme.primary,
+    contentColor: Color = MaterialTheme.colorScheme.onPrimary
+) {
+    Button(
+        onClick = onClick,
+        modifier = modifier.heightIn(min = JilnTokens.Size.buttonMinHeight),
+        enabled = enabled,
+        shape = RoundedCornerShape(JilnTokens.Radius.lg),
+        colors = ButtonDefaults.buttonColors(
+            containerColor = containerColor,
+            contentColor = contentColor
+        ),
+        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp)
+    ) {
+        if (icon != null) {
+            Icon(icon, contentDescription = null, modifier = Modifier.size(20.dp))
+            Spacer(Modifier.width(8.dp))
+        }
+        Text(
+            text = text,
+            style = MaterialTheme.typography.labelLarge,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
+/** Secondary action button: outlined, same size and shape as the primary one. */
+@Composable
+fun JilnSecondaryButton(
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    icon: ImageVector? = null
+) {
+    OutlinedButton(
+        onClick = onClick,
+        modifier = modifier.heightIn(min = JilnTokens.Size.buttonMinHeight),
+        enabled = enabled,
+        shape = RoundedCornerShape(JilnTokens.Radius.lg),
+        colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.primary),
+        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp)
+    ) {
+        if (icon != null) {
+            Icon(icon, contentDescription = null, modifier = Modifier.size(20.dp))
+            Spacer(Modifier.width(8.dp))
+        }
+        Text(
+            text = text,
+            style = MaterialTheme.typography.labelLarge,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
+/** One text-field style for the whole app. */
+@Composable
+fun JilnTextField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    modifier: Modifier = Modifier,
+    placeholder: String? = null,
+    label: String? = null,
+    leadingIcon: ImageVector? = null,
+    trailingIcon: (@Composable () -> Unit)? = null,
+    isError: Boolean = false,
+    supportingText: (@Composable () -> Unit)? = null,
+    singleLine: Boolean = true,
+    keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
+    minLines: Int = 1,
+    maxLines: Int = if (singleLine) 1 else Int.MAX_VALUE
+) {
+    OutlinedTextField(
+        value = value,
+        onValueChange = onValueChange,
+        modifier = modifier.fillMaxWidth(),
+        label = label?.let { { Text(it) } },
+        placeholder = placeholder?.let { { Text(it) } },
+        leadingIcon = leadingIcon?.let { { Icon(it, contentDescription = null) } },
+        trailingIcon = trailingIcon,
+        isError = isError,
+        supportingText = supportingText,
+        singleLine = singleLine,
+        minLines = minLines,
+        maxLines = maxLines,
+        keyboardOptions = keyboardOptions,
+        shape = RoundedCornerShape(JilnTokens.Radius.lg),
+        colors = OutlinedTextFieldDefaults.colors(
+            focusedBorderColor = MaterialTheme.colorScheme.primary,
+            unfocusedBorderColor = MaterialTheme.colorScheme.outline,
+            focusedContainerColor = MaterialTheme.colorScheme.surface,
+            unfocusedContainerColor = MaterialTheme.colorScheme.surface,
+            disabledContainerColor = MaterialTheme.colorScheme.surface
+        )
+    )
+}
+
+// ---------------------------------------------------------------------------
+// Banners
+// ---------------------------------------------------------------------------
+
+enum class BannerTone { INFO, SUCCESS, WARNING, ERROR }
+
+/** Inline status banner used for hints, warnings and confirmations. */
+@Composable
+fun StatusBanner(
+    tone: BannerTone,
+    title: String,
+    modifier: Modifier = Modifier,
+    message: String? = null,
+    icon: ImageVector? = null,
+    action: (@Composable () -> Unit)? = null
+) {
+    val extras = LocalJilnExtras.current
+    val container: Color
+    val content: Color
+    when (tone) {
+        BannerTone.INFO -> {
+            container = MaterialTheme.colorScheme.primaryContainer
+            content = MaterialTheme.colorScheme.onPrimaryContainer
+        }
+        BannerTone.SUCCESS -> {
+            container = extras.successContainer
+            content = extras.onSuccessContainer
+        }
+        BannerTone.WARNING -> {
+            container = extras.warningContainer
+            content = extras.onWarningContainer
+        }
+        BannerTone.ERROR -> {
+            container = MaterialTheme.colorScheme.errorContainer
+            content = MaterialTheme.colorScheme.onErrorContainer
+        }
+    }
+    val defaultIcon = when (tone) {
+        BannerTone.INFO -> Icons.Filled.Info
+        BannerTone.SUCCESS -> Icons.Filled.CheckCircle
+        BannerTone.WARNING -> Icons.Filled.Warning
+        BannerTone.ERROR -> Icons.Filled.Error
+    }
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(JilnTokens.Radius.lg))
+            .background(container)
+            .padding(14.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(icon ?: defaultIcon, contentDescription = null, tint = content, modifier = Modifier.size(22.dp))
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.titleSmall, color = content)
+            if (message != null) {
+                Spacer(Modifier.height(2.dp))
+                Text(message, style = MaterialTheme.typography.bodySmall, color = content.copy(alpha = 0.9f))
+            }
+        }
+        if (action != null) {
+            Spacer(Modifier.width(8.dp))
+            action()
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Badges and avatars
+// ---------------------------------------------------------------------------
 
 @Composable
 fun ProfileBadge(profile: Profile, modifier: Modifier = Modifier) {
     val colors = profileColors(profile, dark = LocalIsDark.current)
     Box(
         modifier = modifier
-            .clip(RoundedCornerShape(50))
+            .clip(RoundedCornerShape(JilnTokens.PillPercent))
             .background(colors.container)
             .padding(horizontal = 10.dp, vertical = 4.dp)
     ) {
@@ -84,37 +363,49 @@ fun MemberAvatar(member: Person, sizeDp: Int = 52, modifier: Modifier = Modifier
     }
 }
 
+// ---------------------------------------------------------------------------
+// Navigation and selection
+// ---------------------------------------------------------------------------
+
+/**
+ * Top bar for sub-screens: a Material 3 top app bar with a surface container,
+ * an onSurface title and a hairline bottom divider. Rendered inside the
+ * scaffold's inset padding, so it asks for zero window insets itself.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ScreenTopBar(title: String, onBack: (() -> Unit)? = null, actions: @Composable () -> Unit = {}) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .background(MaterialTheme.colorScheme.surface)
-            .padding(horizontal = 4.dp, vertical = 6.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        if (onBack != null) {
-            IconButton(onClick = onBack) {
-                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = MaterialTheme.colorScheme.primary)
-            }
-        } else {
-            Spacer(Modifier.width(12.dp))
-        }
-        Text(
-            text = title,
-            style = MaterialTheme.typography.titleLarge,
-            color = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.weight(1f),
-            maxLines = 2
+    Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface)) {
+        TopAppBar(
+            title = {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleLarge,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            },
+            navigationIcon = {
+                if (onBack != null) {
+                    IconButton(onClick = onBack) {
+                        Icon(
+                            Icons.AutoMirrored.Filled.ArrowBack,
+                            contentDescription = "Back",
+                            tint = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+                }
+            },
+            actions = { actions() },
+            colors = TopAppBarDefaults.topAppBarColors(
+                containerColor = MaterialTheme.colorScheme.surface,
+                scrolledContainerColor = MaterialTheme.colorScheme.surface
+            ),
+            windowInsets = WindowInsets(0, 0, 0, 0)
         )
-        actions()
+        HorizontalDivider(thickness = 1.dp, color = MaterialTheme.colorScheme.outlineVariant)
     }
-    Box(
-        Modifier
-            .fillMaxWidth()
-            .height(1.dp)
-            .background(MaterialTheme.colorScheme.primaryContainer)
-    )
 }
 
 @Composable
@@ -136,7 +427,7 @@ fun MonthSelector(
         Text(
             text = label,
             style = MaterialTheme.typography.titleMedium,
-            color = MaterialTheme.colorScheme.primary,
+            color = MaterialTheme.colorScheme.onSurface,
             textAlign = TextAlign.Center,
             modifier = Modifier.weight(1f)
         )
@@ -147,24 +438,87 @@ fun MonthSelector(
 }
 
 @Composable
+fun SelectableChip(
+    text: String,
+    selected: Boolean,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    val shape = RoundedCornerShape(JilnTokens.PillPercent)
+    Box(
+        modifier = modifier
+            .minimumInteractiveComponentSize()
+            .clip(shape)
+            .background(if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface)
+            .border(
+                1.dp,
+                if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
+                shape
+            )
+            .selectable(selected = selected, onClick = onClick, role = Role.Checkbox)
+            .padding(horizontal = 14.dp, vertical = 9.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = text,
+            color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
+            style = MaterialTheme.typography.labelLarge,
+            maxLines = 1,
+            softWrap = false
+        )
+    }
+}
+
+/**
+ * Single-row, horizontally scrollable chip strip used for location pickers so
+ * four locations never wrap into an uneven second row.
+ */
+@Composable
+fun HorizontalChipRow(
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit
+) {
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        content()
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Feedback and info
+// ---------------------------------------------------------------------------
+
+@Composable
 fun EmptyState(
     title: String,
     message: String,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    icon: ImageVector? = null,
+    action: (@Composable () -> Unit)? = null
 ) {
+    val shape = RoundedCornerShape(JilnTokens.Radius.card)
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(20.dp))
+            .clip(shape)
             .background(MaterialTheme.colorScheme.surface)
-            .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.6f), RoundedCornerShape(20.dp))
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, shape)
             .padding(24.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
+        if (icon != null) {
+            IconTile(icon, size = 52.dp, container = MaterialTheme.colorScheme.surfaceVariant, tint = MaterialTheme.colorScheme.primary)
+            Spacer(Modifier.height(12.dp))
+        }
         Text(
             text = title,
             style = MaterialTheme.typography.titleMedium,
-            color = MaterialTheme.colorScheme.primary,
+            color = MaterialTheme.colorScheme.onSurface,
             textAlign = TextAlign.Center
         )
         Spacer(Modifier.height(6.dp))
@@ -174,6 +528,10 @@ fun EmptyState(
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center
         )
+        if (action != null) {
+            Spacer(Modifier.height(16.dp))
+            action()
+        }
     }
 }
 
@@ -188,15 +546,25 @@ fun ConfirmDialog(
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(title, color = MaterialTheme.colorScheme.primary) },
-        text = { Text(message) },
+        icon = if (destructive) {
+            { Icon(Icons.Filled.Warning, contentDescription = null, tint = MaterialTheme.colorScheme.error) }
+        } else {
+            null
+        },
+        title = {
+            Text(title, style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurface)
+        },
+        text = {
+            Text(message, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        },
         confirmButton = {
-            TextButton(onClick = onConfirm) {
-                Text(
-                    confirmLabel,
-                    color = if (destructive) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
-                    fontWeight = FontWeight.Bold
+            TextButton(
+                onClick = onConfirm,
+                colors = ButtonDefaults.textButtonColors(
+                    contentColor = if (destructive) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
                 )
+            ) {
+                Text(confirmLabel, style = MaterialTheme.typography.labelLarge)
             }
         },
         dismissButton = {
@@ -232,53 +600,4 @@ fun InfoRow(
 fun profileBadgeColor(profile: Profile): Pair<Color, Color> {
     val c = profileColors(profile, dark = LocalIsDark.current)
     return c.container to c.content
-}
-
-@Composable
-fun SelectableChip(
-    text: String,
-    selected: Boolean,
-    modifier: Modifier = Modifier,
-    onClick: () -> Unit
-) {
-    Box(
-        modifier = modifier
-            .clip(RoundedCornerShape(50))
-            .background(if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface)
-            .border(
-                1.dp,
-                if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
-                RoundedCornerShape(50)
-            )
-            .selectable(selected = selected, onClick = onClick, role = Role.Checkbox)
-            .padding(horizontal = 14.dp, vertical = 8.dp)
-    ) {
-        Text(
-            text = text,
-            color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.primary,
-            style = MaterialTheme.typography.labelLarge,
-            maxLines = 1,
-            softWrap = false
-        )
-    }
-}
-
-/**
- * Single-row, horizontally scrollable chip strip used for location pickers so
- * four locations never wrap into an uneven second row.
- */
-@Composable
-fun HorizontalChipRow(
-    modifier: Modifier = Modifier,
-    content: @Composable () -> Unit
-) {
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .horizontalScroll(rememberScrollState()),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        content()
-    }
 }

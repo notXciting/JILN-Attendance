@@ -1,5 +1,6 @@
 package ph.jiln.attendance.ui
 
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -7,14 +8,13 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -22,20 +22,19 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Backup
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material.icons.filled.FileDownload
 import androidx.compose.material.icons.filled.FolderOpen
-import androidx.compose.material.icons.filled.People
-import androidx.compose.material.icons.filled.Share
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -45,17 +44,23 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import ph.jiln.attendance.R
 import ph.jiln.attendance.data.DateUtils
 import ph.jiln.attendance.data.SyncIds
 import java.time.Instant
 import java.time.LocalDate
+import java.time.LocalTime
 import java.time.YearMonth
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -68,7 +73,8 @@ fun HomeScreen(
     onTakeAttendance: () -> Unit,
     onAddMember: () -> Unit,
     onExport: () -> Unit,
-    onTakeAttendanceForGathering: (AttendanceTarget) -> Unit = { onTakeAttendance() }
+    onTakeAttendanceForGathering: (AttendanceTarget) -> Unit = { onTakeAttendance() },
+    onOpenSettings: () -> Unit = {}
 ) {
     val members by viewModel.members.collectAsState()
     val attendance by viewModel.attendance.collectAsState()
@@ -77,8 +83,16 @@ fun HomeScreen(
     val settingsOrNull by viewModel.settings.collectAsState()
     val settings = settingsOrNull ?: ph.jiln.attendance.data.AppSettings()
     val busy by viewModel.busy.collectAsState()
+    val extras = LocalJilnExtras.current
 
     val today = remember { LocalDate.now() }
+    val greeting = remember {
+        when (LocalTime.now().hour) {
+            in 5..11 -> "Good morning"
+            in 12..17 -> "Good afternoon"
+            else -> "Good evening"
+        }
+    }
     val nextSunday = remember {
         var d = today
         while (d.dayOfWeek != java.time.DayOfWeek.SUNDAY) d = d.plusDays(1)
@@ -91,7 +105,6 @@ fun HomeScreen(
     val active = members.filter { !it.isArchived && !it.isGuest }
     val activeIds = remember(active) { active.map { it.uuid }.toSet() }
     val nonGuestIds = remember(members) { members.filter { !it.isGuest }.map { it.uuid }.toSet() }
-    val allActiveCount = members.count { !it.isArchived }
     val nextSundayGatheringUuid = SyncIds.sundayGatheringUuid(
         locationUuid, nextSunday.toEpochDay()
     )
@@ -100,6 +113,16 @@ fun HomeScreen(
             it.personUuid in activeIds
     }
     val progress = if (active.isEmpty()) 0f else presentNextSunday.toFloat() / active.size
+    val animatedProgress by animateFloatAsState(
+        targetValue = progress.coerceIn(0f, 1f),
+        label = "sundayProgress"
+    )
+    val attendanceState = when {
+        active.isEmpty() -> "No members yet"
+        presentNextSunday == 0 -> "Not yet taken"
+        presentNextSunday >= active.size -> "All present"
+        else -> "In progress"
+    }
 
     var homeMonth by remember { mutableStateOf(YearMonth.now()) }
     val monthSundays = DateUtils.sundaysOf(homeMonth)
@@ -122,80 +145,115 @@ fun HomeScreen(
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        // Branding card
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(22.dp))
-                .background(MaterialTheme.colorScheme.surface)
-                .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.55f), RoundedCornerShape(22.dp))
-                .padding(horizontal = 12.dp, vertical = 12.dp),
-            contentAlignment = Alignment.Center
+        // Greeting + compact brand mark (the logo used to occupy a full card).
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            Image(
-                painter = painterResource(R.drawable.logo_header),
-                contentDescription = "Jesus Is Lord Church Nabua",
-                // The navy logo needs its white backdrop in dark theme too.
-                modifier = Modifier.fillMaxWidth().height(72.dp)
-                    .clip(RoundedCornerShape(10.dp))
+            Column(Modifier.weight(1f)) {
+                Text(
+                    text = greeting,
+                    style = MaterialTheme.typography.titleLarge,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Text(
+                    text = DateUtils.formatDisplay(today),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            Spacer(Modifier.width(12.dp))
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(JilnTokens.Radius.md))
                     .background(Color.White)
-                    .padding(4.dp),
-                contentScale = ContentScale.Fit
-            )
+                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(JilnTokens.Radius.md))
+                    .padding(horizontal = 10.dp, vertical = 6.dp)
+            ) {
+                Image(
+                    painter = painterResource(R.drawable.logo_header),
+                    contentDescription = "Jesus Is Lord Church Nabua",
+                    // The navy logo needs its white backdrop in dark theme too.
+                    modifier = Modifier.width(96.dp).height(28.dp),
+                    contentScale = ContentScale.Fit
+                )
+            }
         }
 
-        // This Sunday
+        // This Sunday: accent-aware hero card.
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(24.dp))
-                .background(JilnColors.Navy)
-                .padding(22.dp)
+                .clip(RoundedCornerShape(JilnTokens.Radius.xl))
+                .background(Brush.verticalGradient(listOf(extras.heroTop, extras.heroBottom)))
+                .padding(20.dp)
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Filled.CalendarMonth, contentDescription = null, tint = MaterialTheme.colorScheme.tertiary, modifier = Modifier.size(22.dp))
+                Icon(
+                    Icons.Filled.CalendarMonth,
+                    contentDescription = null,
+                    tint = extras.onHero,
+                    modifier = Modifier.size(20.dp)
+                )
                 Spacer(Modifier.width(8.dp))
                 Text(
                     text = if (nextSunday == today) "This Sunday — today" else "This Sunday",
                     style = MaterialTheme.typography.titleMedium,
-                    color = Color.White
+                    color = extras.onHero,
+                    modifier = Modifier.weight(1f)
                 )
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(JilnTokens.PillPercent))
+                        .background(extras.onHero.copy(alpha = 0.16f))
+                        .padding(horizontal = 10.dp, vertical = 4.dp)
+                ) {
+                    Text(
+                        text = attendanceState,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = extras.onHero
+                    )
+                }
             }
-            Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(10.dp))
             Text(
                 text = DateUtils.formatDisplay(nextSunday),
                 style = MaterialTheme.typography.headlineMedium,
-                color = Color.White
+                color = extras.onHero
             )
             Spacer(Modifier.height(4.dp))
             Text(
                 text = homeLocationName,
-                style = MaterialTheme.typography.bodySmall,
-                color = Color(0xFFD3DEEF)
+                style = MaterialTheme.typography.bodyMedium,
+                color = extras.onHero.copy(alpha = 0.82f)
             )
-            Spacer(Modifier.height(14.dp))
+            Spacer(Modifier.height(16.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     text = "$presentNextSunday of ${active.size} present",
                     style = MaterialTheme.typography.bodyLarge,
-                    color = Color(0xFFD3DEEF),
+                    color = extras.onHero.copy(alpha = 0.9f),
                     modifier = Modifier.weight(1f)
                 )
                 Text(
                     text = "${(progress * 100).toInt()}%",
                     style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.tertiary
+                    fontWeight = FontWeight.Bold,
+                    color = extras.onHero
                 )
             }
             Spacer(Modifier.height(8.dp))
             LinearProgressIndicator(
-                progress = { progress },
-                modifier = Modifier.fillMaxWidth().height(10.dp).clip(RoundedCornerShape(50)),
-                color = MaterialTheme.colorScheme.secondary,
-                trackColor = Color(0xFF2A4A7F)
+                progress = { animatedProgress },
+                modifier = Modifier.fillMaxWidth().height(10.dp).clip(RoundedCornerShape(JilnTokens.PillPercent)),
+                color = extras.heroAccent,
+                trackColor = extras.onHero.copy(alpha = 0.22f),
+                drawStopIndicator = {}
             )
             Spacer(Modifier.height(18.dp))
-            Button(
+            JilnPrimaryButton(
+                text = "Take attendance",
+                icon = Icons.Filled.CheckCircle,
                 onClick = {
                     onTakeAttendanceForGathering(
                         AttendanceTarget(
@@ -204,65 +262,57 @@ fun HomeScreen(
                         )
                     )
                 },
-                modifier = Modifier.fillMaxWidth().heightIn(min = 54.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.secondary, contentColor = Color.White),
-                shape = RoundedCornerShape(16.dp)
-            ) {
-                Icon(Icons.Filled.CheckCircle, contentDescription = null)
-                Spacer(Modifier.width(8.dp))
-                Text("Take attendance", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
-            }
+                modifier = Modifier.fillMaxWidth(),
+                // Gold container with navy ink: white on gold is only 2.4:1.
+                containerColor = MaterialTheme.colorScheme.secondary,
+                contentColor = MaterialTheme.colorScheme.onSecondary
+            )
         }
 
-        // Quick actions
+        // Quick actions: the two things Home is for. Backing up lives on the
+        // backup card below instead of competing for this row.
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             QuickAction(
-                icon = Icons.Filled.Add,
+                icon = Icons.Filled.PersonAdd,
                 label = "Add member",
                 modifier = Modifier.weight(1f),
                 onClick = onAddMember
             )
             QuickAction(
-                icon = Icons.Filled.Share,
+                icon = Icons.Filled.FileDownload,
                 label = "Export month",
                 modifier = Modifier.weight(1f),
                 onClick = onExport
             )
-            QuickAction(
-                icon = Icons.Filled.Backup,
-                label = if (busy) "Backing up…" else "Back up now",
-                modifier = Modifier.weight(1f),
-                enabled = !busy,
-                onClick = { viewModel.backupNow() }
-            )
         }
 
         // Month snapshot
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(22.dp))
-                .background(MaterialTheme.colorScheme.surface)
-                .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.55f), RoundedCornerShape(22.dp))
-                .padding(18.dp)
-        ) {
+        JilnCard {
             MonthSelector(
                 label = DateUtils.formatMonthYear(homeMonth),
                 onPrevious = { homeMonth = homeMonth.minusMonths(1) },
                 onNext = { homeMonth = homeMonth.plusMonths(1) }
             )
-            Spacer(Modifier.height(6.dp))
+            Spacer(Modifier.height(4.dp))
             FlowRow(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Text("${active.size} active members", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Text("$monthAttendees attended this month", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(
+                    "${active.size} active members",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Text(
+                    "$monthAttendees attended this month",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
-            Spacer(Modifier.height(14.dp))
+            Spacer(Modifier.height(10.dp))
             for (sunday in monthSundays) {
                 val gatheringUuid = SyncIds.sundayGatheringUuid(
                     locationUuid, sunday.toEpochDay()
@@ -271,36 +321,58 @@ fun HomeScreen(
                     it.gatheringUuid == gatheringUuid && it.deletedAt == null
                 }
                 val week = DateUtils.weekColumn(sunday)
+                val isToday = sunday == today
+                val badgeContainer = if (isToday) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh
+                val badgeContent = if (isToday) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(14.dp))
-                        .clickable {
-                            onTakeAttendanceForGathering(
-                                AttendanceTarget(
-                                    gatheringUuid = gatheringUuid,
-                                    sunday = sunday
+                        .padding(vertical = 2.dp)
+                        .clip(RoundedCornerShape(JilnTokens.Radius.lg))
+                        .clickable(
+                            onClick = {
+                                onTakeAttendanceForGathering(
+                                    AttendanceTarget(
+                                        gatheringUuid = gatheringUuid,
+                                        sunday = sunday
+                                    )
                                 )
-                            )
-                        }
-                        .padding(vertical = 10.dp, horizontal = 10.dp),
+                            }
+                        )
+                        .padding(vertical = 8.dp, horizontal = 8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Box(
                         modifier = Modifier
                             .size(44.dp)
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(MaterialTheme.colorScheme.surfaceVariant),
+                            .clip(RoundedCornerShape(JilnTokens.Radius.md))
+                            .background(badgeContainer),
                         contentAlignment = Alignment.Center
                     ) {
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Text("W$week", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
-                            Text("${sunday.dayOfMonth}", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
+                            Text(
+                                "W$week",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = badgeContent,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                "${sunday.dayOfMonth}",
+                                style = MaterialTheme.typography.titleSmall,
+                                color = badgeContent
+                            )
                         }
                     }
                     Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f)) {
-                        Text(DateUtils.formatDisplay(sunday), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold)
+                        Text(
+                            text = DateUtils.formatDisplay(sunday),
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                         Text(
                             text = if (count == 0) "Not taken yet" else "$count present",
                             style = MaterialTheme.typography.bodyMedium,
@@ -308,60 +380,81 @@ fun HomeScreen(
                         )
                     }
                     if (count > 0) {
-                        Icon(Icons.Filled.CheckCircle, contentDescription = "Taken", tint = MaterialTheme.colorScheme.secondary, modifier = Modifier.size(22.dp))
+                        Icon(
+                            Icons.Filled.CheckCircle,
+                            contentDescription = "Taken",
+                            tint = extras.success,
+                            modifier = Modifier.size(22.dp)
+                        )
+                    } else {
+                        Icon(
+                            Icons.Filled.ChevronRight,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(22.dp)
+                        )
                     }
                 }
             }
             if (monthSundays.isEmpty()) {
-                Text("No Sundays in this month.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-        }
-
-        // Backup status
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(22.dp))
-                .background(MaterialTheme.colorScheme.surface)
-                .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.55f), RoundedCornerShape(22.dp))
-                .padding(18.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Box(
-                modifier = Modifier.size(48.dp).clip(RoundedCornerShape(14.dp)).background(MaterialTheme.colorScheme.surfaceVariant),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(Icons.Filled.FolderOpen, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-            }
-            Spacer(Modifier.width(14.dp))
-            Column(Modifier.weight(1f)) {
                 Text(
-                    text = settings.folderName ?: "No backup folder selected",
-                    style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-                Text(
-                    text = backupStatusText(
-                        settings.lastBackupAt, settings.lastBackupFileName, settings.hasFolder,
-                        settings.autoBackupFrequency.label, settings.autoBackup
-                    ),
+                    "No Sundays in this month.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
-            if (busy) {
-                CircularProgressIndicator(Modifier.size(22.dp), color = MaterialTheme.colorScheme.primary, strokeWidth = 2.dp)
-            }
         }
 
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Filled.People, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
-            Spacer(Modifier.width(6.dp))
-            Text(
-                "100% offline · ${members.size} members · ${attendance.size} attendance records",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
+        // Backup status: the whole card opens Settings; the button backs up now.
+        JilnCard(onClick = onOpenSettings) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                IconTile(
+                    icon = Icons.Filled.FolderOpen,
+                    container = MaterialTheme.colorScheme.surfaceVariant,
+                    tint = MaterialTheme.colorScheme.primary
+                )
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        text = settings.folderName ?: "No backup folder selected",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = backupStatusText(
+                            settings.lastBackupAt, settings.lastBackupFileName, settings.hasFolder,
+                            settings.autoBackupFrequency.label, settings.autoBackup
+                        ),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+            Spacer(Modifier.height(6.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.End
+            ) {
+                if (busy) {
+                    CircularProgressIndicator(
+                        Modifier.size(20.dp),
+                        color = MaterialTheme.colorScheme.primary,
+                        strokeWidth = 2.dp
+                    )
+                    Spacer(Modifier.width(8.dp))
+                }
+                TextButton(onClick = { viewModel.backupNow() }, enabled = !busy) {
+                    Icon(Icons.Filled.Backup, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        text = if (busy) "Backing up…" else "Back up now",
+                        style = MaterialTheme.typography.labelLarge
+                    )
+                }
+            }
         }
     }
 }
@@ -374,28 +467,25 @@ private fun QuickAction(
     enabled: Boolean = true,
     onClick: () -> Unit
 ) {
+    val shape = RoundedCornerShape(JilnTokens.Radius.card)
     Column(
         modifier = modifier
-            .clip(RoundedCornerShape(20.dp))
+            .shadow(elevation = 2.dp, shape = shape, clip = false)
+            .clip(shape)
             .background(MaterialTheme.colorScheme.surface)
-            .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.55f), RoundedCornerShape(20.dp))
-            .clickable(enabled = enabled, onClick = onClick)
-            .padding(vertical = 16.dp, horizontal = 8.dp),
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, shape)
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+            .padding(vertical = 14.dp, horizontal = 10.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Box(
-            modifier = Modifier.size(46.dp).clip(RoundedCornerShape(14.dp)).background(MaterialTheme.colorScheme.surfaceVariant),
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(icon, contentDescription = label, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(24.dp))
-        }
+        IconTile(icon, size = 44.dp)
         Spacer(Modifier.height(8.dp))
         Text(
             text = label,
             style = MaterialTheme.typography.labelLarge,
-            color = MaterialTheme.colorScheme.onSurface,
+            color = if (enabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = 2,
-            textAlign = androidx.compose.ui.text.style.TextAlign.Center
+            textAlign = TextAlign.Center
         )
     }
 }

@@ -10,13 +10,16 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import ph.jiln.attendance.data.AccentTheme
@@ -26,8 +29,8 @@ import ph.jiln.attendance.data.ThemeMode
 
 /**
  * Fixed brand colors. Navy/Gold here are the church identity used on the
- * onboarding screen, the home hero card and printed sheets — they do not
- * change with the in-app accent selection.
+ * onboarding screen, printed sheets and the dark document preview chrome —
+ * they do not change with the in-app accent selection.
  */
 object JilnColors {
     val Navy = Color(0xFF001F5B)
@@ -41,6 +44,51 @@ object JilnColors {
     val FtGoldBg = Color(0xFFF4EBC4)
     val RowAlt = Color(0xFFF7F9FC)
     val MutedText = Color(0xFF5A6B8C)
+
+    /** Dark surface behind full-screen document previews (export/report/QR cards). */
+    val Chrome = Color(0xFF22304D)
+
+    /** Secondary text on the preview chrome. */
+    val ChromeMuted = Color(0xFFB8C4D6)
+
+    /** Disabled icon tint on the preview chrome. */
+    val ChromeDisabled = Color(0xFF8FA3C8)
+}
+
+/**
+ * Shared radius, spacing and control-size tokens. Screens should take their
+ * shapes and paddings from here (or from MaterialTheme.shapes) instead of
+ * inventing one-off values so every surface lands on the same scale.
+ */
+object JilnTokens {
+    object Spacing {
+        val xs: Dp = 4.dp
+        val sm: Dp = 8.dp
+        val md: Dp = 12.dp
+        val lg: Dp = 16.dp
+        val xl: Dp = 20.dp
+        val xxl: Dp = 24.dp
+    }
+
+    object Radius {
+        val sm: Dp = 8.dp
+        val md: Dp = 12.dp
+        val lg: Dp = 16.dp
+        val card: Dp = 20.dp
+        val xl: Dp = 24.dp
+    }
+
+    object Size {
+        val touchTarget: Dp = 48.dp
+        val buttonMinHeight: Dp = 52.dp
+        val iconTile: Dp = 46.dp
+    }
+
+    /** Inner padding for every card surface. */
+    val CardPadding: Dp = 16.dp
+
+    /** Corner radius for pill-shaped chips and bars. */
+    const val PillPercent = 50
 }
 
 data class ProfileColors(val container: Color, val content: Color)
@@ -105,21 +153,28 @@ private fun accentColors(accent: AccentTheme): AccentColors = when (accent) {
     )
 }
 
+/**
+ * The full Material 3 color scheme for the app. Every role is spelled out so
+ * no component (dialogs, menus, sheets, default text fields, dividers) falls
+ * back to the purple-neutral M3 baseline palette.
+ *
+ * Gold note: gold (#C9A227) is only ~2.4:1 against white, so `onSecondary`
+ * is navy ink rather than white, and gold text on light surfaces must use
+ * [JilnExtraColors.goldInk] instead of `secondary`.
+ */
 internal fun jilnColorScheme(dark: Boolean, accent: AccentTheme): ColorScheme {
     val a = accentColors(accent)
-    val secondary = Color(0xFFC9A227)
-    val secondaryLight = Color(0xFFD9BF6A)
     return if (!dark) {
         lightColorScheme(
             primary = a.primaryLight,
             onPrimary = Color.White,
             primaryContainer = a.containerLight,
             onPrimaryContainer = a.onContainerLight,
-            secondary = secondary,
-            onSecondary = Color.White,
+            secondary = Color(0xFFC9A227),
+            onSecondary = Color(0xFF0B1A3A),
             secondaryContainer = Color(0xFFF4EBC4),
             onSecondaryContainer = Color(0xFF6B5B00),
-            tertiary = secondaryLight,
+            tertiary = Color(0xFFD9BF6A),
             onTertiary = Color(0xFF241B00),
             tertiaryContainer = Color(0xFFFFF6E0),
             onTertiaryContainer = Color(0xFF0B1A3A),
@@ -129,9 +184,24 @@ internal fun jilnColorScheme(dark: Boolean, accent: AccentTheme): ColorScheme {
             onSurface = Color(0xFF0B1A3A),
             surfaceVariant = Color(0xFFEEF2F8),
             onSurfaceVariant = Color(0xFF5A6B8C),
+            surfaceTint = a.primaryLight,
+            surfaceBright = Color(0xFFF9FBFD),
+            surfaceDim = Color(0xFFDCE3EE),
+            surfaceContainerLowest = Color.White,
+            surfaceContainerLow = Color(0xFFF7F9FC),
+            surfaceContainer = Color(0xFFF2F5FA),
+            surfaceContainerHigh = Color(0xFFE9EFF7),
+            surfaceContainerHighest = Color(0xFFE0E8F3),
+            inverseSurface = Color(0xFF22304D),
+            inverseOnSurface = Color(0xFFF2F5FA),
+            inversePrimary = Color(0xFF8FB0E8),
             outline = Color(0xFFB8C4D6),
+            outlineVariant = Color(0xFFCBD5E3),
             error = Color(0xFFBA1A1A),
-            onError = Color.White
+            onError = Color.White,
+            errorContainer = Color(0xFFFFDAD6),
+            onErrorContainer = Color(0xFF410002),
+            scrim = Color(0xFF000000)
         )
     } else {
         darkColorScheme(
@@ -143,7 +213,7 @@ internal fun jilnColorScheme(dark: Boolean, accent: AccentTheme): ColorScheme {
             onSecondary = Color(0xFF241B00),
             secondaryContainer = Color(0xFF3A3312),
             onSecondaryContainer = Color(0xFFE8D48A),
-            tertiary = secondaryLight,
+            tertiary = Color(0xFFD9BF6A),
             onTertiary = Color(0xFF241B00),
             tertiaryContainer = Color(0xFF33270E),
             onTertiaryContainer = Color(0xFFF0E2B6),
@@ -153,58 +223,206 @@ internal fun jilnColorScheme(dark: Boolean, accent: AccentTheme): ColorScheme {
             onSurface = Color(0xFFE6EDF9),
             surfaceVariant = Color(0xFF22355C),
             onSurfaceVariant = Color(0xFFA9BCDD),
+            surfaceTint = a.primaryDark,
+            surfaceBright = Color(0xFF2B4068),
+            surfaceDim = Color(0xFF0A1120),
+            surfaceContainerLowest = Color(0xFF0A1120),
+            surfaceContainerLow = Color(0xFF131F37),
+            surfaceContainer = Color(0xFF1E2F50),
+            surfaceContainerHigh = Color(0xFF24375C),
+            surfaceContainerHighest = Color(0xFF2B4068),
+            inverseSurface = Color(0xFFE6EDF9),
+            inverseOnSurface = Color(0xFF1A2947),
+            inversePrimary = a.primaryLight,
             outline = Color(0xFF43577D),
+            outlineVariant = Color(0xFF33486F),
             error = Color(0xFFFFB4AB),
-            onError = Color(0xFF690005)
+            onError = Color(0xFF690005),
+            errorContainer = Color(0xFF93000A),
+            onErrorContainer = Color(0xFFFFDAD6),
+            scrim = Color(0xFF000000)
         )
     }
 }
 
+/**
+ * Semantic colors that Material 3 does not model: gold ink for light
+ * surfaces, the accent-aware hero card, and success/warning tones.
+ */
+@Immutable
+data class JilnExtraColors(
+    /** Gold-family text/icons on light surfaces (>= 4.5:1 on white and the app background). */
+    val goldInk: Color,
+    /** Top of the Home hero gradient; follows the selected accent. */
+    val heroTop: Color,
+    /** Bottom of the Home hero gradient (darkened). */
+    val heroBottom: Color,
+    /** Primary text/icon color on the hero card. */
+    val onHero: Color,
+    /** Accent graphic color on the hero card (progress bar). */
+    val heroAccent: Color,
+    val success: Color,
+    val successContainer: Color,
+    val onSuccessContainer: Color,
+    val warning: Color,
+    val warningContainer: Color,
+    val onWarningContainer: Color
+)
+
+internal fun jilnExtraColors(dark: Boolean, scheme: ColorScheme): JilnExtraColors =
+    if (!dark) {
+        JilnExtraColors(
+            goldInk = Color(0xFF8A6B0F),
+            heroTop = scheme.primary,
+            heroBottom = lerp(scheme.primary, Color.Black, 0.28f),
+            onHero = scheme.onPrimary,
+            heroAccent = scheme.secondary,
+            success = Color(0xFF15803D),
+            successContainer = Color(0xFFDCFCE7),
+            onSuccessContainer = Color(0xFF14532D),
+            warning = Color(0xFFB45309),
+            warningContainer = Color(0xFFFEF3C7),
+            onWarningContainer = Color(0xFF78350F)
+        )
+    } else {
+        JilnExtraColors(
+            goldInk = scheme.secondary,
+            heroTop = scheme.primaryContainer,
+            heroBottom = lerp(scheme.primaryContainer, Color.Black, 0.35f),
+            onHero = scheme.onPrimaryContainer,
+            heroAccent = scheme.secondary,
+            success = Color(0xFF86EFAC),
+            successContainer = Color(0xFF1E3A2A),
+            onSuccessContainer = Color(0xFFB7E4C7),
+            warning = Color(0xFFFCD34D),
+            warningContainer = Color(0xFF3A2C0A),
+            onWarningContainer = Color(0xFFFDE68A)
+        )
+    }
+
+/** All 15 Material 3 text roles, so screens never need ad-hoc weights or sizes. */
 private val JilnTypography = Typography(
+    displayLarge = TextStyle(
+        fontFamily = FontFamily.SansSerif,
+        fontWeight = FontWeight.Bold,
+        fontSize = 57.sp,
+        lineHeight = 64.sp,
+        letterSpacing = (-0.25).sp
+    ),
+    displayMedium = TextStyle(
+        fontFamily = FontFamily.SansSerif,
+        fontWeight = FontWeight.Bold,
+        fontSize = 45.sp,
+        lineHeight = 52.sp,
+        letterSpacing = 0.sp
+    ),
+    displaySmall = TextStyle(
+        fontFamily = FontFamily.SansSerif,
+        fontWeight = FontWeight.Bold,
+        fontSize = 36.sp,
+        lineHeight = 44.sp,
+        letterSpacing = 0.sp
+    ),
+    headlineLarge = TextStyle(
+        fontFamily = FontFamily.SansSerif,
+        fontWeight = FontWeight.Bold,
+        fontSize = 32.sp,
+        lineHeight = 40.sp,
+        letterSpacing = (-0.1).sp
+    ),
     headlineMedium = TextStyle(
         fontFamily = FontFamily.SansSerif,
         fontWeight = FontWeight.Bold,
         fontSize = 26.sp,
-        lineHeight = 32.sp
+        lineHeight = 32.sp,
+        letterSpacing = (-0.1).sp
+    ),
+    headlineSmall = TextStyle(
+        fontFamily = FontFamily.SansSerif,
+        fontWeight = FontWeight.Bold,
+        fontSize = 24.sp,
+        lineHeight = 30.sp,
+        letterSpacing = 0.sp
     ),
     titleLarge = TextStyle(
         fontFamily = FontFamily.SansSerif,
         fontWeight = FontWeight.Bold,
         fontSize = 21.sp,
-        lineHeight = 26.sp
+        lineHeight = 26.sp,
+        letterSpacing = 0.sp
     ),
     titleMedium = TextStyle(
         fontFamily = FontFamily.SansSerif,
         fontWeight = FontWeight.SemiBold,
         fontSize = 17.sp,
-        lineHeight = 22.sp
+        lineHeight = 22.sp,
+        letterSpacing = 0.sp
+    ),
+    titleSmall = TextStyle(
+        fontFamily = FontFamily.SansSerif,
+        fontWeight = FontWeight.SemiBold,
+        fontSize = 15.sp,
+        lineHeight = 20.sp,
+        letterSpacing = 0.sp
     ),
     bodyLarge = TextStyle(
         fontFamily = FontFamily.SansSerif,
         fontSize = 16.sp,
-        lineHeight = 22.sp
+        lineHeight = 22.sp,
+        letterSpacing = 0.sp
     ),
     bodyMedium = TextStyle(
         fontFamily = FontFamily.SansSerif,
         fontSize = 14.sp,
-        lineHeight = 20.sp
+        lineHeight = 20.sp,
+        letterSpacing = 0.sp
+    ),
+    bodySmall = TextStyle(
+        fontFamily = FontFamily.SansSerif,
+        fontSize = 12.sp,
+        lineHeight = 16.sp,
+        letterSpacing = 0.sp
     ),
     labelLarge = TextStyle(
         fontFamily = FontFamily.SansSerif,
         fontWeight = FontWeight.SemiBold,
-        fontSize = 15.sp
+        fontSize = 15.sp,
+        lineHeight = 20.sp,
+        letterSpacing = 0.sp
+    ),
+    labelMedium = TextStyle(
+        fontFamily = FontFamily.SansSerif,
+        fontWeight = FontWeight.Medium,
+        fontSize = 12.sp,
+        lineHeight = 16.sp,
+        letterSpacing = 0.2.sp
+    ),
+    labelSmall = TextStyle(
+        fontFamily = FontFamily.SansSerif,
+        fontWeight = FontWeight.Medium,
+        fontSize = 11.sp,
+        lineHeight = 16.sp,
+        letterSpacing = 0.4.sp
     )
 )
 
 private val JilnShapes = Shapes(
-    small = RoundedCornerShape(10.dp),
-    medium = RoundedCornerShape(16.dp),
-    large = RoundedCornerShape(22.dp),
+    small = RoundedCornerShape(JilnTokens.Radius.sm),
+    medium = RoundedCornerShape(JilnTokens.Radius.lg),
+    large = RoundedCornerShape(JilnTokens.Radius.card),
     extraLarge = RoundedCornerShape(28.dp)
 )
 
+/** Tabular figures for counts, dates, percentages and phone numbers. */
+fun TextStyle.tabular(): TextStyle = copy(fontFeatureSettings = "tnum")
+
 /** True when the effective theme is dark (mode + system). Used for profile badge colors. */
 val LocalIsDark = staticCompositionLocalOf { false }
+
+/** Semantic colors beyond Material 3; provided by [JilnTheme]. */
+val LocalJilnExtras = staticCompositionLocalOf {
+    jilnExtraColors(false, jilnColorScheme(false, AccentTheme.NAVY_GOLD))
+}
 
 /** Whether the effective theme is dark for the given mode + system setting. */
 fun isDarkTheme(mode: ThemeMode, systemDark: Boolean): Boolean = when (mode) {
@@ -233,9 +451,15 @@ fun JilnTheme(
             uiScale = adjustedUiScale
         )
     )
-    CompositionLocalProvider(LocalDensity provides density, LocalIsDark provides dark) {
+    val scheme = jilnColorScheme(dark, accent)
+    val extras = jilnExtraColors(dark, scheme)
+    CompositionLocalProvider(
+        LocalDensity provides density,
+        LocalIsDark provides dark,
+        LocalJilnExtras provides extras
+    ) {
         MaterialTheme(
-            colorScheme = jilnColorScheme(dark, accent),
+            colorScheme = scheme,
             typography = JilnTypography,
             shapes = JilnShapes,
             content = content

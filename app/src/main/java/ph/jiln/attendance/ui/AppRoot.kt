@@ -5,39 +5,35 @@ import android.content.Intent
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.Image
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CalendarMonth
-import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.Folder
+import androidx.compose.material.icons.filled.FileDownload
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.People
-import androidx.compose.material.icons.filled.Share
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Snackbar
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
@@ -46,22 +42,19 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import ph.jiln.attendance.R
 import ph.jiln.attendance.data.FolderAccess
 import ph.jiln.attendance.export.ExportPeriod
 import ph.jiln.attendance.export.QrExportSpec
@@ -98,16 +91,25 @@ sealed interface Route {
     data class QrCardsPreview(val spec: QrExportSpec) : Route
 }
 
+/**
+ * One entry on the hand-rolled back stack. [id] keys the navigation
+ * transition so in-place route updates (e.g. a report setup option changing)
+ * do not replay the push animation; [depth] gives the transition direction.
+ */
+private data class NavEntry(val id: Long, val route: Route, val depth: Int)
+
 @Composable
 fun AppRoot(viewModel: AppViewModel) {
     val settingsOrNull by viewModel.settings.collectAsState()
     val settings = settingsOrNull
     if (settings == null) {
-        // Settings not loaded yet: hold the branded background (no onboarding flash).
+        // Settings not loaded yet: hold the branded navy backdrop (same color
+        // as the system splash) so cold start never flashes the dark-theme
+        // light primary color.
         Box(
             Modifier
                 .fillMaxSize()
-                .background(MaterialTheme.colorScheme.primary)
+                .background(JilnColors.Navy)
         )
         return
     }
@@ -139,11 +141,13 @@ fun AppRoot(viewModel: AppViewModel) {
     var tab by remember { mutableStateOf(Tab.HOME) }
     var exportSelection by remember { mutableStateOf(ExportSelection()) }
     var attendanceSelection by remember { mutableStateOf(AttendanceSelection()) }
-    val backStack = remember { mutableStateListOf<Route>(Route.Main) }
-    val currentRoute = backStack.last()
+    var nextNavId by remember { mutableLongStateOf(1L) }
+    val backStack = remember { mutableStateListOf(NavEntry(0L, Route.Main, 0)) }
+    val current = backStack.last()
+    val currentRoute = current.route
 
     fun push(route: Route) {
-        backStack += route
+        backStack += NavEntry(nextNavId++, route, backStack.size)
     }
     fun pop() {
         if (backStack.size > 1) backStack.removeAt(backStack.lastIndex)
@@ -151,7 +155,9 @@ fun AppRoot(viewModel: AppViewModel) {
     fun goTab(newTab: Tab) {
         tab = newTab
         while (backStack.size > 1) backStack.removeAt(backStack.lastIndex)
-        backStack[0] = Route.Main
+        if (backStack[0].route != Route.Main) {
+            backStack[0] = NavEntry(nextNavId++, Route.Main, 0)
+        }
     }
 
     BackHandler(enabled = backStack.size > 1) { pop() }
@@ -181,7 +187,17 @@ fun AppRoot(viewModel: AppViewModel) {
     }
 
     Scaffold(
-        snackbarHost = { SnackbarHost(snackbarHostState) },
+        snackbarHost = {
+            SnackbarHost(snackbarHostState) { data ->
+                Snackbar(
+                    snackbarData = data,
+                    shape = MaterialTheme.shapes.medium,
+                    containerColor = MaterialTheme.colorScheme.inverseSurface,
+                    contentColor = MaterialTheme.colorScheme.inverseOnSurface,
+                    actionColor = MaterialTheme.colorScheme.inversePrimary
+                )
+            }
+        },
         bottomBar = {
             if (currentRoute is Route.Main) {
                 BottomBar(
@@ -211,25 +227,144 @@ fun AppRoot(viewModel: AppViewModel) {
                     )
                 )
         ) {
-            when (val route = currentRoute) {
-                is Route.Main -> {
-                    when (tab) {
-                        Tab.HOME -> HomeScreen(
+            AnimatedContent(
+                targetState = current,
+                contentKey = { it.id },
+                transitionSpec = {
+                    when {
+                        targetState.depth > initialState.depth ->
+                            (slideInHorizontally(tween(260)) { it / 5 } + fadeIn(tween(220))) togetherWith
+                                (slideOutHorizontally(tween(220)) { -it / 10 } + fadeOut(tween(180)))
+                        targetState.depth < initialState.depth ->
+                            (slideInHorizontally(tween(260)) { -it / 10 } + fadeIn(tween(220))) togetherWith
+                                (slideOutHorizontally(tween(220)) { it / 5 } + fadeOut(tween(180)))
+                        else -> fadeIn(tween(200)) togetherWith fadeOut(tween(200))
+                    }.using(SizeTransform(clip = false))
+                },
+                label = "route",
+                modifier = Modifier.fillMaxSize()
+            ) { entry ->
+                Box(Modifier.fillMaxSize()) {
+                    when (val route = entry.route) {
+                        is Route.Main -> {
+                            AnimatedContent(
+                                targetState = tab,
+                                transitionSpec = {
+                                    fadeIn(tween(220, delayMillis = 40)) togetherWith fadeOut(tween(120))
+                                },
+                                label = "tab",
+                                modifier = Modifier.fillMaxSize()
+                            ) { activeTab ->
+                                Box(Modifier.fillMaxSize()) {
+                                    when (activeTab) {
+                                        Tab.HOME -> HomeScreen(
+                                            viewModel = viewModel,
+                                            onTakeAttendance = { goTab(Tab.ATTENDANCE) },
+                                            onTakeAttendanceForGathering = { target ->
+                                                attendanceSelection = AttendancePreset.selectionFor(target)
+                                                push(Route.AttendanceGathering(target.gatheringUuid))
+                                            },
+                                            onAddMember = { push(Route.AddMember()) },
+                                            onExport = { goTab(Tab.EXPORT) },
+                                            onOpenSettings = { goTab(Tab.SETTINGS) }
+                                        )
+                                        Tab.MEMBERS -> MembersScreen(
+                                            viewModel = viewModel,
+                                            onOpenMember = { push(Route.MemberDetail(it)) },
+                                            onAddMember = { push(Route.AddMember()) }
+                                        )
+                                        Tab.ATTENDANCE -> AttendanceScreen(
+                                            viewModel = viewModel,
+                                            selection = attendanceSelection,
+                                            onSelectionChange = { attendanceSelection = it },
+                                            onQuickAddGathering = { profileCode, gatheringUuid ->
+                                                push(
+                                                    Route.AddMember(
+                                                        presetProfile = profileCode,
+                                                        presentGatheringUuid = gatheringUuid,
+                                                        createGuest = true
+                                                    )
+                                                )
+                                            },
+                                            onScanQr = { gatheringUuid -> push(Route.ScanQr(gatheringUuid)) },
+                                            onNewGathering = { push(Route.Gatherings) }
+                                        )
+                                        Tab.EXPORT -> ExportScreen(
+                                            viewModel = viewModel,
+                                            selection = exportSelection,
+                                            onSelectionChange = { exportSelection = it },
+                                            onPreview = { push(Route.ExportPreview(it)) },
+                                            onChooseFolder = chooseFolder,
+                                            onOpenReport = { kind -> push(Route.ReportSetup(kind)) },
+                                            onOpenQrPreview = { spec -> push(Route.QrCardsPreview(spec)) }
+                                        )
+                                        Tab.SETTINGS -> SettingsScreen(
+                                            viewModel = viewModel,
+                                            onChooseFolder = chooseFolder,
+                                            onOpenAppearance = { push(Route.Appearance) },
+                                            onOpenGatheringTypes = { push(Route.GatheringTypes) },
+                                            onOpenGatherings = { push(Route.Gatherings) }
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                        is Route.AddMember -> MemberFormScreen(
                             viewModel = viewModel,
-                            onTakeAttendance = { goTab(Tab.ATTENDANCE) },
-                            onTakeAttendanceForGathering = { target ->
-                                attendanceSelection = AttendancePreset.selectionFor(target)
-                                push(Route.AttendanceGathering(target.gatheringUuid))
+                            existingPersonUuid = null,
+                            presetProfile = route.presetProfile,
+                            guestMode = route.createGuest,
+                            onDone = { newUuid ->
+                                when {
+                                    route.presentGatheringUuid != null && newUuid.isNotBlank() ->
+                                        viewModel.setAttendance(newUuid, route.presentGatheringUuid, true)
+                                    route.presentDateEpochDay != null && newUuid.isNotBlank() ->
+                                        viewModel.setPresent(newUuid, route.presentDateEpochDay, true)
+                                }
+                                pop()
                             },
-                            onAddMember = { push(Route.AddMember()) },
-                            onExport = { goTab(Tab.EXPORT) }
+                            onCancel = { pop() }
                         )
-                        Tab.MEMBERS -> MembersScreen(
+                        is Route.MemberDetail -> MemberDetailScreen(
                             viewModel = viewModel,
-                            onOpenMember = { push(Route.MemberDetail(it)) },
-                            onAddMember = { push(Route.AddMember()) }
+                            personUuid = route.personUuid,
+                            onBack = { pop() },
+                            onEdit = { push(Route.EditMember(it)) },
+                            onDeleted = { pop() },
+                            onMakeIdCard = { personUuid ->
+                                exportSelection = exportSelection.copy(
+                                    section = ExportSection.QR_CARDS,
+                                    qrSelectedMemberUuids = setOf(personUuid)
+                                )
+                                goTab(Tab.EXPORT)
+                            }
                         )
-                        Tab.ATTENDANCE -> AttendanceScreen(
+                        is Route.EditMember -> MemberFormScreen(
+                            viewModel = viewModel,
+                            existingPersonUuid = route.personUuid,
+                            presetProfile = null,
+                            onDone = { pop() },
+                            onCancel = { pop() }
+                        )
+                        is Route.ExportPreview -> ExportPreviewScreen(
+                            viewModel = viewModel,
+                            period = route.period,
+                            onBack = { pop() }
+                        )
+                        is Route.Appearance -> AppearanceScreen(
+                            viewModel = viewModel,
+                            onBack = { pop() }
+                        )
+                        is Route.GatheringTypes -> GatheringTypesScreen(viewModel = viewModel, onBack = { pop() })
+                        is Route.Gatherings -> GatheringsScreen(
+                            viewModel = viewModel,
+                            onBack = { pop() },
+                            onOpenGathering = { gathering ->
+                                attendanceSelection = AttendancePreset.selectionFor(gathering)
+                                push(Route.AttendanceGathering(gathering.uuid))
+                            }
+                        )
+                        is Route.AttendanceGathering -> AttendanceScreen(
                             viewModel = viewModel,
                             selection = attendanceSelection,
                             onSelectionChange = { attendanceSelection = it },
@@ -245,125 +380,55 @@ fun AppRoot(viewModel: AppViewModel) {
                             onScanQr = { gatheringUuid -> push(Route.ScanQr(gatheringUuid)) },
                             onNewGathering = { push(Route.Gatherings) }
                         )
-                        Tab.EXPORT -> ExportScreen(
+                        is Route.ReportSetup -> ReportSetupScreen(
                             viewModel = viewModel,
-                            selection = exportSelection,
-                            onSelectionChange = { exportSelection = it },
-                            onPreview = { push(Route.ExportPreview(it)) },
-                            onChooseFolder = chooseFolder,
-                            onOpenReport = { kind -> push(Route.ReportSetup(kind)) },
-                            onOpenQrPreview = { spec -> push(Route.QrCardsPreview(spec)) }
+                            kind = route.kind,
+                            state = route.state,
+                            onStateChange = { newState ->
+                                val index = backStack.indexOfLast { it.id == entry.id }
+                                if (index >= 0) {
+                                    backStack[index] = backStack[index].copy(route = route.copy(state = newState))
+                                }
+                            },
+                            onBack = { pop() },
+                            onPreview = { push(Route.ReportPreview(it)) }
                         )
-                        Tab.SETTINGS -> SettingsScreen(
+                        is Route.ReportPreview -> ReportPreviewScreen(
                             viewModel = viewModel,
-                            onChooseFolder = chooseFolder,
-                            onOpenAppearance = { push(Route.Appearance) },
-                            onOpenGatheringTypes = { push(Route.GatheringTypes) },
-                            onOpenGatherings = { push(Route.Gatherings) }
+                            spec = route.spec,
+                            onBack = { pop() }
+                        )
+                        is Route.ScanQr -> ScanQrScreen(
+                            viewModel = viewModel,
+                            gatheringUuid = route.gatheringUuid,
+                            gatheringTitle = route.gatheringTitle,
+                            onBack = { pop() }
+                        )
+                        is Route.QrCardsPreview -> QrCardsPreviewScreen(
+                            viewModel = viewModel,
+                            spec = route.spec,
+                            onBack = { pop() }
                         )
                     }
                 }
-                is Route.AddMember -> MemberFormScreen(
-                    viewModel = viewModel,
-                    existingPersonUuid = null,
-                    presetProfile = route.presetProfile,
-                    guestMode = route.createGuest,
-                    onDone = { newUuid ->
-                        when {
-                            route.presentGatheringUuid != null && newUuid.isNotBlank() ->
-                                viewModel.setAttendance(newUuid, route.presentGatheringUuid, true)
-                            route.presentDateEpochDay != null && newUuid.isNotBlank() ->
-                                viewModel.setPresent(newUuid, route.presentDateEpochDay, true)
-                        }
-                        pop()
-                    },
-                    onCancel = { pop() }
-                )
-                is Route.MemberDetail -> MemberDetailScreen(
-                    viewModel = viewModel,
-                    personUuid = route.personUuid,
-                    onBack = { pop() },
-                    onEdit = { push(Route.EditMember(it)) },
-                    onDeleted = { pop() },
-                    onMakeIdCard = { personUuid ->
-                        exportSelection = exportSelection.copy(
-                            section = ExportSection.QR_CARDS,
-                            qrSelectedMemberUuids = setOf(personUuid)
-                        )
-                        goTab(Tab.EXPORT)
-                    }
-                )
-                is Route.EditMember -> MemberFormScreen(
-                    viewModel = viewModel,
-                    existingPersonUuid = route.personUuid,
-                    presetProfile = null,
-                    onDone = { pop() },
-                    onCancel = { pop() }
-                )
-                is Route.ExportPreview -> ExportPreviewScreen(
-                    viewModel = viewModel,
-                    period = route.period,
-                    onBack = { pop() }
-                )
-                is Route.Appearance -> AppearanceScreen(
-                    viewModel = viewModel,
-                    onBack = { pop() }
-                )
-                is Route.GatheringTypes -> GatheringTypesScreen(viewModel = viewModel, onBack = { pop() })
-                is Route.Gatherings -> GatheringsScreen(
-                    viewModel = viewModel,
-                    onBack = { pop() },
-                    onOpenGathering = { gathering ->
-                        attendanceSelection = AttendancePreset.selectionFor(gathering)
-                        push(Route.AttendanceGathering(gathering.uuid))
-                    }
-                )
-                is Route.AttendanceGathering -> AttendanceScreen(
-                    viewModel = viewModel,
-                    selection = attendanceSelection,
-                    onSelectionChange = { attendanceSelection = it },
-                    onQuickAddGathering = { profileCode, gatheringUuid ->
-                        push(
-                            Route.AddMember(
-                                presetProfile = profileCode,
-                                presentGatheringUuid = gatheringUuid,
-                                createGuest = true
-                            )
-                        )
-                    },
-                    onScanQr = { gatheringUuid -> push(Route.ScanQr(gatheringUuid)) },
-                    onNewGathering = { push(Route.Gatherings) }
-                )
-                is Route.ReportSetup -> ReportSetupScreen(
-                    viewModel = viewModel,
-                    kind = route.kind,
-                    state = route.state,
-                    onStateChange = { newState ->
-                        backStack[backStack.lastIndex] = route.copy(state = newState)
-                    },
-                    onBack = { pop() },
-                    onPreview = { push(Route.ReportPreview(it)) }
-                )
-                is Route.ReportPreview -> ReportPreviewScreen(
-                    viewModel = viewModel,
-                    spec = route.spec,
-                    onBack = { pop() }
-                )
-                is Route.ScanQr -> ScanQrScreen(
-                    viewModel = viewModel,
-                    gatheringUuid = route.gatheringUuid,
-                    gatheringTitle = route.gatheringTitle,
-                    onBack = { pop() }
-                )
-                is Route.QrCardsPreview -> QrCardsPreviewScreen(
-                    viewModel = viewModel,
-                    spec = route.spec,
-                    onBack = { pop() }
-                )
             }
         }
     }
 }
+
+/** Bottom-bar icon: filled when the tab is selected, outlined otherwise. */
+internal fun tabIcon(tab: Tab, selected: Boolean): ImageVector =
+    if (selected) {
+        when (tab) {
+            Tab.HOME -> Icons.Filled.Home
+            Tab.MEMBERS -> Icons.Filled.People
+            Tab.ATTENDANCE -> Icons.Filled.CalendarMonth
+            Tab.EXPORT -> Icons.Filled.FileDownload
+            Tab.SETTINGS -> Icons.Filled.Settings
+        }
+    } else {
+        tabIconOutlined(tab)
+    }
 
 @Composable
 private fun BottomBar(
@@ -371,39 +436,37 @@ private fun BottomBar(
     onSelect: (Tab) -> Unit,
     tabLabelMode: ph.jiln.attendance.data.TabLabelMode
 ) {
-    NavigationBar(
-        containerColor = MaterialTheme.colorScheme.surface,
-        modifier = Modifier.heightIn(min = 80.dp)
-    ) {
-        val items = listOf(
-            Tab.HOME to Icons.Filled.Home,
-            Tab.MEMBERS to Icons.Filled.People,
-            Tab.ATTENDANCE to Icons.Filled.CalendarMonth,
-            Tab.EXPORT to Icons.Filled.Share,
-            Tab.SETTINGS to Icons.Filled.Folder
-        )
-        for ((itemTab, icon) in items) {
-            NavigationBarItem(
-                selected = tab == itemTab,
-                onClick = { onSelect(itemTab) },
-                icon = { Icon(icon, contentDescription = itemTab.label) },
-                alwaysShowLabel = tabLabelMode != ph.jiln.attendance.data.TabLabelMode.ICONS_ONLY,
-                label = {
-                    if (tabLabelMode != ph.jiln.attendance.data.TabLabelMode.ICONS_ONLY) {
-                        FittedTabLabel(
-                            text = itemTab.label,
-                            autoFit = tabLabelMode == ph.jiln.attendance.data.TabLabelMode.AUTO
-                        )
-                    }
-                },
-                colors = NavigationBarItemDefaults.colors(
-                    selectedIconColor = MaterialTheme.colorScheme.primary,
-                    selectedTextColor = MaterialTheme.colorScheme.primary,
-                    indicatorColor = MaterialTheme.colorScheme.primaryContainer,
-                    unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                    unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
+    Column(Modifier.fillMaxWidth()) {
+        HorizontalDivider(thickness = 1.dp, color = MaterialTheme.colorScheme.outlineVariant)
+        NavigationBar(
+            containerColor = MaterialTheme.colorScheme.surface,
+            tonalElevation = 0.dp,
+            modifier = Modifier.heightIn(min = 80.dp)
+        ) {
+            for (itemTab in Tab.entries) {
+                val selected = tab == itemTab
+                NavigationBarItem(
+                    selected = selected,
+                    onClick = { onSelect(itemTab) },
+                    icon = { Icon(tabIcon(itemTab, selected), contentDescription = itemTab.label) },
+                    alwaysShowLabel = tabLabelMode != ph.jiln.attendance.data.TabLabelMode.ICONS_ONLY,
+                    label = {
+                        if (tabLabelMode != ph.jiln.attendance.data.TabLabelMode.ICONS_ONLY) {
+                            FittedTabLabel(
+                                text = itemTab.label,
+                                autoFit = tabLabelMode == ph.jiln.attendance.data.TabLabelMode.AUTO
+                            )
+                        }
+                    },
+                    colors = NavigationBarItemDefaults.colors(
+                        selectedIconColor = MaterialTheme.colorScheme.primary,
+                        selectedTextColor = MaterialTheme.colorScheme.primary,
+                        indicatorColor = MaterialTheme.colorScheme.primaryContainer,
+                        unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                        unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 )
-            )
+            }
         }
     }
 }

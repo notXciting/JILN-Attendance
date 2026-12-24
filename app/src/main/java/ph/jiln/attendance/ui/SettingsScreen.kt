@@ -739,26 +739,12 @@ fun SettingsScreen(
 
 @Composable
 internal fun SettingsCard(content: @Composable () -> Unit) {
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(22.dp))
-            .background(MaterialTheme.colorScheme.surface)
-            .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.55f), RoundedCornerShape(22.dp))
-            .padding(18.dp)
-    ) {
-        content()
-    }
+    JilnCard { content() }
 }
 
 @Composable
 internal fun CardIcon(icon: ImageVector) {
-    Box(
-        modifier = Modifier.size(46.dp).clip(RoundedCornerShape(14.dp)).background(MaterialTheme.colorScheme.surfaceVariant),
-        contentAlignment = Alignment.Center
-    ) {
-        Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(24.dp))
-    }
+    IconTile(icon)
 }
 
 fun frequencyHelpText(frequency: BackupFrequency): String = when (frequency) {
