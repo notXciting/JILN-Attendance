@@ -62,6 +62,7 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import ph.jiln.attendance.data.DateUtils
 import ph.jiln.attendance.data.Gathering
@@ -179,13 +180,23 @@ fun AttendanceScreen(
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             item(key = "heading") {
-                Column {
-                    Text("Attendance", style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.onSurface)
-                    Text(
-                        "Choose a gathering and tap a member to mark them present.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Attendance", style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.onSurface)
+                        Text(
+                            "Tap a member to mark them present.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    TextButton(onClick = onNewGathering) {
+                        Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("New gathering", style = MaterialTheme.typography.labelLarge)
+                    }
                 }
             }
 
@@ -224,12 +235,12 @@ fun AttendanceScreen(
                             val uuid = canonicalSundayUuid(sunday)
                             val dayGatherings = gatheringsInMonth.filter { it.dateEpochDay == sunday.toEpochDay() }
                             val count = attendance.count { it.gatheringUuid == uuid && it.deletedAt == null }
-                            DayPill(
-                                week = DateUtils.weekColumn(sunday),
-                                dayOfMonth = sunday.dayOfMonth,
-                                count = count,
+                            WeekPill(
+                                caption = "Week ${DateUtils.weekColumn(sunday)}",
+                                main = sunday.dayOfMonth.toString(),
+                                footnote = if (count == 0) "—" else "$count present",
+                                extra = if (dayGatherings.size > 1) "+${dayGatherings.size} gatherings" else null,
                                 selected = selectedGatheringUuid == uuid,
-                                extraGatherings = dayGatherings.size - 1,
                                 onClick = {
                                     updateSelection { it.copy(sunday = sunday, gatheringUuid = uuid) }
                                     viewModel.ensureSundayGathering(locationUuid, sunday.toEpochDay())
@@ -241,8 +252,8 @@ fun AttendanceScreen(
                         it.typeUuid !in sundayTypeUuids || it.uuid != canonicalSundayUuid(DateUtils.fromEpochDay(it.dateEpochDay))
                     }
                     if (otherGatherings.isNotEmpty()) {
-                        FlowRow(
-                            modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
+                        Row(
+                            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp, vertical = 4.dp),
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             for (g in otherGatherings) {
@@ -263,17 +274,6 @@ fun AttendanceScreen(
                             }
                         }
                     }
-                    Row(
-                        modifier = Modifier.fillMaxWidth().padding(start = 8.dp, end = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        SectionLabel("Sundays", modifier = Modifier.weight(1f))
-                        TextButton(onClick = onNewGathering) {
-                            Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(4.dp))
-                            Text("New gathering", style = MaterialTheme.typography.labelLarge)
-                        }
-                    }
                 }
             }
 
@@ -287,7 +287,15 @@ fun AttendanceScreen(
                     val gatheringLabel = selectedGathering?.let { g ->
                         val loc = locations.firstOrNull { it.uuid == g.locationUuid }?.name ?: "Gathering"
                         val type = types.firstOrNull { it.uuid == g.typeUuid }?.name ?: ""
-                        listOf(g.title, loc, type).filter { it.isNotBlank() }.joinToString(" · ")
+                        // A canonical Sunday gathering is titled after its type
+                        // ("Sunday Service"), so drop a type that repeats the title.
+                        val parts = mutableListOf<String>()
+                        for (part in listOf(g.title, loc, type)) {
+                            if (part.isNotBlank() && parts.none { it.equals(part.trim(), ignoreCase = true) }) {
+                                parts.add(part.trim())
+                            }
+                        }
+                        parts.joinToString(" · ")
                     } ?: selectedDate?.let { DateUtils.formatDisplay(it) } ?: "Gathering"
                     val hasMarks = recordsByPerson.values.any { it.deletedAt == null }
                     val canMarkAll = activeMembers.any { !it.isGuest }
@@ -508,62 +516,6 @@ fun AttendanceScreen(
     }
 }
 
-/** Week/day selector pill used by the Attendance month strip. */
-@Composable
-private fun DayPill(
-    week: Int,
-    dayOfMonth: Int,
-    count: Int,
-    selected: Boolean,
-    extraGatherings: Int,
-    onClick: () -> Unit
-) {
-    val shape = RoundedCornerShape(JilnTokens.Radius.lg)
-    val container = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface
-    val content = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface
-    val secondary = if (selected) MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f) else MaterialTheme.colorScheme.onSurfaceVariant
-    val borderColor = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant
-    Column(
-        modifier = Modifier
-            .clip(shape)
-            .background(container)
-            .border(1.dp, borderColor, shape)
-            .selectable(selected = selected, onClick = onClick, role = Role.Tab)
-            .padding(horizontal = 14.dp, vertical = 10.dp),
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                "Week $week",
-                style = MaterialTheme.typography.labelSmall,
-                color = secondary,
-                fontWeight = FontWeight.Bold
-            )
-            if (selected) {
-                Spacer(Modifier.width(3.dp))
-                Icon(Icons.Filled.Check, contentDescription = null, tint = content, modifier = Modifier.size(12.dp))
-            }
-        }
-        Text(
-            dayOfMonth.toString(),
-            style = MaterialTheme.typography.titleLarge.tabular(),
-            color = content
-        )
-        Text(
-            if (count == 0) "—" else "$count present",
-            style = MaterialTheme.typography.labelSmall,
-            color = secondary
-        )
-        if (extraGatherings > 0) {
-            Text(
-                "+${extraGatherings + 1} gatherings",
-                style = MaterialTheme.typography.labelSmall,
-                color = secondary
-            )
-        }
-    }
-}
-
 @Composable
 private fun AttendanceGatheringRow(
     member: Person,
@@ -624,15 +576,19 @@ private fun AttendanceGatheringRow(
                     }
                 }
             }
-            Text(
-                listOfNotNull(
-                    age?.let { "Age $it" },
-                    member.profileEnum.title.takeIf { it.isNotEmpty() },
-                    member.secondaryProfileEnum?.title
-                ).joinToString(" · "),
-                style = MaterialTheme.typography.bodyMedium,
-                color = if (isPresent) MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f) else MaterialTheme.colorScheme.onSurfaceVariant
-            )
+            val subtitle = listOfNotNull(
+                age?.let { "Age $it" },
+                member.secondaryProfileEnum?.title
+            ).joinToString(" · ")
+            if (subtitle.isNotEmpty()) {
+                Text(
+                    subtitle,
+                    style = MaterialTheme.typography.bodyMedium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    color = if (isPresent) MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f) else MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
         }
         Spacer(Modifier.width(8.dp))
         Box(

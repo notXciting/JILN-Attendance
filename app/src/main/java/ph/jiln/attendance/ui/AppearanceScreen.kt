@@ -1,7 +1,6 @@
 package ph.jiln.attendance.ui
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -12,7 +11,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -21,19 +19,13 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Folder
-import androidx.compose.material.icons.filled.Home
-import androidx.compose.material.icons.filled.People
 import androidx.compose.material.icons.filled.RestartAlt
-import androidx.compose.material.icons.filled.Share
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -41,13 +33,15 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import ph.jiln.attendance.data.AccentTheme
-import ph.jiln.attendance.data.ThemeMode
+import ph.jiln.attendance.data.Profile
 import ph.jiln.attendance.data.TabLabelMode
 import ph.jiln.attendance.data.TextSizeOption
+import ph.jiln.attendance.data.ThemeMode
 import ph.jiln.attendance.data.UiSizeOption
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -58,41 +52,43 @@ fun AppearanceScreen(viewModel: AppViewModel, onBack: () -> Unit) {
 
     Column(Modifier.fillMaxSize()) {
         ScreenTopBar(title = "Appearance", onBack = onBack)
-        // The preview stays pinned above the options so it is always
-        // visible while changing a setting.
+        // The preview stays pinned above the options so it is always visible
+        // while changing a setting. It lives on its own surface section with
+        // padding and a divider below, so the scrolling options never look
+        // like they run straight into the preview card.
         Column(
             Modifier
                 .fillMaxWidth()
-                .padding(start = 16.dp, end = 16.dp, top = 8.dp)
+                .background(MaterialTheme.colorScheme.surface)
+                .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 14.dp)
         ) {
-            SettingsCard {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        "Live preview",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.weight(1f)
-                    )
-                    Text(
-                        "Changes apply right away",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-                Spacer(Modifier.height(8.dp))
-                AppearancePreview(tabLabelMode = settings.tabLabelMode)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    "Live preview",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.weight(1f)
+                )
+                Text(
+                    "Changes apply right away",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
+            Spacer(Modifier.height(8.dp))
+            AppearancePreview(tabLabelMode = settings.tabLabelMode)
         }
+        HorizontalDivider(thickness = 1.dp, color = MaterialTheme.colorScheme.outlineVariant)
         Column(
             Modifier
                 .weight(1f)
                 .fillMaxWidth()
                 .verticalScroll(rememberScrollState())
-                .padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 16.dp),
+                .padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Text(
-                "Choose an option below. The preview above updates as you change it. Exports and printed sheets stay the same.",
+                "Exports and printed sheets stay the same.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -209,101 +205,140 @@ fun AppearanceScreen(viewModel: AppViewModel, onBack: () -> Unit) {
                 }
             }
 
-            OutlinedButton(
+            JilnSecondaryButton(
+                text = "Reset appearance",
+                icon = Icons.Filled.RestartAlt,
                 onClick = { viewModel.resetAppearance() },
-                modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp),
-                shape = RoundedCornerShape(14.dp)
-            ) {
-                Icon(Icons.Filled.RestartAlt, contentDescription = null)
-                Spacer(Modifier.width(8.dp))
-                Text("Reset appearance", fontWeight = FontWeight.Bold)
-            }
+                modifier = Modifier.fillMaxWidth()
+            )
         }
     }
 }
 
 @Composable
 private fun OptionCard(title: String, content: @Composable () -> Unit) {
-    SettingsCard {
-        Text(title, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+    JilnCard {
+        Text(title, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
         Spacer(Modifier.height(8.dp))
         content()
     }
 }
 
-/** Sample row + button + chip + mini bottom bar at the current settings. */
+/**
+ * A compact mock of the app at the current settings: the Home hero, a member
+ * row with its profile badge and check, and the bottom bar. Sits on a tonal
+ * card so it reads as a preview surface distinct from the option cards.
+ */
 @Composable
 private fun AppearancePreview(tabLabelMode: TabLabelMode) {
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    val extras = LocalJilnExtras.current
+    JilnCard(tonal = true, padding = 12.dp, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        // Mini "This Sunday" hero, mirroring the Home card.
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(JilnTokens.Radius.lg))
+                .background(Brush.verticalGradient(listOf(extras.heroTop, extras.heroBottom)))
+                .padding(12.dp)
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    "This Sunday",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = extras.onHero,
+                    modifier = Modifier.weight(1f)
+                )
+                Text(
+                    "60%",
+                    style = MaterialTheme.typography.labelLarge.tabular(),
+                    color = extras.onHero
+                )
+            }
+            Spacer(Modifier.height(2.dp))
+            Text(
+                "24 of 40 present",
+                style = MaterialTheme.typography.bodySmall,
+                color = extras.onHero.copy(alpha = 0.85f)
+            )
+            Spacer(Modifier.height(8.dp))
+            LinearProgressIndicator(
+                progress = { 0.6f },
+                modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(JilnTokens.PillPercent)),
+                color = extras.heroAccent,
+                trackColor = extras.onHero.copy(alpha = 0.22f),
+                drawStopIndicator = {}
+            )
+            Spacer(Modifier.height(10.dp))
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(JilnTokens.Radius.md))
+                    .background(MaterialTheme.colorScheme.secondary)
+                    .padding(vertical = 8.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    "Take attendance",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSecondary,
+                    maxLines = 1
+                )
+            }
+        }
+        // Sample attendance row: avatar, name, age + profile badge, check.
         Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.fillMaxWidth()
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(JilnTokens.Radius.lg))
+                .background(MaterialTheme.colorScheme.surface)
+                .padding(10.dp),
+            verticalAlignment = Alignment.CenterVertically
         ) {
             Box(
                 modifier = Modifier
-                    .size(44.dp)
+                    .size(36.dp)
                     .clip(CircleShape)
                     .background(MaterialTheme.colorScheme.primaryContainer),
                 contentAlignment = Alignment.Center
             ) {
                 Text(
                     "JM",
-                    color = MaterialTheme.colorScheme.primary,
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold
+                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                    style = MaterialTheme.typography.labelLarge
                 )
             }
-            Spacer(Modifier.width(12.dp))
+            Spacer(Modifier.width(10.dp))
             Column(Modifier.weight(1f)) {
                 Text(
                     "Juan Dela Cruz",
                     style = MaterialTheme.typography.bodyLarge,
                     color = MaterialTheme.colorScheme.onSurface,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 2
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
-                Text(
-                    "Adult Men · Present",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        "Age 34",
+                        style = MaterialTheme.typography.bodySmall.tabular(),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        modifier = Modifier.weight(1f, fill = false)
+                    )
+                    ProfileBadge(Profile.YA)
+                }
             }
+            Spacer(Modifier.width(8.dp))
             Box(
                 modifier = Modifier
-                    .size(40.dp)
+                    .size(30.dp)
                     .clip(CircleShape)
                     .background(MaterialTheme.colorScheme.primary),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
-                    Icons.Filled.Check, contentDescription = "Present",
+                    Icons.Filled.Check, contentDescription = "Present sample",
                     tint = MaterialTheme.colorScheme.onPrimary,
-                    modifier = Modifier.size(24.dp)
-                )
-            }
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Button(
-                onClick = {},
-                modifier = Modifier.weight(1f).heightIn(min = 48.dp),
-                shape = RoundedCornerShape(14.dp),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = MaterialTheme.colorScheme.primary,
-                    contentColor = MaterialTheme.colorScheme.onPrimary
-                )
-            ) {
-                Text("Sample button", fontWeight = FontWeight.Bold)
-            }
-            Box(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(50))
-                    .background(MaterialTheme.colorScheme.primary)
-                    .padding(horizontal = 14.dp, vertical = 8.dp)
-            ) {
-                Text(
-                    "Selected",
-                    color = MaterialTheme.colorScheme.onPrimary,
-                    style = MaterialTheme.typography.labelLarge
+                    modifier = Modifier.size(18.dp)
                 )
             }
         }
@@ -311,10 +346,9 @@ private fun AppearancePreview(tabLabelMode: TabLabelMode) {
         Row(
             Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(16.dp))
-                .background(MaterialTheme.colorScheme.background)
-                .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(16.dp))
-                .padding(vertical = 8.dp),
+                .clip(RoundedCornerShape(JilnTokens.Radius.lg))
+                .background(MaterialTheme.colorScheme.surface)
+                .padding(vertical = 6.dp),
             horizontalArrangement = Arrangement.SpaceEvenly
         ) {
             MiniTab(Modifier.weight(1f), tabIcon(Tab.HOME, false), "Home", selected = false, tabLabelMode = tabLabelMode)
@@ -339,7 +373,7 @@ private fun MiniTab(
     Column(modifier = modifier, horizontalAlignment = Alignment.CenterHorizontally) {
         Box(
             modifier = Modifier
-                .clip(RoundedCornerShape(50))
+                .clip(RoundedCornerShape(JilnTokens.PillPercent))
                 .background(
                     if (selected) MaterialTheme.colorScheme.primaryContainer
                     else Color.Transparent
@@ -358,7 +392,6 @@ private fun MiniTab(
         }
     }
 }
-
 
 private fun accentSwatch(accent: AccentTheme): Color = when (accent) {
     AccentTheme.NAVY_GOLD -> JilnColors.Navy

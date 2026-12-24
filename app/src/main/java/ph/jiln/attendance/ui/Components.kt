@@ -25,6 +25,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.ChevronLeft
 import androidx.compose.material.icons.filled.ChevronRight
@@ -565,6 +566,77 @@ fun SelectableChip(
             maxLines = 1,
             softWrap = false
         )
+    }
+}
+
+/**
+ * Week/day selector pill shared by Attendance's month strip, the Export
+ * weekly picker and the Sunday Service report picker. Labels never wrap, so
+ * a fifth-week date like "JAN 31" stays on one line; put these inside a
+ * horizontally scrollable row so five pills never squeeze each other.
+ */
+@Composable
+fun WeekPill(
+    caption: String,
+    main: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    footnote: String? = null,
+    extra: String? = null
+) {
+    val shape = RoundedCornerShape(JilnTokens.Radius.lg)
+    val container = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface
+    val content = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface
+    val secondaryText = if (selected) MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f) else MaterialTheme.colorScheme.onSurfaceVariant
+    val borderColor = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant
+    Column(
+        modifier = modifier
+            .clip(shape)
+            .background(container)
+            .border(1.dp, borderColor, shape)
+            .selectable(selected = selected, onClick = onClick, role = Role.Tab)
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                text = caption,
+                style = MaterialTheme.typography.labelSmall,
+                color = secondaryText,
+                maxLines = 1,
+                softWrap = false
+            )
+            if (selected) {
+                Spacer(Modifier.width(3.dp))
+                Icon(Icons.Filled.Check, contentDescription = null, tint = content, modifier = Modifier.size(12.dp))
+            }
+        }
+        Text(
+            text = main,
+            style = MaterialTheme.typography.titleMedium.tabular(),
+            color = content,
+            maxLines = 1,
+            softWrap = false
+        )
+        if (footnote != null) {
+            Text(
+                text = footnote,
+                style = MaterialTheme.typography.labelSmall,
+                color = secondaryText,
+                maxLines = 1,
+                softWrap = false
+            )
+        }
+        if (extra != null) {
+            Text(
+                text = extra,
+                style = MaterialTheme.typography.labelSmall,
+                color = secondaryText,
+                maxLines = 1,
+                softWrap = false
+            )
+        }
     }
 }
 

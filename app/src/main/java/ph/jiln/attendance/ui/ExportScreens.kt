@@ -304,42 +304,24 @@ fun ExportScreen(
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         for (sunday in sundays) {
-                            val selected = sunday == weekSunday
-                            Column(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(16.dp))
-                                    .background(if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface)
-                                    .border(
-                                        1.dp,
-                                        if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline.copy(alpha = 0.6f),
-                                        RoundedCornerShape(16.dp)
+                            WeekPill(
+                                caption = "Week ${DateUtils.weekColumn(sunday)}",
+                                main = DateUtils.formatSheetWeekShort(sunday),
+                                selected = sunday == weekSunday,
+                                onClick = {
+                                    onSelectionChange(
+                                        selection.copy(sunday = sunday, weeklyGatheringUuid = null)
                                     )
-                                    .clickable {
-                                        onSelectionChange(
-                                            selection.copy(sunday = sunday, weeklyGatheringUuid = null)
-                                        )
-                                    }
-                                    .padding(horizontal = 14.dp, vertical = 8.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally
-                            ) {
-                                Text(
-                                    "Week ${DateUtils.weekColumn(sunday)}",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = if (selected) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.secondary,
-                                    fontWeight = FontWeight.Bold
-                                )
-                                Text(
-                                    DateUtils.formatSheetWeekShort(sunday),
-                                    style = MaterialTheme.typography.titleSmall,
-                                    color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
-                                    fontWeight = FontWeight.SemiBold
-                                )
-                            }
+                                }
+                            )
                         }
                     }
                     if (weeklyGatheringOptions.size > 1) {
-                        Text("Sunday service", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        SectionLabel("Sunday service")
+                        Row(
+                            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
                             for (g in weeklyGatheringOptions) {
                                 val label = g.title + (formatGatheringTime(g.timeMinutes).takeIf { it.isNotEmpty() }?.let { " · $it" } ?: "")
                                 SelectableChip(label, selected = selectedWeeklyGathering == g.uuid) {
@@ -368,10 +350,10 @@ fun ExportScreen(
                 }
                 if (groupCounts.isNotEmpty()) {
                     SectionLabel("By profile")
-                    FlowRow(
-                        Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    Row(
+                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
                         for ((profile, count) in groupCounts) {
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
