@@ -1,5 +1,13 @@
 package ph.jiln.attendance.ui
 
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.ui.semantics.Role
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Insights
 import android.content.Context
 import android.content.Intent
 import android.graphics.BitmapFactory
@@ -130,40 +138,50 @@ import kotlin.math.roundToInt
 
 @Composable
 fun ReportsCatalog(onOpen: (ReportKind) -> Unit) {
-    Text(
-        "Professional reports drawn from your attendance data. Preview each report exactly as it will print, then export a PDF or CSV into your Exports folder.",
-        style = MaterialTheme.typography.bodyMedium,
-        color = MaterialTheme.colorScheme.onSurfaceVariant
+    // Two groups, in display order: attendance numbers first, then people lists.
+    val groups = listOf(
+        "Attendance" to listOf(
+            ReportKind.MONTHLY_SUMMARY,
+            ReportKind.SUNDAY_SERVICE,
+            ReportKind.TRENDS,
+            ReportKind.OVERALL
+        ),
+        "People" to listOf(ReportKind.ROSTER, ReportKind.FOLLOW_UP)
     )
-    for (kind in ReportKind.entries) {
-        val icon = when (kind) {
-            ReportKind.MONTHLY_SUMMARY -> Icons.Filled.Assessment
-            ReportKind.SUNDAY_SERVICE -> Icons.Filled.CalendarMonth
-            ReportKind.ROSTER -> Icons.Filled.People
-            ReportKind.TRENDS -> Icons.AutoMirrored.Filled.ShowChart
-            ReportKind.FOLLOW_UP -> Icons.Filled.Search
-            ReportKind.OVERALL -> Icons.Filled.Assessment
-        }
-        JilnCard(onClick = { onOpen(kind) }, padding = 14.dp) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                IconTile(icon, size = 46.dp)
-                Spacer(Modifier.width(12.dp))
-                Column(Modifier.weight(1f)) {
-                    Text(kind.title, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
-                    Spacer(Modifier.height(2.dp))
-                    Text(
-                        kind.description,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+    for ((label, kinds) in groups) {
+        SectionLabel(label, Modifier.padding(start = 4.dp, top = 6.dp))
+        for (kind in kinds) {
+            JilnCard(onClick = { onOpen(kind) }, padding = 14.dp) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconTile(reportKindIcon(kind), size = 46.dp)
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(kind.title, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
+                        Spacer(Modifier.height(2.dp))
+                        Text(
+                            kind.description,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Icon(
+                        Icons.Filled.ChevronRight, contentDescription = "Open ${kind.title}",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
-                Icon(
-                    Icons.Filled.ChevronRight, contentDescription = "Open ${kind.title}",
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant
-                )
             }
         }
     }
+}
+
+/** One distinct icon per report kind (Monthly Summary and Overall no longer share one). */
+private fun reportKindIcon(kind: ReportKind) = when (kind) {
+    ReportKind.MONTHLY_SUMMARY -> Icons.Filled.Assessment
+    ReportKind.SUNDAY_SERVICE -> Icons.Filled.CalendarMonth
+    ReportKind.ROSTER -> Icons.Filled.People
+    ReportKind.TRENDS -> Icons.AutoMirrored.Filled.ShowChart
+    ReportKind.FOLLOW_UP -> Icons.Filled.Search
+    ReportKind.OVERALL -> Icons.Filled.Insights
 }
 
 // ---------------------------------------------------------------------------
@@ -192,6 +210,8 @@ fun ReportSetupScreen(
     var presetName by remember { mutableStateOf("") }
     var showStartPicker by remember { mutableStateOf(false) }
     var showEndPicker by remember { mutableStateOf(false) }
+    var showProfileSheet by remember { mutableStateOf(false) }
+    var showTypesSheet by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     LaunchedEffect(Unit) {
         presets = runCatching { viewModel.loadReportPresets() }.getOrDefault(emptyList())
@@ -228,7 +248,8 @@ fun ReportSetupScreen(
         ScreenTopBar(title = kind.title, onBack = onBack)
         Column(
             Modifier
-                .fillMaxSize()
+                .weight(1f)
+                .fillMaxWidth()
                 .verticalScroll(rememberScrollState())
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
@@ -260,11 +281,11 @@ fun ReportSetupScreen(
                         SectionLabel("Sunday")
                         Spacer(Modifier.height(6.dp))
                         Row(
-                            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             for (d in sundays) {
-                                WeekPill(
+                                WeekPill(modifier = Modifier.weight(1f), dense = true,
                                     caption = "Week ${DateUtils.weekColumn(d)}",
                                     main = DateUtils.formatSheetWeekShort(d),
                                     selected = d == sunday,
@@ -296,33 +317,20 @@ fun ReportSetupScreen(
             }
 
             if (kind == ReportKind.ROSTER) {
-                SettingsCard {
-                    Text(
-                        "Profile",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.primary
+                JilnCard(padding = 0.dp) {
+                    SettingsRow(
+                        icon = Icons.Filled.People,
+                        title = "Profile",
+                        subtitle = state.profileFilter?.let { "${it.code} — ${it.title}" } ?: "All profiles",
+                        onClick = { showProfileSheet = true }
                     )
-                    Spacer(Modifier.height(6.dp))
-                    Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        FilterChip(
-                            selected = state.profileFilter == null,
-                            onClick = { update { it.copy(profileFilter = null) } },
-                            label = { Text("All profiles") },
-                            shape = RoundedCornerShape(12.dp)
-                        )
-                        for (profile in Profile.entries) {
-                            FilterChip(
-                                selected = state.profileFilter == profile,
-                                onClick = { update { it.copy(profileFilter = profile) } },
-                                label = { Text("${profile.code} — ${profile.title}") },
-                                shape = RoundedCornerShape(12.dp)
-                            )
-                        }
-                    }
-                    Spacer(Modifier.height(12.dp))
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+                    SettingsRowDivider()
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
                         Column(Modifier.weight(1f)) {
-                            Text("Include archived members", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
+                            Text("Include archived members", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
                             Text(
                                 "Archived members keep their history but are hidden by default.",
                                 style = MaterialTheme.typography.bodySmall,
@@ -333,14 +341,13 @@ fun ReportSetupScreen(
                             checked = state.includeArchived,
                             onCheckedChange = { checked -> update { it.copy(includeArchived = checked) } },
                             colors = SwitchDefaults.colors(
-                                checkedThumbColor = Color.White,
+                                checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
                                 checkedTrackColor = MaterialTheme.colorScheme.primary
                             )
                         )
                     }
                 }
             }
-
             if (kind == ReportKind.FOLLOW_UP) {
                 SettingsCard {
                     Text(
@@ -413,29 +420,35 @@ fun ReportSetupScreen(
                         }
                     }
                 }
+                val selectedTypeNames = state.gatheringTypeUuids
+                    ?.takeIf { it.isNotEmpty() }
+                    ?.let { ids -> gatheringTypes.filter { it.uuid in ids }.map { it.name } }
+                    .orEmpty()
+                val typesSummary = if (selectedTypeNames.isEmpty()) "All types" else selectedTypeNames.joinToString(", ")
                 SettingsCard {
-                    Text("Gathering types", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
-                    Spacer(Modifier.height(6.dp))
-                    Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        FilterChip(
-                            selected = state.gatheringTypeUuids == null || state.gatheringTypeUuids.isEmpty(),
-                            onClick = { update { it.copy(gatheringTypeUuids = null) } },
-                            label = { Text("All types") },
-                            shape = RoundedCornerShape(12.dp)
-                        )
-                        for (type in gatheringTypes) {
-                            val selected = state.gatheringTypeUuids?.contains(type.uuid) == true
-                            FilterChip(
-                                selected = selected,
-                                onClick = {
-                                    val current = state.gatheringTypeUuids ?: emptySet()
-                                    val next = if (selected) current - type.uuid else current + type.uuid
-                                    update { it.copy(gatheringTypeUuids = next.takeIf { s -> s.isNotEmpty() && s.size < gatheringTypes.size }) }
-                                },
-                                label = { Text(type.name) },
-                                shape = RoundedCornerShape(12.dp)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(JilnTokens.Radius.md))
+                            .clickable { showTypesSheet = true }
+                            .padding(vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text("Gathering types", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
+                            Text(
+                                typesSummary,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 2
                             )
                         }
+                        Spacer(Modifier.width(8.dp))
+                        Icon(
+                            Icons.Filled.ChevronRight,
+                            contentDescription = "Choose gathering types",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                     }
                     Spacer(Modifier.height(10.dp))
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -447,20 +460,33 @@ fun ReportSetupScreen(
                             checked = state.includeGuests,
                             onCheckedChange = { checked -> update { it.copy(includeGuests = checked) } },
                             colors = SwitchDefaults.colors(
-                                checkedThumbColor = Color.White,
+                                checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
                                 checkedTrackColor = MaterialTheme.colorScheme.primary
                             )
                         )
                     }
                 }
             }
-
-            // Savable report presets
-            SettingsCard {
-                Text("Report presets", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
-                Spacer(Modifier.height(6.dp))
-                if (presets.isNotEmpty()) {
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            // Saved presets (load with one tap) + a compact "Save preset" link
+            JilnCard {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    SectionLabel("Presets", modifier = Modifier.weight(1f))
+                    TextButton(onClick = { presetName = ""; showSavePreset = true }) {
+                        Text("Save preset", style = MaterialTheme.typography.labelLarge)
+                    }
+                }
+                if (presets.isEmpty()) {
+                    Text(
+                        "Save your period and filters as a named preset to reuse later.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                } else {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
                         for (preset in presets) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 FilterChip(
@@ -469,27 +495,25 @@ fun ReportSetupScreen(
                                         onStateChange(ph.jiln.attendance.data.ReportPresetCodec.decode(preset.specJson))
                                     },
                                     label = { Text(preset.name) },
-                                    shape = RoundedCornerShape(12.dp)
+                                    shape = RoundedCornerShape(JilnTokens.PillPercent)
                                 )
-                                TextButton(onClick = {
+                                IconButton(onClick = {
                                     viewModel.deleteReportPreset(preset.uuid) {
                                         presets = presets.filter { it.uuid != preset.uuid }
                                     }
-                                }) { Text("Delete", color = MaterialTheme.colorScheme.error) }
+                                }) {
+                                    Icon(
+                                        Icons.Filled.Close,
+                                        contentDescription = "Delete preset ${preset.name}",
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
                             }
                         }
                     }
-                } else {
-                    Text("Save your period and filters as a named preset to reuse later.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                Spacer(Modifier.height(8.dp))
-                OutlinedButton(
-                    onClick = { presetName = ""; showSavePreset = true },
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
-                    shape = RoundedCornerShape(14.dp)
-                ) { Text("Save current setup as preset", fontWeight = FontWeight.Bold) }
             }
-
             // Format
             SettingsCard {
                 Text(
@@ -509,9 +533,12 @@ fun ReportSetupScreen(
                     }
                 }
                 Spacer(Modifier.height(6.dp))
+                val reportHasCharts = kind == ReportKind.MONTHLY_SUMMARY ||
+                    kind == ReportKind.TRENDS || kind == ReportKind.OVERALL
                 Text(
                     if (state.format == ReportFormat.PDF) {
-                        "PDF prints exactly like the preview (portrait A4, charts included)."
+                        if (reportHasCharts) "PDF prints exactly like the preview (portrait A4, charts included)."
+                        else "PDF prints exactly like the preview (portrait A4)."
                     } else {
                         "CSV contains the report's main table for Excel or Google Sheets."
                     },
@@ -570,45 +597,6 @@ fun ReportSetupScreen(
                 }
             }
 
-            OutlinedButton(
-                onClick = { onPreview(spec) },
-                modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
-                shape = RoundedCornerShape(18.dp)
-            ) {
-                Text("Preview report", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
-            }
-
-            Button(
-                onClick = {
-                    viewModel.exportReport(spec, state.format) { fileName -> lastExported = fileName }
-                },
-                enabled = !busy,
-                modifier = Modifier.fillMaxWidth().heightIn(min = 58.dp),
-                shape = RoundedCornerShape(18.dp),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = MaterialTheme.colorScheme.primary,
-                    contentColor = MaterialTheme.colorScheme.onPrimary
-                )
-            ) {
-                if (busy) {
-                    CircularProgressIndicator(
-                        Modifier.size(22.dp),
-                        color = MaterialTheme.colorScheme.onPrimary,
-                        strokeWidth = 2.dp
-                    )
-                    Spacer(Modifier.width(10.dp))
-                    Text("Preparing…", fontWeight = FontWeight.Bold)
-                } else {
-                    Icon(Icons.Filled.Description, contentDescription = null)
-                    Spacer(Modifier.width(8.dp))
-                    Text(
-                        "Export ${state.format.label}",
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.Bold
-                    )
-                }
-            }
-
             if (lastExported != null) {
                 Row(
                     modifier = Modifier
@@ -635,6 +623,42 @@ fun ReportSetupScreen(
                 }
             }
             Spacer(Modifier.height(8.dp))
+        }
+
+        // Pinned footer: Preview and Export stay at the bottom without covering
+        // the scrolling content above.
+        HorizontalDivider(thickness = 1.dp, color = MaterialTheme.colorScheme.outlineVariant)
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .background(MaterialTheme.colorScheme.surface)
+                .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 10.dp)
+        ) {
+            Text(
+                "${state.format.label} · ${spec.fileName(state.format)}",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Spacer(Modifier.height(6.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                JilnSecondaryButton(
+                    text = "Preview",
+                    icon = Icons.Filled.Visibility,
+                    onClick = { onPreview(spec) },
+                    modifier = Modifier.weight(1f)
+                )
+                JilnPrimaryButton(
+                    text = if (busy) "Preparing…" else "Export ${state.format.label}",
+                    icon = if (busy) null else Icons.Filled.Description,
+                    enabled = !busy,
+                    onClick = {
+                        viewModel.exportReport(spec, state.format) { fileName -> lastExported = fileName }
+                    },
+                    modifier = Modifier.weight(1.3f)
+                )
+            }
         }
     }
 
@@ -709,8 +733,108 @@ fun ReportSetupScreen(
             dismissButton = { TextButton(onClick = { showEndPicker = false }) { Text("Cancel") } }
         ) { androidx.compose.material3.DatePicker(state = pickerState) }
     }
-}
 
+    if (showProfileSheet) {
+        ModalBottomSheet(onDismissRequest = { showProfileSheet = false }) {
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(start = 20.dp, end = 20.dp, bottom = 28.dp)
+            ) {
+                Text("Profile", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurface)
+                Text(
+                    "Limit a roster to one profile.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(Modifier.height(8.dp))
+                SheetRadioRow(
+                    label = "All profiles",
+                    selected = state.profileFilter == null,
+                    onClick = {
+                        update { it.copy(profileFilter = null) }
+                        showProfileSheet = false
+                    }
+                )
+                for (profile in Profile.entries) {
+                    SheetRadioRow(
+                        label = "${profile.code} — ${profile.title}",
+                        detail = profile.description,
+                        selected = state.profileFilter == profile,
+                        onClick = {
+                            update { it.copy(profileFilter = profile) }
+                            showProfileSheet = false
+                        }
+                    )
+                }
+            }
+        }
+    }
+
+    if (showTypesSheet) {
+        val allTypesSelected = state.gatheringTypeUuids.isNullOrEmpty()
+        fun toggleType(uuid: String) {
+            val current = state.gatheringTypeUuids ?: emptySet()
+            val next = if (uuid in current) current - uuid else current + uuid
+            update { it.copy(gatheringTypeUuids = next.takeIf { s -> s.isNotEmpty() && s.size < gatheringTypes.size }) }
+        }
+        ModalBottomSheet(onDismissRequest = { showTypesSheet = false }) {
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(start = 20.dp, end = 20.dp, bottom = 28.dp)
+            ) {
+                Text("Gathering types", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurface)
+                Text(
+                    "Pick one or more types. Choose All types to include every gathering.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(Modifier.height(8.dp))
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(JilnTokens.Radius.md))
+                        .selectable(selected = allTypesSelected, onClick = { update { it.copy(gatheringTypeUuids = null) } }, role = Role.RadioButton)
+                        .padding(vertical = 10.dp, horizontal = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    androidx.compose.material3.RadioButton(
+                        selected = allTypesSelected,
+                        onClick = null,
+                        colors = androidx.compose.material3.RadioButtonDefaults.colors(
+                            selectedColor = MaterialTheme.colorScheme.primary,
+                            unselectedColor = MaterialTheme.colorScheme.outline
+                        )
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text("All types", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
+                }
+                for (type in gatheringTypes) {
+                    val selected = state.gatheringTypeUuids?.contains(type.uuid) == true
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(JilnTokens.Radius.md))
+                            .toggleable(value = selected, role = Role.Checkbox, onValueChange = { toggleType(type.uuid) })
+                            .padding(vertical = 4.dp, horizontal = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Checkbox(checked = selected, onCheckedChange = null)
+                        Spacer(Modifier.width(8.dp))
+                        Text(type.name, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
+                    }
+                }
+                Spacer(Modifier.height(10.dp))
+                JilnPrimaryButton(
+                    text = "Done",
+                    onClick = { showTypesSheet = false },
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+        }
+    }
+}
 // ---------------------------------------------------------------------------
 // Report preview (portrait A4, pinch zoom, page swipe) + share / print / export
 // ---------------------------------------------------------------------------

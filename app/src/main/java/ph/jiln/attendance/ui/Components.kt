@@ -43,6 +43,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.RadioButtonDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -57,6 +59,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -289,6 +292,7 @@ fun JilnTextField(
     supportingText: (@Composable () -> Unit)? = null,
     singleLine: Boolean = true,
     keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
+    visualTransformation: VisualTransformation = VisualTransformation.None,
     minLines: Int = 1,
     maxLines: Int = if (singleLine) 1 else Int.MAX_VALUE
 ) {
@@ -306,6 +310,7 @@ fun JilnTextField(
         minLines = minLines,
         maxLines = maxLines,
         keyboardOptions = keyboardOptions,
+        visualTransformation = visualTransformation,
         shape = RoundedCornerShape(JilnTokens.Radius.lg),
         colors = OutlinedTextFieldDefaults.colors(
             focusedBorderColor = MaterialTheme.colorScheme.primary,
@@ -583,7 +588,9 @@ fun WeekPill(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     footnote: String? = null,
-    extra: String? = null
+    extra: String? = null,
+    /** Compact mode for five equal-width pills sharing one row. */
+    dense: Boolean = false
 ) {
     val shape = RoundedCornerShape(JilnTokens.Radius.lg)
     val container = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface
@@ -596,17 +603,22 @@ fun WeekPill(
             .background(container)
             .border(1.dp, borderColor, shape)
             .selectable(selected = selected, onClick = onClick, role = Role.Tab)
-            .padding(horizontal = 14.dp, vertical = 10.dp),
+            .padding(horizontal = if (dense) 3.dp else 14.dp, vertical = if (dense) 8.dp else 10.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                text = caption,
-                style = MaterialTheme.typography.labelSmall,
-                color = secondaryText,
-                maxLines = 1,
-                softWrap = false
-            )
+            if (dense) {
+                // One-line labels that shrink to fit at large text scales.
+                FittedTabLabel(text = caption, autoFit = true, color = secondaryText)
+            } else {
+                Text(
+                    text = caption,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = secondaryText,
+                    maxLines = 1,
+                    softWrap = false
+                )
+            }
             if (selected) {
                 Spacer(Modifier.width(3.dp))
                 Icon(Icons.Filled.Check, contentDescription = null, tint = content, modifier = Modifier.size(12.dp))
@@ -620,26 +632,33 @@ fun WeekPill(
             softWrap = false
         )
         if (footnote != null) {
-            Text(
-                text = footnote,
-                style = MaterialTheme.typography.labelSmall,
-                color = secondaryText,
-                maxLines = 1,
-                softWrap = false
-            )
+            if (dense) {
+                FittedTabLabel(text = footnote, autoFit = true, color = secondaryText)
+            } else {
+                Text(
+                    text = footnote,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = secondaryText,
+                    maxLines = 1,
+                    softWrap = false
+                )
+            }
         }
         if (extra != null) {
-            Text(
-                text = extra,
-                style = MaterialTheme.typography.labelSmall,
-                color = secondaryText,
-                maxLines = 1,
-                softWrap = false
-            )
+            if (dense) {
+                FittedTabLabel(text = extra, autoFit = true, color = secondaryText)
+            } else {
+                Text(
+                    text = extra,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = secondaryText,
+                    maxLines = 1,
+                    softWrap = false
+                )
+            }
         }
     }
 }
-
 /**
  * Single-row, horizontally scrollable chip strip used for location pickers so
  * four locations never wrap into an uneven second row.
@@ -771,4 +790,46 @@ fun InfoRow(
 fun profileBadgeColor(profile: Profile): Pair<Color, Color> {
     val c = profileColors(profile, dark = LocalIsDark.current)
     return c.container to c.content
+}
+
+/** One option inside a bottom sheet: radio dot, label and optional count/detail. */
+@Composable
+fun SheetRadioRow(
+    label: String,
+    count: Int? = null,
+    detail: String? = null,
+    selected: Boolean,
+    onClick: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(JilnTokens.Radius.md))
+            .selectable(selected = selected, onClick = onClick, role = Role.RadioButton)
+            .padding(vertical = 10.dp, horizontal = 2.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        RadioButton(
+            selected = selected,
+            onClick = null,
+            colors = RadioButtonDefaults.colors(
+                selectedColor = MaterialTheme.colorScheme.primary,
+                unselectedColor = MaterialTheme.colorScheme.outline
+            )
+        )
+        Spacer(Modifier.width(8.dp))
+        Column(Modifier.weight(1f)) {
+            Text(label, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
+            if (detail != null) {
+                Text(detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+        if (count != null) {
+            Text(
+                count.toString(),
+                style = MaterialTheme.typography.labelLarge.tabular(),
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
 }

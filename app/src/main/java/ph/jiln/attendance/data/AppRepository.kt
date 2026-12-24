@@ -897,14 +897,39 @@ class AppRepository(private val context: Context) {
     }
 
     /** Reads a backup's summary and its active location names without changing anything. */
-    suspend fun inspectBackup(uri: Uri): Pair<BackupSummary, List<String>> {
-        val text = backupManager.readBackupFile(uri)
+    suspend fun inspectBackup(uri: Uri, password: String? = null): Pair<BackupSummary, List<String>> {
+        val raw = backupManager.readBackupFile(uri)
+        val text = decryptBackupText(raw, password ?: settingsRepository.settings.first().backupPassword)
         val summary = backupManager.summarize(text)
         val names = backupManager.parseBackup(text).locations
             .filter { it.deletedAt == null }
             .map { it.name }
         return summary to names
     }
+
+    /** True when the file is a password-encrypted backup. */
+    suspend fun backupIsEncrypted(uri: Uri): Boolean =
+        runCatching { BackupCrypto.isEncrypted(backupManager.readBackupFile(uri)) }.getOrDefault(false)
+
+    /**
+     * Decrypts an encrypted backup with [password] (or returns plain text
+     * unchanged). A missing password for an encrypted file, or a wrong one,
+     * throws a [BackupException] with a user-facing message.
+     */
+    private fun decryptBackupText(raw: String, password: String?): String {
+        if (!BackupCrypto.isEncrypted(raw)) return raw
+        if (password.isNullOrEmpty()) {
+            throw BackupException("This backup is password-protected. Enter its password to continue.")
+        }
+        return BackupCrypto.decrypt(raw, password)
+    }
+
+    /** Display name of a backup document URI, for protecting it by name during retention. */
+    private fun backupFileNameOf(uri: Uri): String? =
+        runCatching {
+            androidx.documentfile.provider.DocumentFile.fromSingleUri(context, uri)?.name
+        }.getOrNull()?.takeIf { it.isNotBlank() }
+            ?: uri.lastPathSegment?.substringAfterLast('/')?.substringAfterLast(':')?.takeIf { it.isNotBlank() }
 
     /** Restores a backup during first-run setup and finishes setup. */
     suspend fun setupFromBackup(uri: Uri) {
@@ -976,18 +1001,36 @@ class AppRepository(private val context: Context) {
      * snapshot (no members/gatherings/attendance yet) writes nothing and
      * returns null instead of creating an indistinguishable empty file.
      */
-    suspend fun writeBackupNow(requireData: Boolean = false): String? {
+    suspend fun writeBackupNow(
+        requireData: Boolean = false,
+        protectNames: Set<String> = emptySet()
+    ): String? {
         val payload = snapshotPayload()
         if (requireData && !payload.hasAnyData()) return null
         val current = settingsRepository.settings.first()
         val folderUri = current.folderUriString
             ?: throw BackupException("No backup folder selected yet. Choose a folder in Settings.")
         val fileName = backupManager.writeBackupToTree(
-            folderUri, payload, keep = current.keepBackups, settings = current
+            folderUri, payload, keep = current.keepBackups, settings = current,
+            password = current.backupPassword, protectNames = protectNames
         )
         dirty.set(false)
         settingsRepository.recordBackup(System.currentTimeMillis(), fileName)
         return fileName
+    }
+
+    /** Copies the newest backup file into the shareable cache folder and returns it. */
+    suspend fun writeLatestBackupTempFile(): File {
+        val folderUri = settingsRepository.settings.first().folderUriString
+            ?: throw BackupException("No backup folder selected yet. Choose a folder in Settings.")
+        val latest = backupsInFolderBlocking(folderUri).firstOrNull()
+            ?: throw BackupException("No backup found in the folder yet. Tap Back up now first.")
+        val raw = backupManager.readBackupFile(latest.uri)
+        val dir = File(context.cacheDir, "shared_reports")
+        if (!dir.exists()) dir.mkdirs()
+        val file = File(dir, latest.name)
+        file.writeText(raw)
+        return file
     }
 
     suspend fun backupsInFolderBlocking(folderUriString: String): List<BackupFileInfo> {
@@ -1019,8 +1062,9 @@ class AppRepository(private val context: Context) {
 
     suspend fun readBackupText(uri: Uri): String = backupManager.readBackupFile(uri)
 
-    suspend fun summarizeBackup(uri: Uri): BackupSummary {
-        val text = backupManager.readBackupFile(uri)
+    suspend fun summarizeBackup(uri: Uri, password: String? = null): BackupSummary {
+        val raw = backupManager.readBackupFile(uri)
+        val text = decryptBackupText(raw, password ?: settingsRepository.settings.first().backupPassword)
         return backupManager.summarize(text)
     }
 
@@ -1029,21 +1073,24 @@ class AppRepository(private val context: Context) {
      * the current data is written first when a folder is available.
      * Device identity and settings that are not in the backup stay local.
      */
-    suspend fun restoreFromUri(uri: Uri) {
-        val text = backupManager.readBackupFile(uri)
+    suspend fun restoreFromUri(uri: Uri, password: String? = null) {
+        val current = settingsRepository.settings.first()
+        val raw = backupManager.readBackupFile(uri)
+        val text = decryptBackupText(raw, password ?: current.backupPassword)
         val payload = backupManager.parseBackup(text)
         // One location per phone: refuse a multi-location backup before any change.
         SetupRules.backupLocationError(
             payload.locations.filter { it.deletedAt == null }.map { it.name }
         )?.let { throw BackupException(it) }
-        val hasFolder = settingsRepository.settings.first().hasFolder
-        if (hasFolder && snapshotPayload().hasAnyData()) {
+        if (current.hasFolder && snapshotPayload().hasAnyData()) {
             // Safety backup is mandatory here when there is data to protect:
             // fail restore if it cannot be written, rather than silently
             // proceeding without one. An empty current database (fresh
             // setup restore) needs no safety copy — writing one only
-            // creates an empty file that looks like a real backup.
-            writeBackupNow()
+            // creates an empty file that looks like a real backup. The file
+            // being restored is protected from retention so a safety backup
+            // can never delete it.
+            writeBackupNow(protectNames = setOfNotNull(backupFileNameOf(uri)))
         }
 
         // Normalize profiles (existing valid tokens are kept verbatim).
@@ -1165,6 +1212,26 @@ class AppRepository(private val context: Context) {
         return AttendanceSheetBuilder.buildRows(people, legacyAttendance, period)
     }
 
+    /** DOCX bytes for a sheet written into the shareable cache folder (share sheet from preview). */
+    suspend fun writeSheetTempFile(period: ExportPeriod): File {
+        val (people, legacyAttendance) = sheetLegacyData(period)
+        val rows = AttendanceSheetBuilder.buildRows(people, legacyAttendance, period)
+        val pages = AttendanceSheetBuilder.chunkPages(rows)
+        val templateBytes = context.assets.open("JILN_Attendance_Sheet.docx").use { it.readBytes() }
+        val bytes = DocxWriter.write(templateBytes, period, pages)
+        val dir = File(context.cacheDir, "shared_reports")
+        if (!dir.exists()) dir.mkdirs()
+        val file = File(dir, period.fileName)
+        file.writeBytes(bytes)
+        return file
+    }
+
+    /** PDF bytes of the sheet pages (same drawing as the preview) for printing. */
+    suspend fun sheetPdfBytes(period: ExportPeriod): ByteArray {
+        val rows = buildSheetRows(period)
+        return ph.jiln.attendance.export.SheetPdf.write(rows, period, loadLogoBitmap())
+    }
+
     /** Authoritative location label from the DB (a rename shows up immediately). */
     private suspend fun resolveReportSpec(spec: ReportSpec): ReportSpec {
         seedDefaultsIfNeeded()
@@ -1184,7 +1251,7 @@ class AppRepository(private val context: Context) {
                 locations = database.locationDao().getAllOnce(),
                 types = database.gatheringTypeDao().getAllOnce(),
                 attendance = database.attendanceDao().getAllOnce(),
-                generatedAtMillis = today.atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
+                generatedAtMillis = System.currentTimeMillis()
             )
         }
         val (people, legacyAttendance) = legacyData(

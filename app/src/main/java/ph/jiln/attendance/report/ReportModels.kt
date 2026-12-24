@@ -39,7 +39,7 @@ enum class ReportKind(
     ),
     OVERALL(
         "Overall Attendance Report",
-        "Weekly, monthly, yearly or custom range with filters for locations, gathering types and guests.",
+        "Weekly, monthly, yearly or custom range with filters for gathering types and guests.",
         "Overall"
     )
 }

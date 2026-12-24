@@ -268,19 +268,40 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     suspend fun listBackups(folderUriString: String): List<BackupFileInfo> =
         withContext(Dispatchers.IO) { repository.backupsInFolderBlocking(folderUriString) }
 
-    suspend fun summarizeBackup(uri: Uri): BackupSummary? =
-        runCatching { repository.summarizeBackup(uri) }.getOrNull()
+    suspend fun summarizeBackup(uri: Uri, password: String? = null): BackupSummary? =
+        runCatching { repository.summarizeBackup(uri, password) }.getOrNull()
 
-    fun summarizePendingRestore(uri: Uri, callback: (BackupSummary?) -> Unit) {
+    suspend fun backupIsEncrypted(uri: Uri): Boolean = repository.backupIsEncrypted(uri)
+
+    suspend fun latestBackupFile(): File? =
+        runCatching { repository.writeLatestBackupTempFile() }.getOrNull()
+
+    /** Returns null on success, or the user-facing error message. */
+    suspend fun summarizeBackupOrError(uri: Uri, password: String? = null): Pair<BackupSummary?, String?> =
+        runCatching { repository.summarizeBackup(uri, password) }
+            .fold({ it to null }, { null to (it.message ?: "Could not read this backup.") })
+
+    fun summarizePendingRestore(uri: Uri, password: String? = null, callback: (BackupSummary?) -> Unit) {
         viewModelScope.launch {
-            callback(runCatching { repository.summarizeBackup(uri) }.getOrNull())
+            callback(runCatching { repository.summarizeBackup(uri, password) }.getOrNull())
         }
     }
 
-    fun restoreFromUri(uri: Uri, onDone: (() -> Unit)? = null) {
+    fun setBackupPassword(password: String?, onDone: (() -> Unit)? = null) {
+        viewModelScope.launch {
+            runCatching { repository.settingsRepository.setBackupPassword(password) }
+                .onSuccess {
+                    showMessage(if (password.isNullOrEmpty()) "Backup password removed." else "Backup password saved.")
+                    onDone?.invoke()
+                }
+                .onFailure { showMessage(it.message ?: "Could not save the backup password.") }
+        }
+    }
+
+    fun restoreFromUri(uri: Uri, password: String? = null, onDone: (() -> Unit)? = null) {
         viewModelScope.launch {
             _busy.value = true
-            runCatching { repository.restoreFromUri(uri) }
+            runCatching { repository.restoreFromUri(uri, password) }
                 .onSuccess {
                     _busy.value = false
                     showMessage("Backup restored.")
@@ -525,6 +546,12 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     // ---------- Export ----------
+
+    suspend fun sheetPdfBytes(period: ExportPeriod): ByteArray =
+        withContext(Dispatchers.IO) { repository.sheetPdfBytes(period) }
+
+    suspend fun sheetShareFile(period: ExportPeriod): File? =
+        runCatching { withContext(Dispatchers.IO) { repository.writeSheetTempFile(period) } }.getOrNull()
 
     suspend fun loadSheetRows(period: ExportPeriod): List<SheetRow> =
         repository.buildSheetRows(period)

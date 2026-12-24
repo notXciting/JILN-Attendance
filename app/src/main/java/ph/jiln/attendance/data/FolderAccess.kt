@@ -109,11 +109,31 @@ object FolderAccess {
             }
     }
 
-    fun pruneOldBackups(context: Context, tree: DocumentFile, keep: Int = 5) {
+    /**
+     * Retention: keeps the newest [keep] backups plus the newest backup of
+     * each day for the last 14 days. Files named in [protectNames] (the backup
+     * just written, or the file being restored) are never deleted.
+     */
+    fun pruneOldBackups(
+        context: Context,
+        tree: DocumentFile,
+        keep: Int = 5,
+        protectNames: Set<String> = emptySet(),
+        nowMillis: Long = System.currentTimeMillis()
+    ) {
         val backups = listBackups(context, tree)
-        backups.drop(keep).forEach { info ->
-            runCatching {
-                DocumentFile.fromSingleUri(context, info.uri)?.delete()
+        val keepIndexes = BackupRetention.keepIndexes(
+            items = backups,
+            name = { it.name },
+            lastModified = { it.lastModified },
+            keepLast = keep,
+            nowMillis = nowMillis
+        )
+        backups.forEachIndexed { index, info ->
+            if (index !in keepIndexes && info.name !in protectNames) {
+                runCatching {
+                    DocumentFile.fromSingleUri(context, info.uri)?.delete()
+                }
             }
         }
     }

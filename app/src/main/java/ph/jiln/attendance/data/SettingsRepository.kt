@@ -21,6 +21,8 @@ data class AppSettings(
     val keepBackups: Int = 5,
     val lastBackupAt: Long = 0L,
     val lastBackupFileName: String? = null,
+    /** Optional password used to encrypt new backups; null means plain JSON. */
+    val backupPassword: String? = null,
     val onboardingDone: Boolean = false,
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
     val accent: AccentTheme = AccentTheme.NAVY_GOLD,
@@ -49,6 +51,7 @@ class SettingsRepository(private val context: Context) {
         val KEEP_BACKUPS = intPreferencesKey("keep_backups")
         val LAST_BACKUP_AT = longPreferencesKey("last_backup_at")
         val LAST_BACKUP_FILE = stringPreferencesKey("last_backup_file")
+        val BACKUP_PASSWORD = stringPreferencesKey("backup_password")
         val ONBOARDING_DONE = booleanPreferencesKey("onboarding_done")
         val THEME_MODE = stringPreferencesKey("theme_mode")
         val ACCENT = stringPreferencesKey("accent")
@@ -68,6 +71,7 @@ class SettingsRepository(private val context: Context) {
             keepBackups = prefs[Keys.KEEP_BACKUPS] ?: 5,
             lastBackupAt = prefs[Keys.LAST_BACKUP_AT] ?: 0L,
             lastBackupFileName = prefs[Keys.LAST_BACKUP_FILE],
+            backupPassword = prefs[Keys.BACKUP_PASSWORD]?.takeIf { it.isNotEmpty() },
             onboardingDone = prefs[Keys.ONBOARDING_DONE] ?: false,
             themeMode = ThemeMode.fromName(prefs[Keys.THEME_MODE]),
             accent = AccentTheme.fromName(prefs[Keys.ACCENT]),
@@ -107,6 +111,13 @@ class SettingsRepository(private val context: Context) {
 
     suspend fun setKeepBackups(count: Int) {
         context.dataStore.edit { it[Keys.KEEP_BACKUPS] = count }
+    }
+
+    /** Sets (or clears with null/blank) the password used to encrypt new backups. */
+    suspend fun setBackupPassword(password: String?) {
+        context.dataStore.edit {
+            if (password.isNullOrEmpty()) it.remove(Keys.BACKUP_PASSWORD) else it[Keys.BACKUP_PASSWORD] = password
+        }
     }
 
     suspend fun setOnboardingDone(done: Boolean) {

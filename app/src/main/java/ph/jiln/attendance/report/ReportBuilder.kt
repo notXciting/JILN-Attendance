@@ -38,7 +38,7 @@ object ReportBuilder {
         generatedAtMillis: Long = System.currentTimeMillis()
     ): ReportDocument = when (spec.kind) {
         ReportKind.MONTHLY_SUMMARY ->
-            monthlySummary(spec, members, attendance, generatedAtMillis)
+            monthlySummary(spec, members, attendance, generatedAtMillis, today)
         ReportKind.SUNDAY_SERVICE ->
             sundayService(spec, members, attendance, generatedAtMillis)
         ReportKind.ROSTER -> roster(spec, members, today, generatedAtMillis)
@@ -88,9 +88,9 @@ object ReportBuilder {
     internal fun overallGlossary(spec: ReportSpec): List<GlossaryEntry> = listOf(
         GlossaryEntry("Total attendance", "Every attendance mark in the selected period and filters. One person attending several gatherings counts once for each gathering."),
         GlossaryEntry("Unique people", "How many different people were marked at least once in the period and filters. Attending many gatherings still counts as one person here."),
-        GlossaryEntry("Gatherings", "How many gatherings fall in the period and match the location/type filters, whether or not anyone was marked."),
+        GlossaryEntry("Gatherings", "How many gatherings in the period and filters have attendance recorded. Gatherings with no attendance recorded are not counted."),
         GlossaryEntry("Period", "The date range covered by this report."),
-        GlossaryEntry("Average per gathering", "Total attendance divided by the number of gatherings in the period."),
+        GlossaryEntry("Average per gathering", "Total attendance divided by the number of gatherings that have attendance recorded."),
         GlossaryEntry("Attendance", "Attendance marks counted inside that row's period, location or type."),
         GlossaryEntry("Unique", "Different people counted inside that row — the row version of “Unique people”."),
         GlossaryEntry(
@@ -204,7 +204,8 @@ object ReportBuilder {
         spec: ReportSpec,
         members: List<Person>,
         attendance: List<LegacyAttendance>,
-        generatedAtMillis: Long
+        generatedAtMillis: Long,
+        today: LocalDate
     ): ReportDocument {
         val month = spec.month
         val (_, monthEnd) = DateUtils.monthRange(month)
@@ -228,14 +229,20 @@ object ReportBuilder {
 
         val sundayRows = sundays.map { sunday ->
             val scope = scopes.getValue(sunday)
-            val presentPeople = idsOn(attendance, sunday).mapNotNull { memberById[it] }
-            buildList {
-                add(DateUtils.formatSheetWeek(sunday))
-                add(scope.present.size.toString())
-                add(scope.absent.size.toString())
-                add(presentPeople.count { it.hasProfile(Profile.FT) }.toString())
-                add(presentPeople.count { it.hasProfile(Profile.VISIT) }.toString())
-                add(percent(scope.present.size, scope.rateBase))
+            if (!hasMarksOn(attendance, sunday)) {
+                // Unrecorded Sundays: no absences, rates or first-timer counts.
+                val state = if (sunday.isAfter(today)) "Upcoming" else "No record"
+                listOf(DateUtils.formatSheetWeek(sunday), state, "—", "—", "—", "—")
+            } else {
+                val presentPeople = idsOn(attendance, sunday).mapNotNull { memberById[it] }
+                buildList {
+                    add(DateUtils.formatSheetWeek(sunday))
+                    add(scope.present.size.toString())
+                    add(scope.absent.size.toString())
+                    add(presentPeople.count { it.hasProfile(Profile.FT) }.toString())
+                    add(presentPeople.count { it.hasProfile(Profile.VISIT) }.toString())
+                    add(percent(scope.present.size, scope.rateBase))
+                }
             }
         }
 
@@ -315,7 +322,12 @@ object ReportBuilder {
                     ChartSection(
                         title = "Present per Sunday",
                         labels = sundays.map { DateUtils.formatSheetWeekShort(it) },
-                        values = sundays.map { scopes.getValue(it).present.size.toDouble() }
+                        // Unrecorded Sundays have no bar (NaN); recorded ones
+                        // plot their present count.
+                        values = sundays.map {
+                            if (hasMarksOn(attendance, it)) scopes.getValue(it).present.size.toDouble()
+                            else Double.NaN
+                        }
                     )
                 )
                 add(
@@ -334,6 +346,7 @@ object ReportBuilder {
             },
             footnotes = listOf(
                 "Averages divide by Sundays with attendance recorded ($takenSundays of ${sundays.size}).",
+                "Sundays with nothing recorded show “No record” (past) or “Upcoming” (future) and are left out of absences, rates and the chart.",
                 "Active members are counted as of ${DateUtils.formatShort(monthEnd)}; the rate uses each recorded Sunday's own active members.",
                 "FT/VISIT counts include members whose age profile is also counted in M/W/YA/KKB/KIDS above, so profile rows can overlap."
             ),
@@ -344,8 +357,8 @@ object ReportBuilder {
                 add(GlossaryEntry("Avg per Sunday", "Total attendances divided by the Sundays that have attendance recorded. Sundays with no one marked are left out entirely."))
                 add(GlossaryEntry("Sundays recorded", "Sundays in this month with at least one attendance mark at this location, out of all Sundays in the month."))
                 add(GlossaryEntry("Attendance rate", "Present divided by Active members, using the same members on the same recorded Sundays. Never more than 100%."))
-                add(GlossaryEntry("Present", "Members of this location marked present on that Sunday."))
-                add(GlossaryEntry("Absent", "Members of this location active that Sunday with no attendance mark."))
+                add(GlossaryEntry("Present", "Members of this location marked present on that Sunday. “No record” means no attendance was taken that day (it is not counted as absences); “Upcoming” means the Sunday is still in the future."))
+                add(GlossaryEntry("Absent", "Members of this location active that Sunday with no attendance mark. Only Sundays with attendance recorded have absences; “No record” and “Upcoming” days show “—” instead."))
                 add(GlossaryEntry("First-timers / Visitors", "People marked present that Sunday whose profile carries the FT (First Timer) or VISIT (Visitor) check, in either profile position."))
                 add(GlossaryEntry("Active", "Members of this profile counted as active (see “Active members”). Age-band rows use the primary profile only; FT/VISIT rows count members carrying that check anywhere, so rows can overlap."))
                 add(GlossaryEntry("Attended", "How many different people of this profile were marked at least once this month."))
@@ -636,8 +649,11 @@ object ReportBuilder {
             val rate = percent(presentSum, rateBaseSum)
             MonthStat(month, recorded, marks.size, avg, unique, rate)
         }
-        val best = stats.maxByOrNull { it.avg }
-        val lowest = stats.filter { it.recorded > 0 }.minByOrNull { it.avg }
+        val withRecords = stats.filter { it.recorded > 0 }
+        val best = withRecords.maxByOrNull { it.avg }
+        val lowest = withRecords.minByOrNull { it.avg }
+        // Best and Lowest need at least two recorded months to mean anything.
+        val enoughForCompare = withRecords.size >= 2
         val latest = stats.last()
 
         return ReportDocument(
@@ -649,14 +665,14 @@ object ReportBuilder {
                 KpiSection(
                     listOf(
                         Kpi("Months covered", stats.size.toString()),
-                        Kpi("Latest month avg", oneDecimal(latest.avg)),
+                        Kpi("Latest month avg", if (latest.recorded == 0) "—" else oneDecimal(latest.avg)),
                         Kpi(
                             "Best month",
-                            best?.let { "${shortMonth(it.month)} · ${oneDecimal(it.avg)}" } ?: "—"
+                            if (enoughForCompare && best != null) "${shortMonth(best.month)} · ${oneDecimal(best.avg)}" else "—"
                         ),
                         Kpi(
                             "Lowest recorded month",
-                            lowest?.let { "${shortMonth(it.month)} · ${oneDecimal(it.avg)}" } ?: "—"
+                            if (enoughForCompare && lowest != null) "${shortMonth(lowest.month)} · ${oneDecimal(lowest.avg)}" else "—"
                         )
                     )
                 ),
@@ -665,11 +681,12 @@ object ReportBuilder {
                     labels = stats.map {
                         it.month.format(java.time.format.DateTimeFormatter.ofPattern("MMM yy"))
                     },
-                    values = stats.map { it.avg }
+                    // Months with no recorded Sunday have no bar (NaN).
+                    values = stats.map { if (it.recorded == 0) Double.NaN else it.avg }
                 ),
                 TableSection(
                     title = "Month by month",
-                    headers = listOf("Month", "Sundays", "Marks", "Avg / Sunday", "Unique people", "Attendance rate"),
+                    headers = listOf("Month", "Sundays", "Attendance", "Avg / Sunday", "Unique people", "Attendance rate"),
                     rows = stats.map { s ->
                         listOf(
                             DateUtils.formatMonthYear(s.month),
@@ -689,15 +706,15 @@ object ReportBuilder {
             ),
             footnotes = listOf(
                 "Rate uses the same members on the same recorded Sundays: Present divided by active members.",
-                "Months with no recorded Sunday show “—” for the average."
+                "Months with no recorded Sunday show “—” for the average and have no bar in the chart."
             ),
             glossary = listOf(
                 GlossaryEntry("Months covered", "How many months this trends report spans."),
-                GlossaryEntry("Latest month avg", "Average attendance per recorded Sunday in the most recent month of the range."),
-                GlossaryEntry("Best month", "The month with the highest average attendance per recorded Sunday, with that average."),
-                GlossaryEntry("Lowest recorded month", "The month with the lowest average among months that have at least one recorded Sunday, with that average."),
+                GlossaryEntry("Latest month avg", "Average attendance per recorded Sunday in the most recent month of the range; “—” when that month has no recorded Sunday."),
+                GlossaryEntry("Best month", "The month with the highest average attendance per recorded Sunday, with that average. Shows “—” until at least two months have attendance recorded."),
+                GlossaryEntry("Lowest recorded month", "The month with the lowest average among months that have at least one recorded Sunday, with that average. Shows “—” until at least two months have attendance recorded."),
                 GlossaryEntry("Sundays", "Sundays in that month with at least one attendance mark at this location. Averages ignore Sundays with no marks."),
-                GlossaryEntry("Marks", "Every present mark that month by this location's members, counted per Sunday: one person attending 4 Sundays counts 4 times."),
+                GlossaryEntry("Attendance", "Every attendance record that month by this location's members, counted per Sunday: one person attending 4 Sundays counts 4 times."),
                 GlossaryEntry("Avg / Sunday", "That month's marks divided by its recorded Sundays; “—” when no Sunday was recorded."),
                 GlossaryEntry("Unique people", "How many different members of this location were marked at least once that month."),
                 GlossaryEntry("Attendance rate", "Present divided by Active members, from the same members on the same recorded Sundays. Never more than 100%.")
@@ -747,7 +764,8 @@ object ReportBuilder {
             .sortedWith(compareByDescending<Triple<Person, Int, LegacyAttendance?>> { it.second }
                 .thenBy { it.first.name.lowercase() })
 
-        val rows = flagged.mapIndexed { index, (member, streak, last) ->
+        val enoughRecords = recordedSundays.size >= spec.absentThreshold.coerceAtLeast(1)
+        val rows = if (!enoughRecords) emptyList() else flagged.mapIndexed { index, (member, streak, last) ->
             listOf(
                 (index + 1).toString(),
                 member.name,
@@ -767,12 +785,18 @@ object ReportBuilder {
                 KpiSection(
                     listOf(
                         Kpi("Recorded Sundays considered", recordedSundays.size.toString()),
-                        Kpi("Members flagged", flagged.size.toString()),
+                        Kpi("Members flagged", if (enoughRecords) flagged.size.toString() else "0"),
                         Kpi("Absence threshold", "${spec.absentThreshold} in a row"),
                         Kpi("As of", DateUtils.formatShort(asOf))
                     )
                 ),
-                if (rows.isEmpty()) {
+                if (!enoughRecords) {
+                    ParagraphSection(
+                        "Not enough records yet (${recordedSundays.size} of ${spec.absentThreshold.coerceAtLeast(1)}) — " +
+                            "only ${recordedSundays.size} recorded Sunday${if (recordedSundays.size == 1) "" else "s"} so far, " +
+                            "and ${spec.absentThreshold.coerceAtLeast(1)} in a row are needed to flag a member."
+                    )
+                } else if (rows.isEmpty()) {
                     ParagraphSection("No active member has missed ${spec.absentThreshold} recorded Sundays in a row. Praise God!")
                 } else {
                     TableSection(
@@ -792,8 +816,8 @@ object ReportBuilder {
                 "Archived members are excluded. “Never” means the member has no attendance record on or before the as-of date."
             ),
             glossary = listOf(
-                GlossaryEntry("Recorded Sundays considered", "Sundays up to the as-of date that have at least one attendance mark anywhere. Only these Sundays can count as “missed”."),
-                GlossaryEntry("Members flagged", "Active, non-guest members whose current absence streak (below) reaches the threshold — the follow-up call list."),
+                GlossaryEntry("Recorded Sundays considered", "Sundays up to the as-of date that have at least one attendance mark anywhere. Only these Sundays can count as “missed”. When there are fewer recorded Sundays than the threshold, no member can be flagged yet and the report says “Not enough records yet”."),
+                GlossaryEntry("Members flagged", "Active, non-guest members whose current absence streak (below) reaches the threshold — the follow-up call list. Zero until enough Sundays are recorded."),
                 GlossaryEntry("Absence threshold", "The streak length a member must reach to be flagged: absent for this many recorded Sundays in a row."),
                 GlossaryEntry("As of", "The date this report counts up to. Sundays after it are ignored."),
                 GlossaryEntry("Missed in a row", "Consecutive recorded Sundays, counting backward from the as-of date, that the member was not marked present. Sundays before the member joined don't count, and an unrecorded Sunday is skipped rather than counted."),

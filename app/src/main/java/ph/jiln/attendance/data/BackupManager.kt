@@ -85,7 +85,9 @@ class BackupManager(private val context: Context) {
         treeUriString: String,
         payload: BackupPayload,
         keep: Int = 20,
-        settings: AppSettings? = null
+        settings: AppSettings? = null,
+        password: String? = null,
+        protectNames: Set<String> = emptySet()
     ): String {
         val tree = FolderAccess.tree(context, treeUriString)
             ?: throw BackupException("Backup folder is no longer available. Please choose the folder again in Settings.")
@@ -94,8 +96,12 @@ class BackupManager(private val context: Context) {
         val uri = FolderAccess.createOrReplaceFile(
             context, backupsDir, "application/json", name
         )
-        FolderAccess.writeText(context, uri, buildJson(payload, settings))
-        FolderAccess.pruneOldBackups(context, backupsDir, keep = keep)
+        val json = buildJson(payload, settings)
+        val text = if (!password.isNullOrEmpty()) BackupCrypto.encrypt(json, password) else json
+        FolderAccess.writeText(context, uri, text)
+        // The file just written (and any file being restored right now) is
+        // protected from retention so it can never be pruned in the same step.
+        FolderAccess.pruneOldBackups(context, backupsDir, keep = keep, protectNames = protectNames + name)
         return name
     }
 
