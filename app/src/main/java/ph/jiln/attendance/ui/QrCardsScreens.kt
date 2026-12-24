@@ -509,7 +509,6 @@ fun QrCardsPreviewScreen(
     onBack: () -> Unit
 ) {
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
     val busy by viewModel.busy.collectAsState()
 
     var members by remember(spec) { mutableStateOf<List<Pair<Person, String>>>(emptyList()) }
@@ -531,53 +530,18 @@ fun QrCardsPreviewScreen(
     }
     val pageCount = painter.pageCount()
     val pagerState = rememberPagerState(pageCount = { pageCount })
+    val hasCards = loaded && members.isNotEmpty()
 
-    var zoom by remember { mutableFloatStateOf(1f) }
-    var panOffset by remember { mutableStateOf(Offset.Zero) }
-    var viewportSize by remember { mutableStateOf(Size.Zero) }
-
-    fun applyZoom(targetZoom: Float, focal: Offset, viewport: Size) {
-        val (newZoom, newPan) = PreviewZoomMath.zoomAround(
-            zoom, panOffset, targetZoom, focal, viewport,
-            QrCardPainter.PAGE_WIDTH, QrCardPainter.PAGE_HEIGHT
-        )
-        zoom = newZoom
-        panOffset = newPan
-    }
-
-    fun resetZoom() {
-        zoom = 1f
-        panOffset = Offset.Zero
-    }
-
-    LaunchedEffect(pagerState.currentPage) { resetZoom() }
-
-    Column(
-        Modifier
-            .fillMaxSize()
-            .background(Color(0xFF22304D))
-            .windowInsetsPadding(WindowInsets.safeDrawing)
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .background(Color(0xFF22304D))
-                .zIndex(1f)
-                .padding(horizontal = 8.dp, vertical = 4.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            IconButton(onClick = onBack) {
-                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = Color.White)
-            }
-            Text(
-                spec.fileName,
-                style = MaterialTheme.typography.titleMedium,
-                color = Color.White,
-                modifier = Modifier.weight(1f),
-                maxLines = 1,
-                softWrap = false,
-                overflow = TextOverflow.Ellipsis
-            )
+    DocumentPreviewScaffold(
+        title = spec.fileName,
+        onBack = onBack,
+        pageCount = pageCount,
+        pagerState = pagerState,
+        pageWidth = QrCardPainter.PAGE_WIDTH,
+        pageHeight = QrCardPainter.PAGE_HEIGHT,
+        showLoading = !loaded,
+        emptyMessage = if (loaded && members.isEmpty()) "No active members to print." else null,
+        topActions = {
             IconButton(
                 onClick = {
                     val manager = context.getSystemService(Context.PRINT_SERVICE) as? PrintManager
@@ -591,11 +555,12 @@ fun QrCardsPreviewScreen(
                             .build()
                     )
                 },
-                enabled = loaded && members.isNotEmpty()
+                enabled = hasCards
             ) {
                 Icon(
-                    Icons.Filled.Print, contentDescription = "Print cards",
-                    tint = if (loaded && members.isNotEmpty()) Color.White else Color.Gray
+                    Icons.Filled.Print,
+                    contentDescription = "Print cards",
+                    tint = if (hasCards) Color.White else JilnColors.ChromeDisabled
                 )
             }
             IconButton(
@@ -617,216 +582,43 @@ fun QrCardsPreviewScreen(
                         }
                     }
                 },
-                enabled = loaded && members.isNotEmpty() && !busy
+                enabled = hasCards && !busy
             ) {
                 Icon(
-                    Icons.Filled.Share, contentDescription = "Share cards",
-                    tint = if (loaded && members.isNotEmpty()) Color.White else Color.Gray
+                    Icons.Filled.Share,
+                    contentDescription = "Share cards",
+                    tint = if (hasCards) Color.White else JilnColors.ChromeDisabled
                 )
             }
-            IconButton(
-                onClick = {
-                    val centre = Offset(viewportSize.width / 2f, viewportSize.height / 2f)
-                    applyZoom(zoom / 1.3f, centre, viewportSize)
-                },
-                enabled = zoom > 1.01f
-            ) {
-                Icon(
-                    Icons.Filled.Remove, contentDescription = "Zoom out",
-                    tint = if (zoom > 1.01f) Color.White else Color.Gray
-                )
-            }
-            TextButton(onClick = { resetZoom() }) {
-                Text(
-                    "${(zoom * 100).roundToInt()}%",
-                    color = Color.White,
-                    style = MaterialTheme.typography.bodyMedium
-                )
-            }
-            IconButton(
-                onClick = {
-                    val centre = Offset(viewportSize.width / 2f, viewportSize.height / 2f)
-                    applyZoom(zoom * 1.3f, centre, viewportSize)
-                },
-                enabled = zoom < PreviewZoomMath.MAX_ZOOM - 0.01f
-            ) {
-                Icon(
-                    Icons.Filled.Add, contentDescription = "Zoom in",
-                    tint = if (zoom < PreviewZoomMath.MAX_ZOOM - 0.01f) Color.White else Color.Gray
-                )
-            }
-        }
-
-        Box(
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxWidth()
-                .clipToBounds()
-                .onSizeChanged { viewportSize = Size(it.width.toFloat(), it.height.toFloat()) }
-                .pointerInput(Unit) {
-                    awaitEachGesture {
-                        awaitFirstDown(pass = PointerEventPass.Initial)
-                        var event = awaitPointerEvent(PointerEventPass.Initial)
-                        while (event.changes.any { it.pressed }) {
-                            val viewport = Size(size.width.toFloat(), size.height.toFloat())
-                            val pressedCount = event.changes.count { it.pressed }
-                            val pageW = QrCardPainter.PAGE_WIDTH
-                            val pageH = QrCardPainter.PAGE_HEIGHT
-                            if (pressedCount >= 2) {
-                                val zoomChange = event.calculateZoom()
-                                val panChange = event.calculatePan()
-                                if (zoomChange.isFinite() && (zoomChange != 1f || panChange != Offset.Zero)) {
-                                    val centroid = event.calculateCentroid()
-                                    val (newZoom, zoomPan) = PreviewZoomMath.zoomAround(
-                                        zoom, panOffset, zoom * zoomChange, centroid, viewport, pageW, pageH
-                                    )
-                                    zoom = newZoom
-                                    panOffset = PreviewZoomMath.panBy(zoomPan, zoom, panChange, viewport, pageW, pageH)
-                                    event.changes.forEach { it.consume() }
-                                }
-                            } else {
-                                val panChange = event.calculatePan()
-                                if (panChange != Offset.Zero) {
-                                    val newPan = PreviewZoomMath.panBy(panOffset, zoom, panChange, viewport, pageW, pageH)
-                                    if (newPan != panOffset) {
-                                        panOffset = newPan
-                                        event.changes.forEach { it.consume() }
-                                    }
-                                }
-                            }
-                            event = awaitPointerEvent(PointerEventPass.Initial)
-                        }
-                    }
-                }
-                .pointerInput(Unit) {
-                    detectTapGestures(
-                        onDoubleTap = { tapOffset ->
-                            val viewport = Size(size.width.toFloat(), size.height.toFloat())
-                            if (zoom > 1.01f) {
-                                resetZoom()
-                            } else {
-                                applyZoom(PreviewZoomMath.DOUBLE_TAP_ZOOM, tapOffset, viewport)
-                            }
-                        }
-                    )
-                }
-        ) {
-            if (!loaded) {
-                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    CircularProgressIndicator(color = Color.White)
-                }
-            } else if (members.isEmpty()) {
-                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Text(
-                        "No active members to print.",
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = Color.White,
-                        modifier = Modifier.padding(24.dp)
-                    )
-                }
-            } else {
-                HorizontalPager(
-                    state = pagerState,
-                    modifier = Modifier.fillMaxSize(),
-                    userScrollEnabled = zoom <= 1.01f
-                ) { page ->
-                    BoxWithConstraints(
-                        modifier = Modifier.fillMaxSize(),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        val fit = minOf(maxWidth.value / QrCardPainter.PAGE_WIDTH, maxHeight.value / QrCardPainter.PAGE_HEIGHT)
-                        val wDp = (QrCardPainter.PAGE_WIDTH * fit).dp
-                        val hDp = (QrCardPainter.PAGE_HEIGHT * fit).dp
-                        Box(
-                            Modifier
-                                .size(wDp, hDp)
-                                .graphicsLayer {
-                                    scaleX = zoom
-                                    scaleY = zoom
-                                    translationX = panOffset.x
-                                    translationY = panOffset.y
-                                }
-                                .background(Color.White, RoundedCornerShape(6.dp))
-                        ) {
-                            Canvas(Modifier.fillMaxSize()) {
-                                val scale = size.width / QrCardPainter.PAGE_WIDTH
-                                withTransform({ scale(scale, scale, Offset.Zero) }) {
-                                    painter.drawPage(drawContext.canvas.nativeCanvas, page)
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .background(Color(0xFF22304D))
-                .zIndex(1f)
-                .padding(horizontal = 16.dp, vertical = 6.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            Text(
-                "Page ${pagerState.currentPage + 1} of $pageCount · " +
-                    if (zoom > 1.01f) "Drag to pan · Double-tap to fit" else "Swipe to change page · Pinch to zoom",
-                style = MaterialTheme.typography.bodySmall,
-                color = Color(0xFFB8C4D6),
-                maxLines = 2
-            )
-            Spacer(Modifier.height(6.dp))
-            Row(
+        },
+        footerAction = {
+            Button(
+                onClick = { viewModel.exportQrCards(spec) },
+                enabled = !busy && hasCards,
                 modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically
+                shape = RoundedCornerShape(JilnTokens.Radius.lg),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = MaterialTheme.colorScheme.secondary,
+                    contentColor = MaterialTheme.colorScheme.onSecondary
+                )
             ) {
-                IconButton(
-                    onClick = {
-                        scope.launch {
-                            pagerState.animateScrollToPage((pagerState.currentPage - 1).coerceAtLeast(0))
-                        }
-                    },
-                    enabled = pagerState.currentPage > 0
-                ) {
-                    Icon(
-                        Icons.Filled.ChevronLeft, contentDescription = "Previous page",
-                        tint = if (pagerState.currentPage > 0) Color.White else Color.Gray
-                    )
-                }
-                Button(
-                    onClick = { viewModel.exportQrCards(spec) },
-                    enabled = !busy && loaded && members.isNotEmpty(),
-                    modifier = Modifier.weight(1f).padding(horizontal = 8.dp),
-                    shape = RoundedCornerShape(12.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = Color(0xFFC9A227), contentColor = Color.White
-                    )
-                ) {
-                    Text(
-                        if (busy) "Exporting…" else "Export PDF",
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1
-                    )
-                }
-                IconButton(
-                    onClick = {
-                        scope.launch {
-                            pagerState.animateScrollToPage(
-                                (pagerState.currentPage + 1).coerceAtMost((pageCount - 1).coerceAtLeast(0))
-                            )
-                        }
-                    },
-                    enabled = pagerState.currentPage < pageCount - 1
-                ) {
-                    Icon(
-                        Icons.Filled.ChevronRight, contentDescription = "Next page",
-                        tint = if (pagerState.currentPage < pageCount - 1) Color.White else Color.Gray
-                    )
-                }
+                Text(
+                    text = if (busy) "Exporting…" else "Export PDF",
+                    style = MaterialTheme.typography.labelLarge,
+                    maxLines = 1
+                )
+            }
+        }
+    ) { page ->
+        Canvas(Modifier.fillMaxSize()) {
+            val scale = size.width / QrCardPainter.PAGE_WIDTH
+            withTransform({ scale(scale, scale, Offset.Zero) }) {
+                painter.drawPage(drawContext.canvas.nativeCanvas, page)
             }
         }
     }
 }
+
 
 /** Print adapter: renders the same PDF bytes the export writes. */
 private class QrPrintAdapter(

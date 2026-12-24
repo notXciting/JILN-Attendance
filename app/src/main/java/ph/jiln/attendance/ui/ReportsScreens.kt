@@ -143,39 +143,24 @@ fun ReportsCatalog(onOpen: (ReportKind) -> Unit) {
             ReportKind.FOLLOW_UP -> Icons.Filled.Search
             ReportKind.OVERALL -> Icons.Filled.Assessment
         }
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(20.dp))
-                .background(MaterialTheme.colorScheme.surface)
-                .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.55f), RoundedCornerShape(20.dp))
-                .clickable { onOpen(kind) }
-                .padding(16.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(48.dp)
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(MaterialTheme.colorScheme.primaryContainer),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(26.dp))
-            }
-            Spacer(Modifier.width(12.dp))
-            Column(Modifier.weight(1f)) {
-                Text(kind.title, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
-                Spacer(Modifier.height(2.dp))
-                Text(
-                    kind.description,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+        JilnCard(onClick = { onOpen(kind) }, padding = 14.dp) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                IconTile(icon, size = 46.dp)
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(kind.title, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        kind.description,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Icon(
+                    Icons.Filled.ChevronRight, contentDescription = "Open ${kind.title}",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
-            Icon(
-                Icons.Filled.ChevronRight, contentDescription = "Open ${kind.title}",
-                tint = MaterialTheme.colorScheme.onSurfaceVariant
-            )
         }
     }
 }
@@ -764,7 +749,6 @@ fun ReportPreviewScreen(
     onBack: () -> Unit
 ) {
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
     val busy by viewModel.busy.collectAsState()
 
     var document by remember(spec) { mutableStateOf<ReportDocument?>(null) }
@@ -781,56 +765,18 @@ fun ReportPreviewScreen(
     }
     val pageCount = painter?.pageCount() ?: 1
     val pagerState = rememberPagerState(pageCount = { pageCount })
-
-    var zoom by remember { mutableFloatStateOf(1f) }
-    var panOffset by remember { mutableStateOf(Offset.Zero) }
-    var viewportSize by remember { mutableStateOf(Size.Zero) }
     var showGlossary by remember { mutableStateOf(false) }
-
-    fun applyZoom(targetZoom: Float, focal: Offset, viewport: Size) {
-        val (newZoom, newPan) = PreviewZoomMath.zoomAround(
-            zoom, panOffset, targetZoom, focal, viewport,
-            ReportPainter.PAGE_WIDTH, ReportPainter.PAGE_HEIGHT
-        )
-        zoom = newZoom
-        panOffset = newPan
-    }
-
-    fun resetZoom() {
-        zoom = 1f
-        panOffset = Offset.Zero
-    }
-
-    LaunchedEffect(pagerState.currentPage) { resetZoom() }
-
     val currentDocument = document
 
-    Column(
-        Modifier
-            .fillMaxSize()
-            .background(Color(0xFF22304D))
-            .windowInsetsPadding(WindowInsets.safeDrawing)
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .background(Color(0xFF22304D))
-                .zIndex(1f)
-                .padding(horizontal = 8.dp, vertical = 4.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            IconButton(onClick = onBack) {
-                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = Color.White)
-            }
-            Text(
-                spec.fileName(ReportFormat.PDF),
-                style = MaterialTheme.typography.titleMedium,
-                color = Color.White,
-                modifier = Modifier.weight(1f),
-                maxLines = 1,
-                softWrap = false,
-                overflow = TextOverflow.Ellipsis
-            )
+    DocumentPreviewScaffold(
+        title = spec.fileName(ReportFormat.PDF),
+        onBack = onBack,
+        pageCount = pageCount,
+        pagerState = pagerState,
+        pageWidth = ReportPainter.PAGE_WIDTH,
+        pageHeight = ReportPainter.PAGE_HEIGHT,
+        showLoading = painter == null || currentDocument == null,
+        topActions = {
             IconButton(
                 onClick = {
                     if (currentDocument != null) {
@@ -849,13 +795,14 @@ fun ReportPreviewScreen(
                 enabled = currentDocument != null
             ) {
                 Icon(
-                    Icons.Filled.Print, contentDescription = "Print report",
-                    tint = if (currentDocument != null) Color.White else Color.Gray
+                    Icons.Filled.Print,
+                    contentDescription = "Print report",
+                    tint = if (currentDocument != null) Color.White else JilnColors.ChromeDisabled
                 )
             }
             IconButton(
                 onClick = {
-                    viewModel.prepareReportShare(spec, ReportFormat.PDF) { file, error ->
+                    viewModel.prepareReportShare(spec, ReportFormat.PDF) { file, _ ->
                         if (file != null) {
                             runCatching {
                                 val uri = FileProvider.getUriForFile(
@@ -867,148 +814,39 @@ fun ReportPreviewScreen(
                                     putExtra(Intent.EXTRA_SUBJECT, spec.fileName(ReportFormat.PDF))
                                     addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                                 }
-                                context.startActivity(
-                                    Intent.createChooser(intent, "Share report")
-                                )
+                                context.startActivity(Intent.createChooser(intent, "Share report"))
                             }
-                        } else if (error != null) {
-                            // Snackbars live in AppRoot; surface via chooser-less toast path is
-                            // skipped — the busy state already ended.
                         }
                     }
                 },
                 enabled = currentDocument != null && !busy
             ) {
                 Icon(
-                    Icons.Filled.Share, contentDescription = "Share report",
-                    tint = if (currentDocument != null) Color.White else Color.Gray
+                    Icons.Filled.Share,
+                    contentDescription = "Share report",
+                    tint = if (currentDocument != null) Color.White else JilnColors.ChromeDisabled
                 )
             }
-            IconButton(
-                onClick = {
-                    val centre = Offset(viewportSize.width / 2f, viewportSize.height / 2f)
-                    applyZoom(zoom / 1.3f, centre, viewportSize)
-                },
-                enabled = zoom > 1.01f
+        },
+        footerAction = {
+            Button(
+                onClick = { viewModel.exportReport(spec, ReportFormat.PDF) },
+                enabled = !busy && currentDocument != null,
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(JilnTokens.Radius.lg),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = MaterialTheme.colorScheme.secondary,
+                    contentColor = MaterialTheme.colorScheme.onSecondary
+                )
             ) {
-                Icon(
-                    Icons.Filled.Remove, contentDescription = "Zoom out",
-                    tint = if (zoom > 1.01f) Color.White else Color.Gray
-                )
-            }
-            TextButton(onClick = { resetZoom() }) {
                 Text(
-                    "${(zoom * 100).roundToInt()}%",
-                    color = Color.White,
-                    style = MaterialTheme.typography.bodyMedium
+                    text = if (busy) "Exporting…" else "Export PDF",
+                    style = MaterialTheme.typography.labelLarge,
+                    maxLines = 1
                 )
             }
-            IconButton(
-                onClick = {
-                    val centre = Offset(viewportSize.width / 2f, viewportSize.height / 2f)
-                    applyZoom(zoom * 1.3f, centre, viewportSize)
-                },
-                enabled = zoom < PreviewZoomMath.MAX_ZOOM - 0.01f
-            ) {
-                Icon(
-                    Icons.Filled.Add, contentDescription = "Zoom in",
-                    tint = if (zoom < PreviewZoomMath.MAX_ZOOM - 0.01f) Color.White else Color.Gray
-                )
-            }
-        }
-
-        Box(
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxWidth()
-                .clipToBounds()
-                .onSizeChanged { viewportSize = Size(it.width.toFloat(), it.height.toFloat()) }
-                .pointerInput(Unit) {
-                    awaitEachGesture {
-                        awaitFirstDown(pass = PointerEventPass.Initial)
-                        var event = awaitPointerEvent(PointerEventPass.Initial)
-                        while (event.changes.any { it.pressed }) {
-                            val viewport = Size(size.width.toFloat(), size.height.toFloat())
-                            val pressedCount = event.changes.count { it.pressed }
-                            val pageW = ReportPainter.PAGE_WIDTH
-                            val pageH = ReportPainter.PAGE_HEIGHT
-                            if (pressedCount >= 2) {
-                                val zoomChange = event.calculateZoom()
-                                val panChange = event.calculatePan()
-                                if (zoomChange.isFinite() && (zoomChange != 1f || panChange != Offset.Zero)) {
-                                    val centroid = event.calculateCentroid()
-                                    val (newZoom, zoomPan) = PreviewZoomMath.zoomAround(
-                                        zoom, panOffset, zoom * zoomChange, centroid, viewport, pageW, pageH
-                                    )
-                                    zoom = newZoom
-                                    panOffset = PreviewZoomMath.panBy(zoomPan, zoom, panChange, viewport, pageW, pageH)
-                                    event.changes.forEach { it.consume() }
-                                }
-                            } else {
-                                val panChange = event.calculatePan()
-                                if (panChange != Offset.Zero) {
-                                    val newPan = PreviewZoomMath.panBy(panOffset, zoom, panChange, viewport, pageW, pageH)
-                                    if (newPan != panOffset) {
-                                        panOffset = newPan
-                                        event.changes.forEach { it.consume() }
-                                    }
-                                }
-                            }
-                            event = awaitPointerEvent(PointerEventPass.Initial)
-                        }
-                    }
-                }
-                .pointerInput(Unit) {
-                    detectTapGestures(
-                        onDoubleTap = { tapOffset ->
-                            val viewport = Size(size.width.toFloat(), size.height.toFloat())
-                            if (zoom > 1.01f) {
-                                resetZoom()
-                            } else {
-                                applyZoom(PreviewZoomMath.DOUBLE_TAP_ZOOM, tapOffset, viewport)
-                            }
-                        }
-                    )
-                }
-        ) {
-            if (painter == null || currentDocument == null) {
-                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    CircularProgressIndicator(color = Color.White)
-                }
-            } else {
-                HorizontalPager(
-                    state = pagerState,
-                    modifier = Modifier.fillMaxSize(),
-                    userScrollEnabled = zoom <= 1.01f
-                ) { page ->
-                    BoxWithConstraints(
-                        modifier = Modifier.fillMaxSize(),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        val fit = minOf(maxWidth.value / ReportPainter.PAGE_WIDTH, maxHeight.value / ReportPainter.PAGE_HEIGHT)
-                        val wDp = (ReportPainter.PAGE_WIDTH * fit).dp
-                        val hDp = (ReportPainter.PAGE_HEIGHT * fit).dp
-                        Box(
-                            Modifier
-                                .size(wDp, hDp)
-                                .graphicsLayer {
-                                    scaleX = zoom
-                                    scaleY = zoom
-                                    translationX = panOffset.x
-                                    translationY = panOffset.y
-                                }
-                                .background(Color.White, RoundedCornerShape(6.dp))
-                        ) {
-                            Canvas(Modifier.fillMaxSize()) {
-                                val scale = size.width / ReportPainter.PAGE_WIDTH
-                                withTransform({ scale(scale, scale, Offset.Zero) }) {
-                                    painter.drawPage(drawContext.canvas.nativeCanvas, page)
-                                }
-                            }
-                        }
-                    }
-                }
-            }
+        },
+        overlay = {
             if (currentDocument != null && currentDocument.glossary.isNotEmpty()) {
                 FloatingActionButton(
                     onClick = { showGlossary = true },
@@ -1017,74 +855,20 @@ fun ReportPreviewScreen(
                         .padding(16.dp)
                         .zIndex(2f),
                     shape = CircleShape,
-                    containerColor = Color(0xFFC9A227),
-                    contentColor = Color.White
+                    containerColor = MaterialTheme.colorScheme.secondary,
+                    contentColor = MaterialTheme.colorScheme.onSecondary
                 ) {
                     Icon(Icons.AutoMirrored.Filled.Help, contentDescription = "What the numbers mean")
                 }
             }
         }
-
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .background(Color(0xFF22304D))
-                .zIndex(1f)
-                .padding(horizontal = 16.dp, vertical = 6.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            Text(
-                "Page ${pagerState.currentPage + 1} of $pageCount · " +
-                    if (zoom > 1.01f) "Drag to pan · Double-tap to fit" else "Swipe to change page · Pinch to zoom",
-                style = MaterialTheme.typography.bodySmall,
-                color = Color(0xFFB8C4D6),
-                maxLines = 2
-            )
-            Spacer(Modifier.height(6.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                IconButton(
-                    onClick = {
-                        scope.launch {
-                            pagerState.animateScrollToPage((pagerState.currentPage - 1).coerceAtLeast(0))
-                        }
-                    },
-                    enabled = pagerState.currentPage > 0
-                ) {
-                    Icon(
-                        Icons.Filled.ChevronLeft, contentDescription = "Previous page",
-                        tint = if (pagerState.currentPage > 0) Color.White else Color.Gray
-                    )
-                }
-                Button(
-                    onClick = { viewModel.exportReport(spec, ReportFormat.PDF) },
-                    enabled = !busy && currentDocument != null,
-                    modifier = Modifier.weight(1f).padding(horizontal = 8.dp),
-                    shape = RoundedCornerShape(12.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = Color(0xFFC9A227), contentColor = Color.White
-                    )
-                ) {
-                    Text(
-                        if (busy) "Exporting…" else "Export PDF",
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1
-                    )
-                }
-                IconButton(
-                    onClick = {
-                        scope.launch {
-                            pagerState.animateScrollToPage((pagerState.currentPage + 1).coerceAtMost(pagesLast(pageCount)))
-                        }
-                    },
-                    enabled = pagerState.currentPage < pageCount - 1
-                ) {
-                    Icon(
-                        Icons.Filled.ChevronRight, contentDescription = "Next page",
-                        tint = if (pagerState.currentPage < pageCount - 1) Color.White else Color.Gray
-                    )
+    ) { page ->
+        val activePainter = painter
+        if (activePainter != null) {
+            Canvas(Modifier.fillMaxSize()) {
+                val scale = size.width / ReportPainter.PAGE_WIDTH
+                withTransform({ scale(scale, scale, Offset.Zero) }) {
+                    activePainter.drawPage(drawContext.canvas.nativeCanvas, page)
                 }
             }
         }

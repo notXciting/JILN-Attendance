@@ -80,6 +80,7 @@ fun JilnCard(
     tonal: Boolean = false,
     padding: Dp = JilnTokens.CardPadding,
     verticalArrangement: Arrangement.Vertical = Arrangement.Top,
+    horizontalAlignment: Alignment.Horizontal = Alignment.Start,
     content: @Composable ColumnScope.() -> Unit
 ) {
     val shape = RoundedCornerShape(JilnTokens.Radius.card)
@@ -92,7 +93,12 @@ fun JilnCard(
         .border(1.dp, MaterialTheme.colorScheme.outlineVariant, shape)
     if (onClick != null) surface = surface.clickable(onClick = onClick)
     surface = surface.padding(padding)
-    Column(modifier = surface, verticalArrangement = verticalArrangement, content = content)
+    Column(
+        modifier = surface,
+        verticalArrangement = verticalArrangement,
+        horizontalAlignment = horizontalAlignment,
+        content = content
+    )
 }
 
 /** Small uppercase caption used above groups of content ("GATHERINGS", "STATUS"). */
@@ -108,6 +114,68 @@ fun SectionLabel(
         style = MaterialTheme.typography.labelSmall,
         color = color,
         letterSpacing = MaterialTheme.typography.labelSmall.letterSpacing
+    )
+}
+
+/**
+ * One tappable preference row: leading icon tile, title + one-line subtitle,
+ * trailing chevron. Used inside zero-padding [JilnCard] groups.
+ */
+@Composable
+fun SettingsRow(
+    icon: ImageVector,
+    title: String,
+    subtitle: String? = null,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        IconTile(
+            icon = icon,
+            container = MaterialTheme.colorScheme.surfaceVariant,
+            tint = MaterialTheme.colorScheme.primary
+        )
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(
+                title,
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            if (subtitle != null) {
+                Text(
+                    subtitle,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+        Spacer(Modifier.width(8.dp))
+        Icon(
+            Icons.Filled.ChevronRight,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+    }
+}
+
+/** Hairline between rows inside a zero-padding card, inset past the icon tile. */
+@Composable
+fun SettingsRowDivider() {
+    HorizontalDivider(
+        modifier = Modifier.padding(start = 74.dp),
+        thickness = 1.dp,
+        color = MaterialTheme.colorScheme.outlineVariant
     )
 }
 
@@ -312,6 +380,37 @@ fun StatusBanner(
             Spacer(Modifier.width(8.dp))
             action()
         }
+    }
+}
+
+/** Small number-first tile used for summary counts (members, pages, present). */
+@Composable
+fun StatTile(
+    value: String,
+    label: String,
+    modifier: Modifier = Modifier,
+    container: Color = MaterialTheme.colorScheme.surfaceVariant
+) {
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(JilnTokens.Radius.lg))
+            .background(container)
+            .padding(vertical = 10.dp, horizontal = 8.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Text(
+            text = value,
+            style = MaterialTheme.typography.titleLarge.tabular(),
+            color = MaterialTheme.colorScheme.onSurface,
+            maxLines = 1
+        )
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center,
+            maxLines = 2
+        )
     }
 }
 

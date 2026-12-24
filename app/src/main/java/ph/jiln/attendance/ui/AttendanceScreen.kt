@@ -1,8 +1,11 @@
 package ph.jiln.attendance.ui
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -12,7 +15,6 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -23,21 +25,26 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.AssistChip
+import androidx.compose.material3.AssistChipDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -50,10 +57,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import ph.jiln.attendance.data.DateUtils
 import ph.jiln.attendance.data.Gathering
@@ -91,6 +99,7 @@ fun AttendanceScreen(
     val selectedGatheringUuid = selection.gatheringUuid
     var query by remember { mutableStateOf("") }
     var showClearConfirm by remember { mutableStateOf(false) }
+    var summaryMenuOpen by remember { mutableStateOf(false) }
     fun updateSelection(transform: (AttendanceSelection) -> AttendanceSelection) {
         onSelectionChange(transform(selection))
     }
@@ -162,8 +171,6 @@ fun AttendanceScreen(
         }
     }
     val haptics = LocalHapticFeedback.current
-    val locationByUuid = locations.associateBy { it.uuid }
-    val typeByUuid = types.associateBy { it.uuid }
 
     Box(Modifier.fillMaxSize()) {
         LazyColumn(
@@ -173,85 +180,76 @@ fun AttendanceScreen(
         ) {
             item(key = "heading") {
                 Column {
-                    Text("Attendance", style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.primary)
+                    Text("Attendance", style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.onSurface)
                     Text(
-                        "Choose a gathering, tap to mark present, or scan a QR card.",
+                        "Choose a gathering and tap a member to mark them present.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
             }
+
             item(key = "month") {
-                MonthSelector(
-                    label = DateUtils.formatMonthYear(month),
-                    onPrevious = {
-                        val newMonth = month.minusMonths(1)
-                        val date = DateUtils.defaultSunday(newMonth)
-                        updateSelection {
-                            it.copy(
-                                month = newMonth,
-                                sunday = date,
-                                gatheringUuid = date?.let { d -> SyncIds.sundayGatheringUuid(locationUuid, d.toEpochDay()) }
-                            )
+                JilnCard(padding = 8.dp) {
+                    MonthSelector(
+                        label = DateUtils.formatMonthYear(month),
+                        onPrevious = {
+                            val newMonth = month.minusMonths(1)
+                            val date = DateUtils.defaultSunday(newMonth)
+                            updateSelection {
+                                it.copy(
+                                    month = newMonth,
+                                    sunday = date,
+                                    gatheringUuid = date?.let { d -> SyncIds.sundayGatheringUuid(locationUuid, d.toEpochDay()) }
+                                )
+                            }
+                        },
+                        onNext = {
+                            val newMonth = month.plusMonths(1)
+                            val date = DateUtils.defaultSunday(newMonth)
+                            updateSelection {
+                                it.copy(
+                                    month = newMonth,
+                                    sunday = date,
+                                    gatheringUuid = date?.let { d -> SyncIds.sundayGatheringUuid(locationUuid, d.toEpochDay()) }
+                                )
+                            }
                         }
-                    },
-                    onNext = {
-                        val newMonth = month.plusMonths(1)
-                        val date = DateUtils.defaultSunday(newMonth)
-                        updateSelection {
-                            it.copy(
-                                month = newMonth,
-                                sunday = date,
-                                gatheringUuid = date?.let { d -> SyncIds.sundayGatheringUuid(locationUuid, d.toEpochDay()) }
-                            )
-                        }
-                    }
-                )
-            }
-            item(key = "gatherings") {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Gatherings", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
+                    )
                     Row(
-                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp, vertical = 4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         for (sunday in sundays) {
                             val uuid = canonicalSundayUuid(sunday)
                             val dayGatherings = gatheringsInMonth.filter { it.dateEpochDay == sunday.toEpochDay() }
                             val count = attendance.count { it.gatheringUuid == uuid && it.deletedAt == null }
-                            val isSelected = selectedGatheringUuid == uuid
-                            Column(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(18.dp))
-                                    .background(if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface)
-                                    .border(1.dp, if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline.copy(alpha = 0.6f), RoundedCornerShape(18.dp))
-                                    .clickable {
-                                        updateSelection {
-                                            it.copy(sunday = sunday, gatheringUuid = uuid)
-                                        }
-                                        viewModel.ensureSundayGathering(locationUuid, sunday.toEpochDay())
-                                    }
-                                    .padding(horizontal = 16.dp, vertical = 10.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally
-                            ) {
-                                Text("Week ${DateUtils.weekColumn(sunday)}", style = MaterialTheme.typography.labelSmall, color = if (isSelected) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.secondary, fontWeight = FontWeight.Bold)
-                                Text(sunday.dayOfMonth.toString(), style = MaterialTheme.typography.titleLarge, color = if (isSelected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface)
-                                Text(if (count == 0) "—" else "$count present", style = MaterialTheme.typography.labelSmall, color = if (isSelected) MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.85f) else MaterialTheme.colorScheme.onSurfaceVariant)
-                                if (dayGatherings.size > 1) {
-                                    Text("${dayGatherings.size} gatherings", style = MaterialTheme.typography.labelSmall, color = if (isSelected) MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.85f) else MaterialTheme.colorScheme.onSurfaceVariant)
+                            DayPill(
+                                week = DateUtils.weekColumn(sunday),
+                                dayOfMonth = sunday.dayOfMonth,
+                                count = count,
+                                selected = selectedGatheringUuid == uuid,
+                                extraGatherings = dayGatherings.size - 1,
+                                onClick = {
+                                    updateSelection { it.copy(sunday = sunday, gatheringUuid = uuid) }
+                                    viewModel.ensureSundayGathering(locationUuid, sunday.toEpochDay())
                                 }
-                            }
+                            )
                         }
                     }
                     val otherGatherings = gatheringsInMonth.filter {
                         it.typeUuid !in sundayTypeUuids || it.uuid != canonicalSundayUuid(DateUtils.fromEpochDay(it.dateEpochDay))
                     }
                     if (otherGatherings.isNotEmpty()) {
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FlowRow(
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
                             for (g in otherGatherings) {
                                 val count = attendance.count { it.gatheringUuid == g.uuid && it.deletedAt == null }
-                                val label = "${g.title} · ${DateUtils.formatShort(DateUtils.fromEpochDay(g.dateEpochDay))}" +
-                                    (formatGatheringTime(g.timeMinutes).takeIf { it.isNotEmpty() }?.let { " · $it" } ?: "") + " · $count"
+                                val time = formatGatheringTime(g.timeMinutes).takeIf { it.isNotEmpty() }?.let { " · $it" } ?: ""
+                                val countText = if (count == 0) "none yet" else "$count present"
+                                val label = "${g.title} · ${DateUtils.formatShort(DateUtils.fromEpochDay(g.dateEpochDay))}$time · $countText"
                                 SelectableChip(label, selected = selectedGatheringUuid == g.uuid) {
                                     val gDate = DateUtils.fromEpochDay(g.dateEpochDay)
                                     updateSelection {
@@ -265,10 +263,16 @@ fun AttendanceScreen(
                             }
                         }
                     }
-                    OutlinedButton(onClick = onNewGathering, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp), shape = RoundedCornerShape(14.dp)) {
-                        Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text("New gathering", fontWeight = FontWeight.SemiBold)
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(start = 8.dp, end = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        SectionLabel("Sundays", modifier = Modifier.weight(1f))
+                        TextButton(onClick = onNewGathering) {
+                            Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("New gathering", style = MaterialTheme.typography.labelLarge)
+                        }
                     }
                 }
             }
@@ -276,49 +280,98 @@ fun AttendanceScreen(
             if (selectedGatheringUuid != null) {
                 item(key = "summary") {
                     val progress = if (memberActiveCount == 0) 0f else memberPresentCount.toFloat() / memberActiveCount
+                    val animatedProgress by animateFloatAsState(
+                        targetValue = progress.coerceIn(0f, 1f),
+                        label = "attendanceProgress"
+                    )
                     val gatheringLabel = selectedGathering?.let { g ->
-                        val loc = locationByUuid[g.locationUuid]?.name ?: "Gathering"
-                        val type = typeByUuid[g.typeUuid]?.name ?: ""
+                        val loc = locations.firstOrNull { it.uuid == g.locationUuid }?.name ?: "Gathering"
+                        val type = types.firstOrNull { it.uuid == g.typeUuid }?.name ?: ""
                         listOf(g.title, loc, type).filter { it.isNotBlank() }.joinToString(" · ")
                     } ?: selectedDate?.let { DateUtils.formatDisplay(it) } ?: "Gathering"
-                    Column(
-                        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp))
-                            .background(MaterialTheme.colorScheme.surface)
-                            .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.55f), RoundedCornerShape(20.dp))
-                            .padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        Text(gatheringLabel, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
-                        selectedDate?.let { date ->
+                    val hasMarks = recordsByPerson.values.any { it.deletedAt == null }
+                    val canMarkAll = activeMembers.any { !it.isGuest }
+                    JilnCard {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text(
+                                    gatheringLabel,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                selectedDate?.let { date ->
+                                    val time = selectedGathering?.let { formatGatheringTime(it.timeMinutes) }
+                                        ?.takeIf { it.isNotEmpty() }?.let { " · $it" } ?: ""
+                                    Text(
+                                        DateUtils.formatDisplay(date) + time,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                            Box {
+                                IconButton(onClick = { summaryMenuOpen = true }) {
+                                    Icon(
+                                        Icons.Filled.MoreVert,
+                                        contentDescription = "More attendance actions",
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                DropdownMenu(
+                                    expanded = summaryMenuOpen,
+                                    onDismissRequest = { summaryMenuOpen = false }
+                                ) {
+                                    DropdownMenuItem(
+                                        text = { Text("Mark all present") },
+                                        enabled = canMarkAll,
+                                        onClick = {
+                                            summaryMenuOpen = false
+                                            selectedGatheringUuid?.let {
+                                                viewModel.markAllInGathering(
+                                                    AttendanceBulk.memberIdsForMarkAll(activeMembers), it
+                                                )
+                                            }
+                                        }
+                                    )
+                                    DropdownMenuItem(
+                                        text = {
+                                            Text(
+                                                "Clear attendance",
+                                                color = if (hasMarks) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        },
+                                        enabled = hasMarks,
+                                        onClick = {
+                                            summaryMenuOpen = false
+                                            showClearConfirm = true
+                                        }
+                                    )
+                                }
+                            }
+                        }
+                        Spacer(Modifier.height(4.dp))
+                        Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(
-                                DateUtils.formatDisplay(date) + (selectedGathering?.let { formatGatheringTime(it.timeMinutes) }?.takeIf { it.isNotEmpty() }?.let { " · $it" } ?: ""),
-                                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
+                                text = "$memberPresentCount of $memberActiveCount present" +
+                                    (if (guestPresentCount > 0) " · $guestPresentCount guest${if (guestPresentCount == 1) "" else "s"}" else ""),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Text(
+                                text = "${(progress * 100).toInt()}%",
+                                style = MaterialTheme.typography.titleSmall.tabular(),
+                                color = MaterialTheme.colorScheme.primary
                             )
                         }
-                        Text(
-                            "$memberPresentCount of $memberActiveCount present" +
-                                (if (guestPresentCount > 0) " · $guestPresentCount guest${if (guestPresentCount == 1) "" else "s"}" else ""),
-                            style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant
+                        Spacer(Modifier.height(8.dp))
+                        LinearProgressIndicator(
+                            progress = { animatedProgress },
+                            modifier = Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(JilnTokens.PillPercent)),
+                            color = MaterialTheme.colorScheme.primary,
+                            trackColor = MaterialTheme.colorScheme.surfaceVariant,
+                            drawStopIndicator = {}
                         )
-                        Row(Modifier.fillMaxWidth()) {
-                            TextButton(
-                                onClick = {
-                                    selectedGatheringUuid?.let {
-                                        viewModel.markAllInGathering(
-                                            AttendanceBulk.memberIdsForMarkAll(activeMembers), it
-                                        )
-                                    }
-                                },
-                                enabled = activeMembers.any { !it.isGuest },
-                                modifier = Modifier.weight(1f)
-                            ) { Text("Mark all present", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary, textAlign = TextAlign.Center) }
-                            TextButton(
-                                onClick = { showClearConfirm = true },
-                                enabled = recordsByPerson.values.any { it.deletedAt == null },
-                                modifier = Modifier.weight(1f)
-                            ) { Text("Clear", color = MaterialTheme.colorScheme.error, textAlign = TextAlign.Center) }
-                        }
-                        LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(50)), color = MaterialTheme.colorScheme.primary, trackColor = MaterialTheme.colorScheme.surfaceVariant)
                     }
                 }
             }
@@ -334,54 +387,87 @@ fun AttendanceScreen(
 
             if (selectedGatheringUuid != null) {
                 item(key = "quick-add") {
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        OutlinedButton(onClick = { onQuickAddGathering(Profile.FT.code, selectedGatheringUuid!!) }, modifier = Modifier.weight(1f).heightIn(min = 48.dp), shape = RoundedCornerShape(14.dp)) {
-                            Icon(Icons.Filled.PersonAdd, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text("First timer", fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
-                        }
-                        OutlinedButton(onClick = { onQuickAddGathering(Profile.VISIT.code, selectedGatheringUuid!!) }, modifier = Modifier.weight(1f).heightIn(min = 48.dp), shape = RoundedCornerShape(14.dp)) {
-                            Icon(Icons.Filled.PersonAdd, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text("Visitor", fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
-                        }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        AssistChip(
+                            onClick = { onQuickAddGathering(Profile.FT.code, selectedGatheringUuid) },
+                            label = { Text("First timer", style = MaterialTheme.typography.labelLarge) },
+                            leadingIcon = { Icon(Icons.Filled.PersonAdd, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                            shape = RoundedCornerShape(JilnTokens.PillPercent),
+                            colors = AssistChipDefaults.assistChipColors(
+                                containerColor = MaterialTheme.colorScheme.surface,
+                                labelColor = MaterialTheme.colorScheme.primary,
+                                leadingIconContentColor = MaterialTheme.colorScheme.primary
+                            ),
+                            border = AssistChipDefaults.assistChipBorder(
+                                enabled = true,
+                                borderColor = MaterialTheme.colorScheme.outline
+                            ),
+                            modifier = Modifier.heightIn(min = JilnTokens.Size.touchTarget)
+                        )
+                        AssistChip(
+                            onClick = { onQuickAddGathering(Profile.VISIT.code, selectedGatheringUuid) },
+                            label = { Text("Visitor", style = MaterialTheme.typography.labelLarge) },
+                            leadingIcon = { Icon(Icons.Filled.PersonAdd, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                            shape = RoundedCornerShape(JilnTokens.PillPercent),
+                            colors = AssistChipDefaults.assistChipColors(
+                                containerColor = MaterialTheme.colorScheme.surface,
+                                labelColor = MaterialTheme.colorScheme.primary,
+                                leadingIconContentColor = MaterialTheme.colorScheme.primary
+                            ),
+                            border = AssistChipDefaults.assistChipBorder(
+                                enabled = true,
+                                borderColor = MaterialTheme.colorScheme.outline
+                            ),
+                            modifier = Modifier.heightIn(min = JilnTokens.Size.touchTarget)
+                        )
                     }
-                }
-            }
-
-            if (selectedGatheringUuid != null && activeMembers.isNotEmpty()) {
-                item(key = "list-hint") {
-                    Text(
-                        "A check on the right means the member is marked present. Tap any member card to mark or unmark.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
                 }
             }
 
             if (activeMembers.isEmpty()) {
                 item(key = "empty-members") {
-                    EmptyState("No active members yet", "Add members from the Members tab, or quickly add a first timer or visitor above — they'll be marked present right away.")
+                    EmptyState(
+                        title = "No active members yet",
+                        message = "Add members from the Members tab, or quickly add a first timer or visitor above — they'll be marked present right away.",
+                        icon = Icons.Filled.PersonAdd
+                    )
                 }
             } else if (filtered.isEmpty()) {
-                item(key = "empty-search") { EmptyState("No matches", "No members match \"$query\".") }
+                item(key = "empty-search") {
+                    EmptyState("No matches", "No members match \"$query\".", icon = Icons.Filled.Search)
+                }
             } else {
                 for ((profile, group) in grouped) {
                     item(key = "header-${profile.code}") {
-                        Row(modifier = Modifier.fillMaxWidth().padding(top = 6.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(top = 6.dp, bottom = 2.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
                             ProfileBadge(profile)
                             Spacer(Modifier.width(8.dp))
-                            Text(profile.title, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary, modifier = Modifier.weight(1f, fill = false))
+                            Text(
+                                profile.title,
+                                style = MaterialTheme.typography.titleMedium,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.weight(1f, fill = false)
+                            )
                             Spacer(Modifier.width(8.dp))
                             val groupPresent = group.count { it.uuid in presentIds }
-                            Text("$groupPresent/${group.size}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(
+                                "$groupPresent/${group.size}",
+                                style = MaterialTheme.typography.bodySmall.tabular(),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
                         }
                     }
                     items(group, key = { it.uuid }) { member ->
                         val record = recordsByPerson[member.uuid]
                         val isPresent = record != null && record.deletedAt == null
                         AttendanceGatheringRow(
-                            member = member, isPresent = isPresent, today = LocalDate.now(),
+                            member = member,
+                            isPresent = isPresent,
+                            today = LocalDate.now(),
+                            modifier = Modifier.animateItem(),
                             onTogglePresent = {
                                 val g = selectedGatheringUuid
                                 if (g != null) {
@@ -401,11 +487,11 @@ fun AttendanceScreen(
                 modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp),
                 containerColor = MaterialTheme.colorScheme.primary,
                 contentColor = MaterialTheme.colorScheme.onPrimary,
-                shape = RoundedCornerShape(50)
+                shape = RoundedCornerShape(JilnTokens.PillPercent)
             ) {
-                Icon(Icons.Filled.QrCodeScanner, contentDescription = "Scan QR")
+                Icon(Icons.Filled.QrCodeScanner, contentDescription = null)
                 Spacer(Modifier.width(8.dp))
-                Text("Scan QR", fontWeight = FontWeight.Bold)
+                Text("Scan QR", style = MaterialTheme.typography.labelLarge)
             }
         }
     }
@@ -422,79 +508,156 @@ fun AttendanceScreen(
     }
 }
 
+/** Week/day selector pill used by the Attendance month strip. */
+@Composable
+private fun DayPill(
+    week: Int,
+    dayOfMonth: Int,
+    count: Int,
+    selected: Boolean,
+    extraGatherings: Int,
+    onClick: () -> Unit
+) {
+    val shape = RoundedCornerShape(JilnTokens.Radius.lg)
+    val container = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface
+    val content = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface
+    val secondary = if (selected) MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f) else MaterialTheme.colorScheme.onSurfaceVariant
+    val borderColor = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant
+    Column(
+        modifier = Modifier
+            .clip(shape)
+            .background(container)
+            .border(1.dp, borderColor, shape)
+            .selectable(selected = selected, onClick = onClick, role = Role.Tab)
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                "Week $week",
+                style = MaterialTheme.typography.labelSmall,
+                color = secondary,
+                fontWeight = FontWeight.Bold
+            )
+            if (selected) {
+                Spacer(Modifier.width(3.dp))
+                Icon(Icons.Filled.Check, contentDescription = null, tint = content, modifier = Modifier.size(12.dp))
+            }
+        }
+        Text(
+            dayOfMonth.toString(),
+            style = MaterialTheme.typography.titleLarge.tabular(),
+            color = content
+        )
+        Text(
+            if (count == 0) "—" else "$count present",
+            style = MaterialTheme.typography.labelSmall,
+            color = secondary
+        )
+        if (extraGatherings > 0) {
+            Text(
+                "+${extraGatherings + 1} gatherings",
+                style = MaterialTheme.typography.labelSmall,
+                color = secondary
+            )
+        }
+    }
+}
+
 @Composable
 private fun AttendanceGatheringRow(
-    member: Person, isPresent: Boolean, today: LocalDate,
+    member: Person,
+    isPresent: Boolean,
+    today: LocalDate,
+    modifier: Modifier = Modifier,
     onTogglePresent: () -> Unit
 ) {
     val age = DateUtils.ageOf(member, today)
-    Column(
-        modifier = Modifier
+    val shape = RoundedCornerShape(JilnTokens.Radius.card)
+    val animatedContainer by animateColorAsState(
+        targetValue = if (isPresent) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,
+        label = "presentContainer"
+    )
+    val checkScale by animateFloatAsState(
+        targetValue = if (isPresent) 1f else 0.94f,
+        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMediumLow),
+        label = "presentCheck"
+    )
+    Row(
+        modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(20.dp))
-            .background(if (isPresent) MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f) else MaterialTheme.colorScheme.surface)
+            .clip(shape)
+            .background(animatedContainer)
             .border(
                 1.dp,
-                if (isPresent) MaterialTheme.colorScheme.primary.copy(alpha = 0.35f) else MaterialTheme.colorScheme.outline.copy(alpha = 0.55f),
-                RoundedCornerShape(20.dp)
+                if (isPresent) MaterialTheme.colorScheme.primary.copy(alpha = 0.55f) else MaterialTheme.colorScheme.outlineVariant,
+                shape
             )
-            .clickable(onClick = onTogglePresent)
-            .padding(14.dp)
+            .toggleable(value = isPresent, role = Role.Checkbox, onValueChange = { onTogglePresent() })
+            .padding(12.dp),
+        verticalAlignment = Alignment.CenterVertically
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            MemberAvatar(member, sizeDp = 48)
-            Spacer(Modifier.width(12.dp))
-            Column(Modifier.weight(1f)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        member.name,
-                        style = MaterialTheme.typography.titleMedium,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier.weight(1f, fill = false)
-                    )
-                    if (member.isGuest) {
-                        Spacer(Modifier.width(6.dp))
-                        Box(
-                            Modifier
-                                .clip(RoundedCornerShape(50))
-                                .background(MaterialTheme.colorScheme.tertiaryContainer)
-                                .padding(horizontal = 8.dp, vertical = 2.dp)
-                        ) {
-                            Text(
-                                "Guest",
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onTertiaryContainer
-                            )
-                        }
+        MemberAvatar(member, sizeDp = 46)
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    member.name,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.weight(1f, fill = false)
+                )
+                if (member.isGuest) {
+                    Spacer(Modifier.width(6.dp))
+                    Box(
+                        Modifier
+                            .clip(RoundedCornerShape(JilnTokens.PillPercent))
+                            .background(MaterialTheme.colorScheme.tertiaryContainer)
+                            .padding(horizontal = 8.dp, vertical = 2.dp)
+                    ) {
+                        Text(
+                            "Guest",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onTertiaryContainer
+                        )
                     }
                 }
-                Text(
-                    listOfNotNull(
-                        age?.let { "Age $it" },
-                        member.profileEnum.title.takeIf { it.isNotEmpty() },
-                        member.secondaryProfileEnum?.title
-                    ).joinToString(" · "),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
             }
-            if (isPresent) {
-                Spacer(Modifier.width(8.dp))
-                Box(
-                    modifier = Modifier
-                        .size(36.dp)
-                        .clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.primary),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        Icons.Filled.Check,
-                        contentDescription = "Present",
-                        tint = MaterialTheme.colorScheme.onPrimary,
-                        modifier = Modifier.size(22.dp)
-                    )
+            Text(
+                listOfNotNull(
+                    age?.let { "Age $it" },
+                    member.profileEnum.title.takeIf { it.isNotEmpty() },
+                    member.secondaryProfileEnum?.title
+                ).joinToString(" · "),
+                style = MaterialTheme.typography.bodyMedium,
+                color = if (isPresent) MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f) else MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        Spacer(Modifier.width(8.dp))
+        Box(
+            modifier = Modifier
+                .size(40.dp)
+                .graphicsLayer {
+                    scaleX = checkScale
+                    scaleY = checkScale
                 }
+                .clip(CircleShape)
+                .background(if (isPresent) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant)
+                .border(
+                    2.dp,
+                    if (isPresent) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
+                    CircleShape
+                ),
+            contentAlignment = Alignment.Center
+        ) {
+            if (isPresent) {
+                Icon(
+                    Icons.Filled.Check,
+                    contentDescription = "Present",
+                    tint = MaterialTheme.colorScheme.onPrimary,
+                    modifier = Modifier.size(22.dp)
+                )
             }
         }
     }
