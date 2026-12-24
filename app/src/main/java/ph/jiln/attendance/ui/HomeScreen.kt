@@ -96,11 +96,7 @@ fun HomeScreen(
         locationUuid, nextSunday.toEpochDay()
     )
     val presentNextSunday = attendance.count {
-        it.gatheringUuid == nextSundayGatheringUuid && it.deletedAt == null && !it.isServing &&
-            it.personUuid in activeIds
-    }
-    val servingNextSunday = attendance.count {
-        it.gatheringUuid == nextSundayGatheringUuid && it.deletedAt == null && it.isServing &&
+        it.gatheringUuid == nextSundayGatheringUuid && it.deletedAt == null &&
             it.personUuid in activeIds
     }
     val progress = if (active.isEmpty()) 0f else presentNextSunday.toFloat() / active.size
@@ -113,8 +109,7 @@ fun HomeScreen(
             val g = gatheringByUuid[record.gatheringUuid] ?: return@filter false
             g.locationUuid == locationUuid &&
                 YearMonth.from(DateUtils.fromEpochDay(g.dateEpochDay)) == homeMonth &&
-                record.personUuid in nonGuestIds &&
-                !record.isServing
+                record.personUuid in nonGuestIds
         }
         .map { it.personUuid }
         .toSet()
@@ -174,7 +169,7 @@ fun HomeScreen(
             )
             Spacer(Modifier.height(4.dp))
             Text(
-                text = homeLocationName + if (servingNextSunday > 0) " · $servingNextSunday serving" else "",
+                text = homeLocationName,
                 style = MaterialTheme.typography.bodySmall,
                 color = Color(0xFFD3DEEF)
             )
@@ -273,7 +268,7 @@ fun HomeScreen(
                     locationUuid, sunday.toEpochDay()
                 )
                 val count = attendance.count {
-                    it.gatheringUuid == gatheringUuid && it.deletedAt == null && !it.isServing
+                    it.gatheringUuid == gatheringUuid && it.deletedAt == null
                 }
                 val week = DateUtils.weekColumn(sunday)
                 Row(

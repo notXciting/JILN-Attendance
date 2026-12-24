@@ -14,17 +14,29 @@ there is no phone-to-phone sync, so backups are how data moves between
 phones.
 
 - Package: `ph.jiln.attendance`
-- Latest release: **v3.1.0** (`versionCode 11`; see [Releases](https://github.com/notXciting/JILN-Attendance/releases))
+- Latest release: **v3.2.0** (`versionCode 12`; see [Releases](https://github.com/notXciting/JILN-Attendance/releases))
 - Minimum Android: 8.0 (API 26)
+
+## What's new in v3.2.0
+
+- **One location per phone** — phone-to-phone sync is removed; each phone keeps its own data, and backups are how data moves between phones.
+- **First-run setup** — choose the folder, type this phone's location name or restore a backup; the location can be renamed later in Settings. Restoring backups made at other locations and QR check-in on a fresh install are fixed.
+- **Present-only attendance** — Serving is removed from attendance, reports and exports; every mark counts as present.
+- **Simpler member cards in Attendance** — the Present button is gone; tap any member card to mark or unmark them. A themed check badge on the right shows who is present.
+- **Import old QR code** — on Member detail, next to Regenerate QR, scan an old printed card with the camera or pick an image of it. After you confirm, the old token is saved for that member and the old card works again. Codes that belong to another member are blocked; the current QR code keeps working.
+- **ID cards** — choose exactly which members to include, and print the location name on each card. Renaming the location does not break printed QR cards.
+- **Appearance** — the live preview is pinned at the top, so it stays visible while you change the settings below it.
+- **Backups** — keep the last **5** backups by default (was 20); the restore button is now labelled "Restore from a backup file".
+- **Member details** — the phone number now lines up with the other detail values, with the call button at the right edge.
 
 ## What's new in v3.1.0
 
 - **Tested database migrations** — Room schemas are exported and the 1→2→3 upgrade is checked by a migration test on a real old database; the pre-migration safety copy is unit-tested.
 - **Backup and sync safety** — backup JSON is unit-tested (v1 conversion, v2 round trip); optional fields no longer become the string "null" on Android; a sync import writes a safety backup first when a folder is set, and the import dialog names each conflicting person with the field values that are kept or lost.
 - **Folder health** — Settings shows when the backup folder is no longer accessible, with a Check-folder button; backups are ordered by the timestamp in their file name when a provider reports no modification time.
-- **Correct report numbers** — reports are scoped to the selected location's members (no home location counts under Main Church), guests stay out of member figures, Present/Serving/Attended elsewhere/Absent always add up, and rates use the same members on the same recorded Sundays.
+- **Correct report numbers** — reports are scoped to the selected location's members (no home location counts under Main Church), guests stay out of member figures, Present and Absent always add up, and rates use the same members on the same recorded Sundays.
 - **Attendance flow** — opening a gathering from Home or Gatherings keeps its location and date; Team phones start on their assigned location; a manual location pick persists; Mark all skips guests; guests are badged; bulk marks write the version counter once.
-- **Members & accessibility** — Convert to regular member clears guest status, the delete dialog describes what really happens, Present/Serving buttons are 48dp, and chips announce their selected state.
+- **Members & accessibility** — Convert to regular member clears guest status, the delete dialog describes what really happens, Present buttons are 48dp, and chips announce their selected state.
 
 ## What's new in v3.0.0
 
@@ -41,8 +53,8 @@ phones.
 
 ## Download & install
 
-1. Download `JILN-Attendance-3.1.0.apk` from the
-   [v3.1.0 release](https://github.com/notXciting/JILN-Attendance/releases/tag/v3.1.0).
+1. Download `JILN-Attendance-3.2.0.apk` from the
+   [v3.2.0 release](https://github.com/notXciting/JILN-Attendance/releases/tag/v3.2.0).
 2. Copy it to the phone and tap it (allow installation from unknown sources
    if prompted). Updates install right over previous versions.
 3. On first launch, choose the folder where backups and exports will be
@@ -84,7 +96,7 @@ phones.
 - **Appearance** — Light / Dark / Follow system, app text size
   (System / Large / Largest), UI size (Compact / Standard / Large),
   four accent colors, bottom-bar label styles (Auto / Always / Icons
-  only), a live preview card, and one-tap reset. Large-text clipping is
+  only), a live preview card pinned above the options, and one-tap reset. Large-text clipping is
   fixed across every screen, including the bottom bar at 2.0×
 - **Better report data** — a member counts from their creation date *or*
   their first attended Sunday, whichever is earlier (attendance recorded
@@ -128,14 +140,20 @@ phones.
   Timer** or **Visitor** check
 - Archive/unarchive members without losing their history, and regenerate a
   member's QR code from Member detail when a card is lost
+- **Import old QR** on Member detail (next to Regenerate QR) brings an old
+  printed card back to life: scan the old card with the camera or pick an
+  image of it, then confirm. A code that belongs to another member is blocked;
+  the current QR code keeps working
 
 ### Attendance
 
 - Single scrollable list of members, grouped by profile, with a layout that
   works well with large system fonts
 - Pick a month and week (or any gathering of the month), then tap
-  **Present** or **Serving** for each person. Guests carry a **Guest** badge
-  and are left out of the member headcount and progress.
+  a member's card to mark them present. A themed
+  check badge on the right shows who is marked present, and a note above the list
+  explains the mark. Guests carry a **Guest** badge and are left out of the
+  member headcount and progress.
 - **Scan QR** extended button (bottom-right, above the nav bar) opens the
   camera scanner for the selected gathering: a valid card marks the member
   present with a beep/vibration and name banner; rescanning shows
@@ -205,7 +223,9 @@ phones.
   QR + name + profile check(s)
 - The QR encodes only `JILN1:<random token>` — never a name, phone, or
   database id. Regenerating a member's QR (Member detail) invalidates all
-  previously printed cards for that member
+  previously printed cards for that member; **Import old QR** saves an old
+  card's token back for that member when the backup is lost but the card
+  still exists
 
 ### Reports
 
@@ -270,8 +290,9 @@ phones.
 - **Auto-backup frequency** is configurable in Settings:
   **Every change** (a few seconds after any edit, and when you leave the app),
   **Daily** (first open of each day), or **Weekly** (after 7 days)
-- **Retention** setting keeps the last **3, 5, 10, or 20** backups and
-  deletes older ones automatically (exports are never deleted)
+- **Retention** setting keeps the last **3, 5, 10, or 20** backups
+  (**5** by default) and deletes older ones automatically (exports are never
+  deleted)
 - **Back up now** always writes immediately, whatever the schedule
 - Each backup also stores your **appearance and backup settings** (theme,
   accent, text size, UI size, tab labels, auto-backup on/off and frequency,
@@ -393,7 +414,7 @@ presets, report headers and file names, report glossary and KPI grid sizing,
 glossary dialog sizing, the preview zoom/pan maths, the backup JSON codec,
 setup and restore rules (one location per phone, empty backups skipped),
 ID-card member selection, the ID card's location label and the QR check-in
-decision logic — 172 tests in total.
+decision logic — 165 tests in total.
 
 Run them with `./gradlew testDebugUnitTest` (Windows: `.\gradlew.bat testDebugUnitTest`).
 

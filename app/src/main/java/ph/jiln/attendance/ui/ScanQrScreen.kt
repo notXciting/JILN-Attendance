@@ -2,6 +2,7 @@ package ph.jiln.attendance.ui
 
 import android.Manifest
 import android.app.Activity
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.media.AudioManager
@@ -67,6 +68,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import com.google.mlkit.vision.barcode.BarcodeScannerOptions
@@ -492,6 +495,236 @@ fun ScanQrScreen(
                         null -> Color(0xFFB8C4D6)
                     },
                     maxLines = 3
+                )
+            }
+        }
+    }
+}
+
+/**
+ * Reads the first QR payload from an image picked from the gallery.
+ * The callback runs once on the main thread with null when no QR is found.
+ */
+internal fun decodeQrFromImage(context: Context, uri: Uri, onResult: (String?) -> Unit) {
+    val scanner = BarcodeScanning.getClient(
+        BarcodeScannerOptions.Builder()
+            .setBarcodeFormats(Barcode.FORMAT_QR_CODE)
+            .build()
+    )
+    val image = try {
+        InputImage.fromFilePath(context, uri)
+    } catch (e: Exception) {
+        scanner.close()
+        onResult(null)
+        return
+    }
+    scanner.process(image)
+        .addOnSuccessListener { barcodes ->
+            onResult(barcodes.firstOrNull { !it.rawValue.isNullOrBlank() }?.rawValue)
+        }
+        .addOnFailureListener { onResult(null) }
+        .addOnCompleteListener { scanner.close() }
+}
+
+/**
+ * Full-screen camera dialog for importing an old member card. It returns the
+ * first QR payload it reads, then closes. Used from Member detail.
+ */
+@Composable
+fun QrImportScannerDialog(
+    memberName: String,
+    onPayload: (String) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+    var hasPermission by remember {
+        mutableStateOf(
+            ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) ==
+                PackageManager.PERMISSION_GRANTED
+        )
+    }
+    val permissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted -> hasPermission = granted }
+
+    LaunchedEffect(Unit) {
+        if (!hasPermission) permissionLauncher.launch(Manifest.permission.CAMERA)
+    }
+
+    val barcodeScanner = remember {
+        BarcodeScannerOptions.Builder()
+            .setBarcodeFormats(Barcode.FORMAT_QR_CODE)
+            .build()
+            .let { BarcodeScanning.getClient(it) }
+    }
+    val analysisExecutor = remember { Executors.newSingleThreadExecutor() }
+    DisposableEffect(Unit) {
+        onDispose {
+            barcodeScanner.close()
+            analysisExecutor.shutdown()
+        }
+    }
+    var previewView by remember { mutableStateOf<PreviewView?>(null) }
+    var handled by remember { mutableStateOf(false) }
+
+    fun analyze(imageProxy: androidx.camera.core.ImageProxy) {
+        val mediaImage = imageProxy.image
+        if (mediaImage == null || handled) {
+            imageProxy.close()
+            return
+        }
+        val inputImage = InputImage.fromMediaImage(mediaImage, imageProxy.imageInfo.rotationDegrees)
+        barcodeScanner.process(inputImage)
+            .addOnSuccessListener { barcodes ->
+                val raw = barcodes.firstOrNull { !it.rawValue.isNullOrBlank() }?.rawValue
+                if (raw != null && !handled) {
+                    handled = true
+                    onPayload(raw)
+                }
+            }
+            .addOnCompleteListener { imageProxy.close() }
+    }
+
+    LaunchedEffect(previewView, hasPermission) {
+        val view = previewView ?: return@LaunchedEffect
+        if (!hasPermission) return@LaunchedEffect
+        val future = ProcessCameraProvider.getInstance(context)
+        future.addListener(
+            {
+                runCatching {
+                    val provider = future.get()
+                    val preview = Preview.Builder().build().also {
+                        it.setSurfaceProvider(view.surfaceProvider)
+                    }
+                    val analysis = ImageAnalysis.Builder()
+                        .setTargetResolution(android.util.Size(1280, 720))
+                        .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
+                        .build()
+                        .also { it.setAnalyzer(analysisExecutor) { proxy -> analyze(proxy) } }
+                    provider.unbindAll()
+                    provider.bindToLifecycle(
+                        lifecycleOwner,
+                        CameraSelector.DEFAULT_BACK_CAMERA,
+                        preview,
+                        analysis
+                    )
+                }
+            },
+            ContextCompat.getMainExecutor(context)
+        )
+    }
+
+    DisposableEffect(lifecycleOwner) {
+        onDispose {
+            runCatching {
+                ProcessCameraProvider.getInstance(context).get().unbindAll()
+            }
+        }
+    }
+
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Box(
+            Modifier
+                .fillMaxSize()
+                .background(Color.Black)
+                .windowInsetsPadding(WindowInsets.safeDrawing)
+        ) {
+            if (hasPermission) {
+                AndroidView(
+                    factory = { ctx ->
+                        PreviewView(ctx).apply {
+                            scaleType = PreviewView.ScaleType.FILL_CENTER
+                            implementationMode = PreviewView.ImplementationMode.COMPATIBLE
+                        }.also { previewView = it }
+                    },
+                    modifier = Modifier.fillMaxSize()
+                )
+                Box(
+                    Modifier
+                        .align(Alignment.Center)
+                        .size(260.dp)
+                        .border(3.dp, JilnColors.Gold, RoundedCornerShape(24.dp))
+                )
+            } else {
+                Column(
+                    modifier = Modifier
+                        .align(Alignment.Center)
+                        .padding(24.dp)
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(24.dp))
+                        .background(MaterialTheme.colorScheme.surface)
+                        .padding(24.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Text(
+                        "Camera permission needed",
+                        style = MaterialTheme.typography.titleLarge,
+                        color = MaterialTheme.colorScheme.primary,
+                        textAlign = TextAlign.Center
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        "The camera is used only to read the member's old card, offline.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center
+                    )
+                    Spacer(Modifier.height(16.dp))
+                    Button(
+                        onClick = { permissionLauncher.launch(Manifest.permission.CAMERA) },
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
+                        shape = RoundedCornerShape(16.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
+                    ) {
+                        Text("Allow camera", fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+
+            Row(
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .fillMaxWidth()
+                    .background(Color.Black.copy(alpha = 0.45f))
+                    .padding(horizontal = 4.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                IconButton(onClick = onDismiss) {
+                    Icon(Icons.Filled.Close, contentDescription = "Close scanner", tint = Color.White)
+                }
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        "Scan old QR code",
+                        style = MaterialTheme.typography.titleLarge,
+                        color = Color.White,
+                        maxLines = 1
+                    )
+                    Text(
+                        "For $memberName",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Color(0xFFB8C4D6),
+                        maxLines = 1
+                    )
+                }
+            }
+
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .padding(16.dp)
+                    .clip(RoundedCornerShape(20.dp))
+                    .background(Color.Black.copy(alpha = 0.65f))
+                    .padding(horizontal = 18.dp, vertical = 14.dp)
+            ) {
+                Text(
+                    "Hold the member's old printed card or sticker inside the frame.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = Color(0xFFB8C4D6)
                 )
             }
         }

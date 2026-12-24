@@ -64,12 +64,11 @@ enum class PersonStatus {
 }
 
 enum class AttendanceRole {
-    ATTENDEE,
-    SERVING;
+    ATTENDEE;
 
     companion object {
-        fun fromName(name: String?): AttendanceRole =
-            entries.firstOrNull { it.name.equals(name?.trim(), ignoreCase = true) } ?: ATTENDEE
+        /** Older backups may say SERVING; every mark now counts as present. */
+        fun fromName(name: String?): AttendanceRole = ATTENDEE
     }
 }
 
@@ -343,7 +342,6 @@ data class AttendanceRecord(
     val roleEnum: AttendanceRole get() = AttendanceRole.fromName(role)
     val isDeleted: Boolean get() = deletedAt != null
     val versionMap: Map<String, Long> get() = VersionVector.decode(versionVector)
-    val isServing: Boolean get() = roleEnum == AttendanceRole.SERVING
 }
 
 @Entity(tableName = "report_presets")

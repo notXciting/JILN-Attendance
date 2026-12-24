@@ -109,7 +109,7 @@ object FolderAccess {
             }
     }
 
-    fun pruneOldBackups(context: Context, tree: DocumentFile, keep: Int = 20) {
+    fun pruneOldBackups(context: Context, tree: DocumentFile, keep: Int = 5) {
         val backups = listBackups(context, tree)
         backups.drop(keep).forEach { info ->
             runCatching {

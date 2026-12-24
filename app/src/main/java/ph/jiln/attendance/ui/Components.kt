@@ -206,7 +206,12 @@ fun ConfirmDialog(
 }
 
 @Composable
-fun InfoRow(label: String, value: String, modifier: Modifier = Modifier) {
+fun InfoRow(
+    label: String,
+    value: String,
+    modifier: Modifier = Modifier,
+    valueModifier: Modifier = Modifier
+) {
     Row(modifier = modifier.fillMaxWidth().padding(vertical = 6.dp)) {
         Text(
             text = label,
@@ -218,7 +223,7 @@ fun InfoRow(label: String, value: String, modifier: Modifier = Modifier) {
             text = value,
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurface,
-            modifier = Modifier.weight(1f)
+            modifier = Modifier.weight(1f).then(valueModifier)
         )
     }
 }

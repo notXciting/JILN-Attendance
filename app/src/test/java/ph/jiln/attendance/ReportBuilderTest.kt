@@ -89,7 +89,7 @@ class ReportBuilderTest {
         val sundayTable = tables(doc).first { it.title == "Sunday by Sunday" }
         assertEquals(4, sundayTable.rows.size)
         // Dec 6: 3 present, active = Ana/Juan/Kid/Old = 4 -> 1 absent, 75%
-        assertEquals(listOf("3", "0", "1", "0", "0", "75%"), sundayTable.rows[0].drop(1))
+        assertEquals(listOf("3", "1", "0", "0", "75%"), sundayTable.rows[0].drop(1))
         // Dec 20: 1 present, active = Ana/Juan/Kid/New = 4 -> 25%
         assertEquals("25%", sundayTable.rows[2].last())
         assertTrue(sundayTable.rows[0][0].contains("December 6"))

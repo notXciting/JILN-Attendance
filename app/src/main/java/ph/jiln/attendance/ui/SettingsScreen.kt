@@ -470,7 +470,7 @@ fun SettingsScreen(
             ) {
                 Icon(Icons.Filled.Restore, contentDescription = null)
                 Spacer(Modifier.width(8.dp))
-                Text("Restore from a backup file…", fontWeight = FontWeight.Bold)
+                Text("Restore from a backup file", fontWeight = FontWeight.Bold)
             }
             Spacer(Modifier.height(14.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {

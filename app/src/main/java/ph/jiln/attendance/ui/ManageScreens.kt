@@ -421,10 +421,7 @@ fun GatheringsScreen(
                     val locName = locationByUuid[g.locationUuid]?.name ?: "Location"
                     val typeName = typeByUuid[g.typeUuid]?.name ?: "Gathering"
                     val attendeeCount = attendance.count {
-                        it.gatheringUuid == g.uuid && it.deletedAt == null && !it.isServing
-                    }
-                    val servingCount = attendance.count {
-                        it.gatheringUuid == g.uuid && it.deletedAt == null && it.isServing
+                        it.gatheringUuid == g.uuid && it.deletedAt == null
                     }
                     Row(
                         modifier = Modifier.fillMaxWidth()
@@ -448,7 +445,7 @@ fun GatheringsScreen(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                             Text(
-                                "$attendeeCount attending" + if (servingCount > 0) " · $servingCount serving" else "",
+                                "$attendeeCount attending",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.primary
                             )

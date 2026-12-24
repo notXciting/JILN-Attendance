@@ -271,10 +271,7 @@ fun AppRoot(viewModel: AppViewModel) {
                     onDone = { newUuid ->
                         when {
                             route.presentGatheringUuid != null && newUuid.isNotBlank() ->
-                                viewModel.setAttendance(
-                                    newUuid, route.presentGatheringUuid, true,
-                                    ph.jiln.attendance.data.AttendanceRole.ATTENDEE
-                                )
+                                viewModel.setAttendance(newUuid, route.presentGatheringUuid, true)
                             route.presentDateEpochDay != null && newUuid.isNotBlank() ->
                                 viewModel.setPresent(newUuid, route.presentDateEpochDay, true)
                         }

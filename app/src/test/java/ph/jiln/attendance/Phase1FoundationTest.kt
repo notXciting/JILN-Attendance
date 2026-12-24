@@ -341,14 +341,11 @@ class Phase1FoundationTest {
     }
 
     @Test
-    fun attendanceRoleDefaultsToAttendeeAndServingIsDistinct() {
+    fun attendanceRoleDefaultsToAttendee() {
         val attendee = ph.jiln.attendance.data.AttendanceRecord(
             uuid = SyncIds.attendanceUuid("p1", "g1"), personUuid = "p1", gatheringUuid = "g1"
         )
         assertEquals(AttendanceRole.ATTENDEE, attendee.roleEnum)
-        assertFalse(attendee.isServing)
-        val serving = attendee.copy(role = AttendanceRole.SERVING.name)
-        assertTrue(serving.isServing)
     }
 
     @Test

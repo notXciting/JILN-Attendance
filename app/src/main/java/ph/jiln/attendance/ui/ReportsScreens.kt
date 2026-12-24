@@ -228,7 +228,6 @@ fun ReportSetupScreen(
         endDate = state.endDate,
         gatheringTypeUuids = state.gatheringTypeUuids,
         includeGuests = state.includeGuests,
-        includeServing = state.includeServing,
         includeGlossary = state.includeGlossary
     )
     // The repository re-resolves the label from the database before building.
@@ -489,20 +488,6 @@ fun ReportSetupScreen(
                         Switch(
                             checked = state.includeGuests,
                             onCheckedChange = { checked -> update { it.copy(includeGuests = checked) } },
-                            colors = SwitchDefaults.colors(
-                                checkedThumbColor = Color.White,
-                                checkedTrackColor = MaterialTheme.colorScheme.primary
-                            )
-                        )
-                    }
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            Text("Include serving team", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
-                            Text("Count Serving marks in totals (excluded by default).", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                        Switch(
-                            checked = state.includeServing,
-                            onCheckedChange = { checked -> update { it.copy(includeServing = checked) } },
                             colors = SwitchDefaults.colors(
                                 checkedThumbColor = Color.White,
                                 checkedTrackColor = MaterialTheme.colorScheme.primary

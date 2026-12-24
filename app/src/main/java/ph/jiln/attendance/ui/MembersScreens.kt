@@ -2,6 +2,8 @@ package ph.jiln.attendance.ui
 
 import android.content.Intent
 import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -9,6 +11,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -35,7 +38,9 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.PersonAdd
+import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Unarchive
@@ -70,12 +75,14 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import ph.jiln.attendance.data.DateUtils
 import ph.jiln.attendance.data.Gender
 import ph.jiln.attendance.data.Person
 import ph.jiln.attendance.data.Profile
+import ph.jiln.attendance.data.QrImportCheck
 import java.time.Instant
 import java.time.LocalDate
 import java.time.YearMonth
@@ -319,14 +326,51 @@ fun MemberDetailScreen(
     val gatheringDateByUuid = gatherings.associate { it.uuid to it.dateEpochDay }
     val member = members.firstOrNull { it.uuid == personUuid }
     val context = LocalContext.current
+    val memberName = member?.name ?: "this member"
 
     var showDelete by remember { mutableStateOf(false) }
     var showArchiveConfirm by remember { mutableStateOf(false) }
     var showConvert by remember { mutableStateOf(false) }
     var showRegenerateQr by remember { mutableStateOf(false) }
     var hasQrToken by remember(personUuid) { mutableStateOf<Boolean?>(null) }
+    var importQrState by remember(personUuid) { mutableStateOf<ImportQrUiState?>(null) }
     LaunchedEffect(personUuid) {
         hasQrToken = viewModel.primaryTokenFor(personUuid) != null
+    }
+
+    fun handleImportedPayload(payload: String?) {
+        if (payload == null) {
+            importQrState = ImportQrUiState.Message(
+                "No QR code found",
+                "No readable QR code was found. Try again with a clearer image or scan the card with the camera."
+            )
+            return
+        }
+        viewModel.checkImportQr(personUuid, payload) { check ->
+            importQrState = when (check) {
+                QrImportCheck.Invalid -> ImportQrUiState.Message(
+                    "Not a JILN QR code",
+                    "This QR code is not a member card from this app. Use the member's old JILN card."
+                )
+                is QrImportCheck.Blocked -> ImportQrUiState.Message(
+                    "QR code belongs to another member",
+                    "This QR code belongs to ${check.ownerName}. It cannot be saved for $memberName."
+                )
+                is QrImportCheck.AlreadyCurrent -> ImportQrUiState.Message(
+                    "Already the current QR code",
+                    "This is already $memberName's current QR code. Nothing changed."
+                )
+                is QrImportCheck.Ready -> ImportQrUiState.Confirm(check.token, check.restoring)
+            }
+        }
+    }
+
+    val importImagePicker = rememberLauncherForActivityResult(
+        ActivityResultContracts.GetContent()
+    ) { uri ->
+        if (uri != null) {
+            decodeQrFromImage(context, uri) { payload -> handleImportedPayload(payload) }
+        }
     }
 
     Column(Modifier.fillMaxSize()) {
@@ -431,13 +475,20 @@ fun MemberDetailScreen(
                     member.birthdateEpochDay?.let { DateUtils.formatSheetBirthdate(DateUtils.fromEpochDay(it)) } ?: "Unknown"
                 )
                 InfoRow("Age", age?.toString() ?: "—")
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    InfoRow("Cellphone", member.phone.ifBlank { "—" }, Modifier.weight(1f))
+                Box(Modifier.fillMaxWidth()) {
+                    InfoRow(
+                        "Cellphone",
+                        member.phone.ifBlank { "—" },
+                        valueModifier = Modifier.padding(end = 48.dp)
+                    )
                     if (member.phone.isNotBlank()) {
-                        IconButton(onClick = {
-                            val intent = Intent(Intent.ACTION_DIAL, Uri.parse("tel:${member.phone}"))
-                            runCatching { context.startActivity(intent) }
-                        }) {
+                        IconButton(
+                            onClick = {
+                                val intent = Intent(Intent.ACTION_DIAL, Uri.parse("tel:${member.phone}"))
+                                runCatching { context.startActivity(intent) }
+                            },
+                            modifier = Modifier.align(Alignment.CenterEnd)
+                        ) {
                             Icon(Icons.Filled.Call, contentDescription = "Call ${member.name}", tint = MaterialTheme.colorScheme.primary)
                         }
                     }
@@ -494,14 +545,37 @@ fun MemberDetailScreen(
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 Spacer(Modifier.height(10.dp))
-                OutlinedButton(
-                    onClick = { showRegenerateQr = true },
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp),
-                    shape = RoundedCornerShape(16.dp)
-                ) {
-                    Icon(Icons.Filled.Refresh, contentDescription = null)
-                    Spacer(Modifier.width(8.dp))
-                    Text("Regenerate QR code", fontWeight = FontWeight.SemiBold)
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedButton(
+                        onClick = { showRegenerateQr = true },
+                        modifier = Modifier.weight(1f).heightIn(min = 50.dp),
+                        shape = RoundedCornerShape(16.dp),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp)
+                    ) {
+                        Icon(Icons.Filled.Refresh, contentDescription = null)
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            "Regenerate QR",
+                            fontWeight = FontWeight.SemiBold,
+                            textAlign = TextAlign.Center,
+                            style = MaterialTheme.typography.labelLarge
+                        )
+                    }
+                    OutlinedButton(
+                        onClick = { importQrState = ImportQrUiState.Choose },
+                        modifier = Modifier.weight(1f).heightIn(min = 50.dp),
+                        shape = RoundedCornerShape(16.dp),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp)
+                    ) {
+                        Icon(Icons.Filled.QrCodeScanner, contentDescription = null)
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            "Import old QR",
+                            fontWeight = FontWeight.SemiBold,
+                            textAlign = TextAlign.Center,
+                            style = MaterialTheme.typography.labelLarge
+                        )
+                    }
                 }
                 Spacer(Modifier.height(10.dp))
                 Button(
@@ -622,6 +696,95 @@ fun MemberDetailScreen(
             )
         }
     }
+
+    when (val importState = importQrState) {
+        null -> {}
+        ImportQrUiState.Choose -> {
+            AlertDialog(
+                onDismissRequest = { importQrState = null },
+                title = { Text("Import old QR code", color = MaterialTheme.colorScheme.primary) },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text("Save an old QR code for $memberName so their printed card or sticker works again. The current QR code keeps working too.")
+                        OutlinedButton(
+                            onClick = { importQrState = ImportQrUiState.Scanning },
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                            shape = RoundedCornerShape(14.dp)
+                        ) {
+                            Icon(Icons.Filled.QrCodeScanner, contentDescription = null)
+                            Spacer(Modifier.width(8.dp))
+                            Text("Scan old card with camera", fontWeight = FontWeight.SemiBold)
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                importQrState = null
+                                importImagePicker.launch("image/*")
+                            },
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                            shape = RoundedCornerShape(14.dp)
+                        ) {
+                            Icon(Icons.Filled.Image, contentDescription = null)
+                            Spacer(Modifier.width(8.dp))
+                            Text("Pick an image of the card", fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+                },
+                confirmButton = {},
+                dismissButton = {
+                    TextButton(onClick = { importQrState = null }) { Text("Cancel") }
+                }
+            )
+        }
+        ImportQrUiState.Scanning -> {
+            QrImportScannerDialog(
+                memberName = memberName,
+                onPayload = { payload ->
+                    importQrState = null
+                    handleImportedPayload(payload)
+                },
+                onDismiss = { importQrState = null }
+            )
+        }
+        is ImportQrUiState.Confirm -> {
+            ConfirmDialog(
+                title = "Use this old QR code?",
+                message = if (importState.restoring) {
+                    "This is an old QR code of $memberName. It will be saved and their old printed card will work again. The current QR code keeps working too."
+                } else {
+                    "This old QR code will be saved for $memberName. Their old printed card will work again. The current QR code keeps working too."
+                },
+                confirmLabel = "Save QR code",
+                onConfirm = {
+                    val token = importState.token
+                    importQrState = null
+                    viewModel.importQr(personUuid, token) { ok ->
+                        if (ok) hasQrToken = true
+                    }
+                },
+                onDismiss = { importQrState = null }
+            )
+        }
+        is ImportQrUiState.Message -> {
+            AlertDialog(
+                onDismissRequest = { importQrState = null },
+                title = { Text(importState.title, color = MaterialTheme.colorScheme.primary) },
+                text = { Text(importState.message) },
+                confirmButton = {
+                    TextButton(onClick = { importQrState = null }) {
+                        Text("OK", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                    }
+                }
+            )
+        }
+    }
+}
+
+/** UI steps for importing an old member QR code on Member detail. */
+private sealed interface ImportQrUiState {
+    data object Choose : ImportQrUiState
+    data object Scanning : ImportQrUiState
+    data class Confirm(val token: String, val restoring: Boolean) : ImportQrUiState
+    data class Message(val title: String, val message: String) : ImportQrUiState
 }
 
 @Composable

@@ -39,7 +39,7 @@ enum class ReportKind(
     ),
     OVERALL(
         "Overall Attendance Report",
-        "Weekly, monthly, yearly or custom range with filters for locations, gathering types, guests and serving team.",
+        "Weekly, monthly, yearly or custom range with filters for locations, gathering types and guests.",
         "Overall"
     )
 }
@@ -76,7 +76,6 @@ data class ReportSpec(
     val endDate: LocalDate? = null,
     val gatheringTypeUuids: Set<String>? = null,
     val includeGuests: Boolean = false,
-    val includeServing: Boolean = false,
     /** When true, the PDF ends with a "What the numbers mean" glossary block. */
     val includeGlossary: Boolean = false,
     /**
@@ -136,7 +135,6 @@ data class ReportSetupState(
     val endDate: LocalDate? = null,
     val gatheringTypeUuids: Set<String>? = null,
     val includeGuests: Boolean = false,
-    val includeServing: Boolean = false,
     val includeGlossary: Boolean = false,
     val presetName: String? = null
 ) {

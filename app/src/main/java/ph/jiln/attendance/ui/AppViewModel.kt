@@ -362,6 +362,31 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    /** Checks an old card payload for [personUuid] before asking to confirm. */
+    fun checkImportQr(
+        personUuid: String,
+        scannedPayload: String,
+        callback: (ph.jiln.attendance.data.QrImportCheck) -> Unit
+    ) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val result = runCatching { repository.checkImportQrToken(personUuid, scannedPayload) }
+                .getOrDefault(ph.jiln.attendance.data.QrImportCheck.Invalid)
+            withContext(Dispatchers.Main) { callback(result) }
+        }
+    }
+
+    /** Saves an old card's token for [personUuid] after the admin confirms. */
+    fun importQr(personUuid: String, token: String, onDone: (Boolean) -> Unit) {
+        viewModelScope.launch {
+            val ok = runCatching { repository.importQrToken(personUuid, token) }.getOrDefault(false)
+            showMessage(
+                if (ok) "Old QR code saved. The printed card works again."
+                else "Could not save the old QR code."
+            )
+            onDone(ok)
+        }
+    }
+
     suspend fun findDuplicate(name: String, excludeUuid: String): Person? =
         repository.findDuplicate(name, excludeUuid)
 
@@ -436,11 +461,10 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     fun setAttendance(
         personUuid: String,
         gatheringUuid: String,
-        present: Boolean,
-        role: ph.jiln.attendance.data.AttendanceRole
+        present: Boolean
     ) {
         viewModelScope.launch {
-            repository.setAttendanceInGathering(personUuid, gatheringUuid, present, role)
+            repository.setAttendanceInGathering(personUuid, gatheringUuid, present)
         }
     }
 

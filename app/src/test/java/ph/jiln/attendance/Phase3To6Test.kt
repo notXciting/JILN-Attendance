@@ -133,7 +133,7 @@ class Phase3To6Test {
     // ------------------------------------------------- Phase 5/6 reports
 
     @Test
-    fun overallReportFiltersGuestsServingAndTypesAndShowsTotals() {
+    fun overallReportFiltersGuestsAndTypesAndShowsTotals() {
         val day = LocalDate.of(2026, 12, 6)
         val morning = gathering("g-main", SyncIds.mainChurchUuid, day)
         val afternoon = gathering("g-ext", SyncIds.topasSogodUuid, day)
@@ -146,7 +146,7 @@ class Phase3To6Test {
         val attendance = listOf(
             att("a1", "m1", "g-main"),
             att("a2", "m2", "g-main"),
-            att("a3", "m1", "g-ext", AttendanceRole.SERVING),
+            att("a3", "m1", "g-ext"),
             att("a4", "g1", "g-main"),
             att("a5", "m2", "g-prayer")
         )
@@ -154,23 +154,23 @@ class Phase3To6Test {
             kind = ReportKind.OVERALL, overallPeriod = OverallPeriod.MONTHLY,
             month = YearMonth.of(2026, 12),
             gatheringTypeUuids = setOf(SyncIds.sundayServiceTypeUuid),
-            includeGuests = false, includeServing = false
+            includeGuests = false
         )
         val doc = OverallReportBuilder.build(
             spec, people, listOf(morning, afternoon, prayer), listOf(mainLoc, extLoc),
             listOf(sundayType, prayerType), attendance, 0L
         )
         val kpis = doc.sections.filterIsInstance<KpiSection>().first().items.associate { it.label to it.value }
-        assertEquals("2", kpis["Total attendance"])
+        assertEquals("3", kpis["Total attendance"])
         assertEquals("2", kpis["Unique people"])
         assertEquals("2", kpis["Gatherings"])
 
-        val withGuestsAndServing = OverallReportBuilder.build(
-            spec.copy(includeGuests = true, includeServing = true), people,
+        val withGuests = OverallReportBuilder.build(
+            spec.copy(includeGuests = true), people,
             listOf(morning, afternoon, prayer), listOf(mainLoc, extLoc),
             listOf(sundayType, prayerType), attendance, 0L
         )
-        val k2 = withGuestsAndServing.sections.filterIsInstance<KpiSection>().first().items.associate { it.label to it.value }
+        val k2 = withGuests.sections.filterIsInstance<KpiSection>().first().items.associate { it.label to it.value }
         assertEquals("4", k2["Total attendance"])
         assertEquals("3", k2["Unique people"])
     }
@@ -201,7 +201,6 @@ class Phase3To6Test {
         val state = ReportSetupState(
             format = ReportFormat.CSV,
             includeGuests = true,
-            includeServing = true,
             overallPeriod = OverallPeriod.CUSTOM,
             startDate = LocalDate.of(2026, 11, 1),
             endDate = LocalDate.of(2026, 11, 30),
@@ -210,7 +209,6 @@ class Phase3To6Test {
         val decoded = ReportPresetCodec.decode(ReportPresetCodec.encode(state))
         assertEquals(ReportFormat.CSV, decoded.format)
         assertTrue(decoded.includeGuests)
-        assertTrue(decoded.includeServing)
         assertEquals(OverallPeriod.CUSTOM, decoded.overallPeriod)
         assertEquals(LocalDate.of(2026, 11, 1), decoded.startDate)
         assertEquals(setOf(SyncIds.sundayServiceTypeUuid), decoded.gatheringTypeUuids)

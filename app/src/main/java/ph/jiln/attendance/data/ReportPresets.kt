@@ -24,7 +24,6 @@ object ReportPresetCodec {
         o.put("endDate", state.endDate?.toString() ?: JSONObject.NULL)
         o.put("gatheringTypeUuids", state.gatheringTypeUuids?.joinToString(",") ?: JSONObject.NULL)
         o.put("includeGuests", state.includeGuests)
-        o.put("includeServing", state.includeServing)
         o.put("includeGlossary", state.includeGlossary)
         return o.toString()
     }
@@ -53,7 +52,6 @@ object ReportPresetCodec {
             endDate = date("endDate"),
             gatheringTypeUuids = set("gatheringTypeUuids"),
             includeGuests = o.optBoolean("includeGuests", false),
-            includeServing = o.optBoolean("includeServing", false),
             includeGlossary = o.optBoolean("includeGlossary", false)
         )
     }

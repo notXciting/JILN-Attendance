@@ -27,7 +27,7 @@ class Phase2GatheringsTest {
     }
 
     @Test
-    fun samePersonCanAttendMorningAndServeAfternoonWithDifferentGatheringIds() {
+    fun samePersonCanAttendTwoGatheringsWithDifferentIds() {
         val date = 20_700L
         val morning = SyncIds.sundayGatheringUuid(SyncIds.mainChurchUuid, date)
         val afternoon = SyncIds.uuidForSundayGathering(
@@ -40,15 +40,12 @@ class Phase2GatheringsTest {
         )
         val afternoonRecord = AttendanceRecord(
             uuid = SyncIds.attendanceUuid("person-1", afternoon),
-            personUuid = "person-1", gatheringUuid = afternoon, role = AttendanceRole.SERVING.name
+            personUuid = "person-1", gatheringUuid = afternoon, role = AttendanceRole.ATTENDEE.name
         )
         assertNotEquals(morningRecord.uuid, afternoonRecord.uuid)
-        assertFalse(morningRecord.isServing)
-        assertTrue(afternoonRecord.isServing)
-        // Serving is excluded from a default attendee headcount by role.
         val records = listOf(morningRecord, afternoonRecord)
-        assertEquals(0, records.count { it.gatheringUuid == afternoon && !it.isServing })
-        assertEquals(1, records.count { it.isServing })
+        assertEquals(1, records.count { it.gatheringUuid == morning })
+        assertEquals(1, records.count { it.gatheringUuid == afternoon })
     }
 
     @Test

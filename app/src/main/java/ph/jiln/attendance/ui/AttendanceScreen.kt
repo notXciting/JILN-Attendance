@@ -55,7 +55,6 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import ph.jiln.attendance.data.AttendanceRole
 import ph.jiln.attendance.data.DateUtils
 import ph.jiln.attendance.data.Gathering
 import ph.jiln.attendance.data.Person
@@ -144,16 +143,13 @@ fun AttendanceScreen(
         val uuid = selectedGatheringUuid ?: return@remember emptyMap()
         attendance.filter { it.gatheringUuid == uuid }.associateBy { it.personUuid }
     }
-    val attendeeIds = remember(recordsByPerson) {
-        recordsByPerson.values.filter { it.deletedAt == null && !it.isServing }.map { it.personUuid }.toSet()
-    }
-    val servingIds = remember(recordsByPerson) {
-        recordsByPerson.values.filter { it.deletedAt == null && it.isServing }.map { it.personUuid }.toSet()
+    val presentIds = remember(recordsByPerson) {
+        recordsByPerson.values.filter { it.deletedAt == null }.map { it.personUuid }.toSet()
     }
     // Headcount and progress are members only; guests are shown separately.
     val peopleById = remember(activeMembers) { activeMembers.associateBy { it.uuid } }
-    val memberPresentCount = attendeeIds.count { peopleById[it]?.isGuest == false }
-    val guestPresentCount = attendeeIds.count { peopleById[it]?.isGuest == true }
+    val memberPresentCount = presentIds.count { peopleById[it]?.isGuest == false }
+    val guestPresentCount = presentIds.count { peopleById[it]?.isGuest == true }
     val memberActiveCount = activeMembers.count { !it.isGuest }
     val filtered = remember(activeMembers, query) {
         if (query.isBlank()) activeMembers
@@ -222,7 +218,7 @@ fun AttendanceScreen(
                         for (sunday in sundays) {
                             val uuid = canonicalSundayUuid(sunday)
                             val dayGatherings = gatheringsInMonth.filter { it.dateEpochDay == sunday.toEpochDay() }
-                            val count = attendance.count { it.gatheringUuid == uuid && it.deletedAt == null && !it.isServing }
+                            val count = attendance.count { it.gatheringUuid == uuid && it.deletedAt == null }
                             val isSelected = selectedGatheringUuid == uuid
                             Column(
                                 modifier = Modifier
@@ -253,7 +249,7 @@ fun AttendanceScreen(
                     if (otherGatherings.isNotEmpty()) {
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             for (g in otherGatherings) {
-                                val count = attendance.count { it.gatheringUuid == g.uuid && it.deletedAt == null && !it.isServing }
+                                val count = attendance.count { it.gatheringUuid == g.uuid && it.deletedAt == null }
                                 val label = "${g.title} · ${DateUtils.formatShort(DateUtils.fromEpochDay(g.dateEpochDay))}" +
                                     (formatGatheringTime(g.timeMinutes).takeIf { it.isNotEmpty() }?.let { " · $it" } ?: "") + " · $count"
                                 SelectableChip(label, selected = selectedGatheringUuid == g.uuid) {
@@ -301,11 +297,9 @@ fun AttendanceScreen(
                         }
                         Text(
                             "$memberPresentCount of $memberActiveCount present" +
-                                (if (guestPresentCount > 0) " · $guestPresentCount guest${if (guestPresentCount == 1) "" else "s"}" else "") +
-                                (if (servingIds.isNotEmpty()) " · ${servingIds.size} serving" else ""),
+                                (if (guestPresentCount > 0) " · $guestPresentCount guest${if (guestPresentCount == 1) "" else "s"}" else ""),
                             style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
-                        Text("Serving team members are marked separately and not counted above.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         Row(Modifier.fillMaxWidth()) {
                             TextButton(
                                 onClick = {
@@ -361,6 +355,16 @@ fun AttendanceScreen(
                 }
             }
 
+            if (selectedGatheringUuid != null && activeMembers.isNotEmpty()) {
+                item(key = "list-hint") {
+                    Text(
+                        "A check on the right means the member is marked present. Tap any member card to mark or unmark.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+
             if (activeMembers.isEmpty()) {
                 item(key = "empty-members") {
                     EmptyState("No active members yet", "Add members from the Members tab, or quickly add a first timer or visitor above — they'll be marked present right away.")
@@ -375,28 +379,20 @@ fun AttendanceScreen(
                             Spacer(Modifier.width(8.dp))
                             Text(profile.title, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary, modifier = Modifier.weight(1f, fill = false))
                             Spacer(Modifier.width(8.dp))
-                            val groupPresent = group.count { it.uuid in attendeeIds }
+                            val groupPresent = group.count { it.uuid in presentIds }
                             Text("$groupPresent/${group.size}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
                     items(group, key = { it.uuid }) { member ->
                         val record = recordsByPerson[member.uuid]
-                        val isAttendee = record != null && record.deletedAt == null && !record.isServing
-                        val isServing = record != null && record.deletedAt == null && record.isServing
+                        val isPresent = record != null && record.deletedAt == null
                         AttendanceGatheringRow(
-                            member = member, isAttendee = isAttendee, isServing = isServing, today = LocalDate.now(),
-                            onToggleAttendee = {
+                            member = member, isPresent = isPresent, today = LocalDate.now(),
+                            onTogglePresent = {
                                 val g = selectedGatheringUuid
                                 if (g != null) {
                                     haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    viewModel.setAttendance(member.uuid, g, !isAttendee, AttendanceRole.ATTENDEE)
-                                }
-                            },
-                            onToggleServing = {
-                                val g = selectedGatheringUuid
-                                if (g != null) {
-                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    viewModel.setAttendance(member.uuid, g, !isServing, AttendanceRole.SERVING)
+                                    viewModel.setAttendance(member.uuid, g, !isPresent)
                                 }
                             }
                         )
@@ -434,11 +430,10 @@ fun AttendanceScreen(
 
 @Composable
 private fun AttendanceGatheringRow(
-    member: Person, isAttendee: Boolean, isServing: Boolean, today: LocalDate,
-    onToggleAttendee: () -> Unit, onToggleServing: () -> Unit
+    member: Person, isPresent: Boolean, today: LocalDate,
+    onTogglePresent: () -> Unit
 ) {
     val age = DateUtils.ageOf(member, today)
-    val isPresent = isAttendee || isServing
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -449,8 +444,8 @@ private fun AttendanceGatheringRow(
                 if (isPresent) MaterialTheme.colorScheme.primary.copy(alpha = 0.35f) else MaterialTheme.colorScheme.outline.copy(alpha = 0.55f),
                 RoundedCornerShape(20.dp)
             )
-            .padding(14.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+            .clickable(onClick = onTogglePresent)
+            .padding(14.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             MemberAvatar(member, sizeDp = 48)
@@ -490,64 +485,23 @@ private fun AttendanceGatheringRow(
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
+            if (isPresent) {
+                Spacer(Modifier.width(8.dp))
+                Box(
+                    modifier = Modifier
+                        .size(36.dp)
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.primary),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        Icons.Filled.Check,
+                        contentDescription = "Present",
+                        tint = MaterialTheme.colorScheme.onPrimary,
+                        modifier = Modifier.size(22.dp)
+                    )
+                }
+            }
         }
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            RoleActionButton(
-                label = "Present",
-                selected = isAttendee,
-                onClick = onToggleAttendee,
-                modifier = Modifier.weight(1f)
-            )
-            RoleActionButton(
-                label = "Serving",
-                selected = isServing,
-                onClick = onToggleServing,
-                modifier = Modifier.weight(1f)
-            )
-        }
-    }
-}
-
-@Composable
-private fun RoleActionButton(
-    label: String,
-    selected: Boolean,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    Row(
-        modifier = modifier
-            .heightIn(min = 48.dp)
-            .clip(RoundedCornerShape(12.dp))
-            .background(if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface)
-            .border(
-                1.dp,
-                if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline.copy(alpha = 0.7f),
-                RoundedCornerShape(12.dp)
-            )
-            .clickable(onClick = onClick),
-        horizontalArrangement = Arrangement.Center,
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        if (selected) {
-            Icon(
-                Icons.Filled.Check,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onPrimary,
-                modifier = Modifier.size(18.dp)
-            )
-            Spacer(Modifier.width(6.dp))
-        }
-        Text(
-            label,
-            style = MaterialTheme.typography.labelLarge,
-            fontWeight = FontWeight.SemiBold,
-            color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.primary,
-            maxLines = 1,
-            softWrap = false
-        )
     }
 }

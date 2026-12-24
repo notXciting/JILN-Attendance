@@ -75,7 +75,7 @@ class BackupJsonTest {
         )
         val mark = AttendanceRecord(
             uuid = SyncIds.attendanceUuid("p-1", "g-1"), personUuid = "p-1",
-            gatheringUuid = "g-1", role = AttendanceRole.SERVING.name,
+            gatheringUuid = "g-1", role = AttendanceRole.ATTENDEE.name,
             createdAt = 1L, updatedAt = 2L
         )
         val settings = AppSettings(
@@ -101,7 +101,7 @@ class BackupJsonTest {
         assertEquals(77L, parsed.qrTokens.first { it.token == tokenB }.deletedAt)
 
         assertEquals("g-1", parsed.gatherings.single().uuid)
-        assertEquals(AttendanceRole.SERVING, parsed.attendance.single().roleEnum)
+        assertEquals(AttendanceRole.ATTENDEE, parsed.attendance.single().roleEnum)
 
         val s = parsed.settings
         assertNotNull(s)

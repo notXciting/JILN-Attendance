@@ -41,8 +41,7 @@ object OverallReportBuilder {
 
         val marks = attendance.filter { a ->
             a.deletedAt == null &&
-                a.gatheringUuid in allowedGatheringIds &&
-                (spec.includeServing || !a.isServing)
+                a.gatheringUuid in allowedGatheringIds
         }.mapNotNull { a ->
             val person = personByUuid[a.personUuid] ?: return@mapNotNull null
             if (!spec.includeGuests && person.isGuest) return@mapNotNull null
@@ -52,7 +51,6 @@ object OverallReportBuilder {
 
         val uniquePeople = marks.map { it.attendance.personUuid }.toSet().size
         val totalAttendance = marks.size
-        val servingMarks = marks.count { it.attendance.isServing }
 
         data class Bucket(val label: String, val start: LocalDate)
 
@@ -107,7 +105,6 @@ object OverallReportBuilder {
             add("Location: $locationLabel")
             add(if (allowedTypes == null) "All gathering types" else allowedTypes.mapNotNull { typeByUuid[it]?.name }.sorted().joinToString(", "))
             add(if (spec.includeGuests) "Guests included" else "Members only")
-            add(if (spec.includeServing) "Serving included" else "Serving excluded")
         }.joinToString(" · ")
 
         val sections = buildList {
@@ -117,7 +114,6 @@ object OverallReportBuilder {
                         Kpi("Total attendance", totalAttendance.toString()),
                         Kpi("Unique people", uniquePeople.toString()),
                         Kpi("Gatherings", filteredGatherings.size.toString()),
-                        Kpi("Serving marks", servingMarks.toString()),
                         Kpi("Period", "${DateUtils.formatShort(start)} – ${DateUtils.formatShort(end)}"),
                         Kpi("Average per gathering", if (filteredGatherings.isEmpty()) "0.0" else "%.1f".format(totalAttendance.toDouble() / filteredGatherings.size))
                     )
@@ -132,17 +128,16 @@ object OverallReportBuilder {
                 add(
                     TableSection(
                         title = "By ${spec.overallPeriod.label.lowercase()}",
-                        headers = listOf("Period", "Attendance", "Unique people", "Serving"),
+                        headers = listOf("Period", "Attendance", "Unique people"),
                         rows = orderedBuckets.map { (label, rows) ->
                             listOf(
                                 label,
                                 rows.size.toString(),
-                                rows.map { it.attendance.personUuid }.toSet().size.toString(),
-                                rows.count { it.attendance.isServing }.toString()
+                                rows.map { it.attendance.personUuid }.toSet().size.toString()
                             )
                         },
-                        columnWeights = listOf(2f, 1f, 1f, 0.9f),
-                        aligns = listOf(CellAlign.LEFT, CellAlign.CENTER, CellAlign.CENTER, CellAlign.CENTER)
+                        columnWeights = listOf(2f, 1f, 1f),
+                        aligns = listOf(CellAlign.LEFT, CellAlign.CENTER, CellAlign.CENTER)
                     )
                 )
                 add(
@@ -186,7 +181,6 @@ object OverallReportBuilder {
             sections = sections,
             footnotes = listOf(
                 "Total attendance counts attendance marks; unique people counts distinct people in the selected range.",
-                if (spec.includeServing) "Serving team marks are included in total attendance." else "Serving team marks are excluded from headcount by default.",
                 if (spec.includeGuests) "Guests are included in total attendance and unique people." else "Guests are excluded; enable Guests included to count them."
             ),
             glossary = ReportBuilder.overallGlossary(spec),
@@ -230,7 +224,5 @@ object OverallReportBuilder {
         append(allowedTypes?.mapNotNull { typeByUuid[it]?.name }?.sorted()?.joinToString(", ") ?: "All")
         append(". ")
         append(if (spec.includeGuests) "Guests included" else "Guests excluded")
-        append(", ")
-        append(if (spec.includeServing) "serving included." else "serving excluded.")
     }
 }

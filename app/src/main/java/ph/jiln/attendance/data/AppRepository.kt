@@ -54,6 +54,21 @@ data class QrScanResult(
     val memberName: String? = null
 )
 
+/** Outcome of checking an old card's QR before importing it into a member. */
+sealed interface QrImportCheck {
+    /** Token can be saved for the chosen member. */
+    data class Ready(val token: String, val restoring: Boolean) : QrImportCheck
+
+    /** Token is already this member's active primary code; nothing to do. */
+    data class AlreadyCurrent(val token: String) : QrImportCheck
+
+    /** Token belongs to another member and must not be imported. */
+    data class Blocked(val ownerName: String) : QrImportCheck
+
+    /** Text is not a valid JILN QR payload. */
+    data object Invalid : QrImportCheck
+}
+
 /**
  * Phase 1 repository: v3 schema underneath, existing main-church Sunday
  * flows on top. One canonical Sunday gathering per date at Main Church.
@@ -458,6 +473,91 @@ class AppRepository(private val context: Context) {
         markDirtyAndScheduleBackup()
     }
 
+    /**
+     * Checks a scanned/imported old card payload before saving it for
+     * [personUuid]. Never changes data; the UI asks for confirm first.
+     */
+    suspend fun checkImportQrToken(personUuid: String, scannedPayload: String): QrImportCheck {
+        awaitStartupNormalization()
+        val token = QrTokens.tokenFromPayload(scannedPayload) ?: return QrImportCheck.Invalid
+        val existing = database.personQrTokenDao().getByToken(token)
+            ?: return QrImportCheck.Ready(token, restoring = false)
+        if (existing.personUuid != personUuid) {
+            val owner = database.personDao().getByUuid(existing.personUuid)
+            return QrImportCheck.Blocked(owner?.name ?: "another member")
+        }
+        if (existing.deletedAt == null && existing.isPrimary) {
+            return QrImportCheck.AlreadyCurrent(token)
+        }
+        return QrImportCheck.Ready(token, restoring = existing.deletedAt != null)
+    }
+
+    /**
+     * Saves an old card's token for [personUuid] so the printed card works
+     * again. The member's current active code keeps working; the imported
+     * token becomes primary. Returns false when the token is invalid or
+     * belongs to another member.
+     */
+    suspend fun importQrToken(personUuid: String, rawToken: String): Boolean {
+        awaitStartupNormalization()
+        val token = QrTokens.validTokenOrNull(rawToken) ?: return false
+        val person = database.personDao().getByUuid(personUuid) ?: return false
+        val existing = database.personQrTokenDao().getByToken(token)
+        if (existing != null && existing.personUuid != personUuid) return false
+        val now = System.currentTimeMillis()
+        val device = deviceId()
+        val (vector, _) = bumpedVector(person.versionMap)
+        database.withTransaction {
+            // Only one primary token per member: demote the others first.
+            val active = database.personQrTokenDao().getActiveForPerson(personUuid)
+            for (row in active) {
+                if (row.token == token) continue
+                if (row.isPrimary) {
+                    database.personQrTokenDao().insert(
+                        row.copy(
+                            isPrimary = false,
+                            updatedAt = now,
+                            updatedByDevice = device,
+                            versionVector = vector
+                        )
+                    )
+                }
+            }
+            if (existing != null) {
+                // Restore this member's retired token (or promote its active one).
+                val (rowVector, _) = bumpedVector(existing.versionMap)
+                database.personQrTokenDao().insert(
+                    existing.copy(
+                        isPrimary = true,
+                        deletedAt = null,
+                        updatedAt = now,
+                        updatedByDevice = device,
+                        versionVector = rowVector
+                    )
+                )
+            } else {
+                database.personQrTokenDao().insert(
+                    PersonQrToken(
+                        token = token,
+                        personUuid = personUuid,
+                        isPrimary = true,
+                        createdAt = now,
+                        updatedAt = now,
+                        updatedByDevice = device,
+                        versionVector = vector
+                    )
+                )
+            }
+            database.personDao().update(
+                ProfileRules.normalize(person, LocalDate.now()).copy(
+                    updatedAt = now, updatedByDevice = device, versionVector = vector
+                )
+            )
+        }
+        markDirtyAndScheduleBackup()
+        return true
+    }
+
     suspend fun setArchived(personUuid: String, archived: Boolean) {
         val now = System.currentTimeMillis()
         val device = deviceId()
@@ -509,14 +609,13 @@ class AppRepository(private val context: Context) {
 
     suspend fun setPresent(personUuid: String, dateEpochDay: Long, present: Boolean) {
         val gathering = mainSundayGathering(dateEpochDay)
-        setAttendanceInGathering(personUuid, gathering.uuid, present, AttendanceRole.ATTENDEE)
+        setAttendanceInGathering(personUuid, gathering.uuid, present)
     }
 
     suspend fun setAttendanceInGathering(
         personUuid: String,
         gatheringUuid: String,
-        present: Boolean,
-        role: AttendanceRole
+        present: Boolean
     ) {
         // Never write attendance for a gathering row that does not exist yet.
         if (database.gatheringDao().getByUuid(gatheringUuid) == null) return
@@ -532,7 +631,7 @@ class AppRepository(private val context: Context) {
                     uuid = uuid,
                     personUuid = personUuid,
                     gatheringUuid = gatheringUuid,
-                    role = role.name,
+                    role = AttendanceRole.ATTENDEE.name,
                     createdAt = now,
                     updatedAt = now,
                     updatedByDevice = device,
@@ -544,7 +643,7 @@ class AppRepository(private val context: Context) {
             database.attendanceDao().upsert(
                 existing.copy(
                     uuid = existing.uuid,
-                    role = if (present) role.name else existing.role,
+                    role = AttendanceRole.ATTENDEE.name,
                     updatedAt = now,
                     updatedByDevice = device,
                     versionVector = vector,
@@ -586,7 +685,7 @@ class AppRepository(private val context: Context) {
                         uuid = SyncIds.attendanceUuid(personUuid, gatheringUuid),
                         personUuid = personUuid,
                         gatheringUuid = gatheringUuid,
-                        role = existing?.takeIf { it.deletedAt == null }?.role ?: AttendanceRole.ATTENDEE.name,
+                        role = AttendanceRole.ATTENDEE.name,
                         createdAt = existing?.createdAt ?: now,
                         updatedAt = now,
                         updatedByDevice = device,
@@ -713,7 +812,7 @@ class AppRepository(private val context: Context) {
                         )
                     )
                 } else {
-                    val same = existing.roleEnum == row.roleEnum && existing.deletedAt == row.deletedAt
+                    val same = existing.deletedAt == row.deletedAt
                     val existingMeta = VersionedMeta(
                         existing.versionMap, existing.updatedAt, existing.updatedByDevice, existing.deletedAt
                     )
@@ -721,11 +820,9 @@ class AppRepository(private val context: Context) {
                         row.versionMap, row.updatedAt, row.updatedByDevice, row.deletedAt
                     )
                     val res = VersionMerge.decide(existingMeta, rowMeta, same, now)
-                    val winnerRole = if (res.chooseIncoming) row.roleEnum else existing.roleEnum
                     val winnerDeleted = if (res.chooseIncoming) row.deletedAt else existing.deletedAt
                     database.attendanceDao().upsert(
                         existing.copy(
-                            role = winnerRole.name,
                             deletedAt = winnerDeleted,
                             updatedAt = now,
                             updatedByDevice = device,
@@ -996,13 +1093,11 @@ class AppRepository(private val context: Context) {
 
     /**
      * Builds legacy (date-only) inputs from this phone's location.
-     * Guests are included for Sunday sheets/reports; serving marks are
-     * excluded unless [includeServing] is set.
+     * Guests are included for Sunday sheets/reports unless [includeGuests] is false.
      */
     private suspend fun legacyData(
         sundayOnly: Boolean = true,
         gatheringUuid: String? = null,
-        includeServing: Boolean = false,
         includeGuests: Boolean = true
     ): Pair<List<Person>, List<LegacyAttendance>> {
         seedDefaultsIfNeeded()
@@ -1022,13 +1117,11 @@ class AppRepository(private val context: Context) {
             person.deletedAt == null && (includeGuests || !person.isGuest)
         }
         val legacy = database.attendanceDao().getActiveOnce()
-            .filter { includeServing || !it.isServing }
             .mapNotNull { record ->
                 val gathering = gatherings[record.gatheringUuid] ?: return@mapNotNull null
                 LegacyAttendance(
                     personUuid = record.personUuid,
-                    dateEpochDay = gathering.dateEpochDay,
-                    isServing = record.isServing
+                    dateEpochDay = gathering.dateEpochDay
                 )
             }
         return people to legacy
@@ -1038,7 +1131,6 @@ class AppRepository(private val context: Context) {
         legacyData(
             sundayOnly = true,
             gatheringUuid = period.gatheringUuid,
-            includeServing = false,
             includeGuests = true
         )
 
@@ -1095,12 +1187,8 @@ class AppRepository(private val context: Context) {
                 generatedAtMillis = today.atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
             )
         }
-        // Serving marks are passed through: the builder decides whether they
-        // count as Present or are listed as Serving, and follow-up always
-        // treats them as attendance.
         val (people, legacyAttendance) = legacyData(
             sundayOnly = true,
-            includeServing = true,
             includeGuests = true
         )
         return ReportBuilder.build(
@@ -1123,18 +1211,16 @@ class AppRepository(private val context: Context) {
             .filter { it.gatheringUuid == gatheringUuid }
             .mapNotNull { record -> people[record.personUuid]?.let { it to record } }
             .sortedWith(compareBy({ it.first.name.lowercase() }))
-        val rows = records.mapIndexed { index, (person, record) ->
+        val rows = records.mapIndexed { index, (person, _) ->
             listOf(
                 (index + 1).toString(),
                 person.name,
                 if (person.isGuest) "Guest" else "Member",
-                if (record.isServing) "Serving" else "Attendee",
                 person.phone.ifBlank { "—" }
             )
         }
-        val membersCount = records.count { !it.first.isGuest && !it.second.isServing }
+        val membersCount = records.count { !it.first.isGuest }
         val guestsCount = records.count { it.first.isGuest }
-        val servingCount = records.count { it.second.isServing }
         val date = DateUtils.fromEpochDay(gathering.dateEpochDay)
         return ReportDocument(
             kind = ph.jiln.attendance.report.ReportKind.OVERALL,
@@ -1150,8 +1236,7 @@ class AppRepository(private val context: Context) {
                     listOf(
                         ph.jiln.attendance.report.Kpi("Total listed", records.size.toString()),
                         ph.jiln.attendance.report.Kpi("Members", membersCount.toString()),
-                        ph.jiln.attendance.report.Kpi("Guests", guestsCount.toString()),
-                        ph.jiln.attendance.report.Kpi("Serving", servingCount.toString())
+                        ph.jiln.attendance.report.Kpi("Guests", guestsCount.toString())
                     )
                 ),
                 if (rows.isEmpty()) {
@@ -1159,27 +1244,24 @@ class AppRepository(private val context: Context) {
                 } else {
                     ph.jiln.attendance.report.TableSection(
                         title = "Name list",
-                        headers = listOf("No.", "Name", "Member/Guest", "Role", "Cellphone"),
+                        headers = listOf("No.", "Name", "Member/Guest", "Cellphone"),
                         rows = rows,
-                        columnWeights = listOf(0.5f, 2.2f, 1.1f, 0.9f, 1.2f),
+                        columnWeights = listOf(0.5f, 2.2f, 1.1f, 1.2f),
                         aligns = listOf(
                             ph.jiln.attendance.report.CellAlign.CENTER,
                             ph.jiln.attendance.report.CellAlign.LEFT,
-                            ph.jiln.attendance.report.CellAlign.CENTER,
                             ph.jiln.attendance.report.CellAlign.CENTER,
                             ph.jiln.attendance.report.CellAlign.LEFT
                         )
                     )
                 }
             ),
-            footnotes = listOf("Guests are marked Guest and included on event lists; serving team members are labelled Serving."),
+            footnotes = listOf("Guests are marked Guest and included on event lists."),
             glossary = listOf(
-                ph.jiln.attendance.report.GlossaryEntry("Total listed", "Everyone marked for this gathering, attendees and serving team combined."),
-                ph.jiln.attendance.report.GlossaryEntry("Members", "Non-guest people marked as Attendee (serving team members are not counted here)."),
-                ph.jiln.attendance.report.GlossaryEntry("Guests", "Guest-status people marked for this gathering, attendee or serving."),
-                ph.jiln.attendance.report.GlossaryEntry("Serving", "People marked with the Serving role instead of Attendee."),
+                ph.jiln.attendance.report.GlossaryEntry("Total listed", "Everyone marked present for this gathering."),
+                ph.jiln.attendance.report.GlossaryEntry("Members", "Non-guest people marked present for this gathering."),
+                ph.jiln.attendance.report.GlossaryEntry("Guests", "Guest-status people marked present for this gathering."),
                 ph.jiln.attendance.report.GlossaryEntry("Member/Guest", "Whether the person is a member or a guest in the app."),
-                ph.jiln.attendance.report.GlossaryEntry("Role", "Attendee (came to the gathering) or Serving (team member serving that day)."),
                 ph.jiln.attendance.report.GlossaryEntry("Cellphone", "The person's phone number on file; “—” means none recorded.")
             ),
             locationLabel = location?.name
@@ -1360,9 +1442,7 @@ class AppRepository(private val context: Context) {
 /** Legacy date-based attendance view fed to the existing builders in Phase 1. */
 data class LegacyAttendance(
     val personUuid: String,
-    val dateEpochDay: Long,
-    /** True when the person was serving, not attending, at this gathering. */
-    val isServing: Boolean = false
+    val dateEpochDay: Long
 ) {
     val memberUuid: String get() = personUuid
 }

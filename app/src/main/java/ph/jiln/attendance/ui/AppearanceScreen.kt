@@ -58,25 +58,44 @@ fun AppearanceScreen(viewModel: AppViewModel, onBack: () -> Unit) {
 
     Column(Modifier.fillMaxSize()) {
         ScreenTopBar(title = "Appearance", onBack = onBack)
+        // The preview stays pinned above the options so it is always
+        // visible while changing a setting.
         Column(
             Modifier
-                .fillMaxSize()
-                .verticalScroll(rememberScrollState())
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
+                .fillMaxWidth()
+                .padding(start = 16.dp, end = 16.dp, top = 8.dp)
         ) {
-            Text(
-                "Customize how the app looks. Changes apply everywhere right away — exports and printed sheets stay the same.",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-
-            // Live preview
             SettingsCard {
-                Text("Preview", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
-                Spacer(Modifier.height(10.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        "Live preview",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Text(
+                        "Changes apply right away",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Spacer(Modifier.height(8.dp))
                 AppearancePreview(tabLabelMode = settings.tabLabelMode)
             }
+        }
+        Column(
+            Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Text(
+                "Choose an option below. The preview above updates as you change it. Exports and printed sheets stay the same.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
 
             OptionCard("Theme") {
                 FlowRow(
@@ -191,7 +210,6 @@ fun AppearanceScreen(viewModel: AppViewModel, onBack: () -> Unit) {
                 Spacer(Modifier.width(8.dp))
                 Text("Reset appearance", fontWeight = FontWeight.Bold)
             }
-            Spacer(Modifier.height(8.dp))
         }
     }
 }
