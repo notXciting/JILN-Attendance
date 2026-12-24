@@ -247,6 +247,7 @@ fun MembersScreen(
                 }
             } else {
                 LazyColumn(
+                    state = rememberScreenLazyListState("members.list"),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                     modifier = Modifier.weight(1f)
                 ) {
@@ -432,7 +433,7 @@ fun MemberDetailScreen(
         Column(
             Modifier
                 .weight(1f)
-                .verticalScroll(rememberScrollState())
+                .verticalScroll(rememberScreenScrollState("memberDetail.$personUuid"))
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
@@ -1036,7 +1037,9 @@ fun MemberFormScreen(
         Column(
             Modifier
                 .weight(1f)
-                .verticalScroll(rememberScrollState())
+                .verticalScroll(
+                    rememberScreenScrollState("memberForm.${existingPersonUuid ?: "new"}")
+                )
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
