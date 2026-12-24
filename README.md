@@ -309,6 +309,14 @@ phones.
 - The app shell keeps transitions restrained: screen push/pop and tab
   cross-fades, animated progress and selection states, and a brand-navy
   loading backdrop so dark-theme start-up never flashes pale blue.
+- **Scroll position kept** 
+—
+ pressing Back from any preview (ID cards **Preview cards**,
+  the sheet preview, a report preview, member detail, Settings pages) or
+  switching bottom tabs returns to where the screen was scrolled and keeps
+  the Members search, profile filter and Guests/Archived toggles as you
+  left them. The Sheets section restores its full content immediately, so
+  its scroll lands in the same place.
 
 ### Backup & restore
 
@@ -467,7 +475,7 @@ app/src/androidTest/   Compose UI + rendering checks on a device/emulator
 
 ## Tests
 
-`app/src/test` has **203 unit tests in 28 classes** covering Sunday/week
+`app/src/test` has **206 unit tests in 29 classes** covering Sunday/week
 mapping, age calculation, profile suggestions, profile derivation at every
 age-band boundary, QR token format/payload/uniqueness and restore-time token
 issuing, dual-check sheet ticking, QR selection/layout geometry and page
@@ -475,7 +483,9 @@ counts, PNG image file naming, sheet ordering and monthly/weekly member
 filtering, weekly and monthly DOCX generation (multi-page continuation, XML
 well-formedness, the symbol-font check runs, long-name wrapping), the backup
 schedule rules, backup retention (newest N plus newest per day for 14 days),
-backup encryption (round trip, wrong password, legacy plain backups),
+backup encryption (round trip, wrong password, legacy plain backups), the
+Keystore-protected secret envelope (and that no backup file carries a
+password),
 appearance scale and fitted tab-label maths, accent contrast in light and
 dark themes, report building (monthly/sunday/roster/trends/follow-up,
 recorded-gathering averages, "Upcoming"/"No record", "Not enough records
