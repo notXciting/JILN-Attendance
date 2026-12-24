@@ -169,20 +169,32 @@ class QrCardPainter(
         strokeRect(canvas, qrX - 2.5f, qrY - 2.5f, qrSize + 5f, qrSize + 5f, BORDER, 0.5f)
         drawQr(canvas, token, qrX, qrY, qrSize)
 
-        // Name + profile pill on the left.
+        // Location (this phone's church) above the name, small and muted,
+        // like the 8-per-page ID card; name + profile pill sit below it.
         val textX = x + 8f
         val textMaxW = qrX - textX - 7f
+        val hasLocation = locationName.isNotBlank()
+        if (hasLocation) {
+            val locPaint = fittedPaint(
+                text = locationName, maxWidth = textMaxW,
+                initialSize = 5.8f, minSize = 4.2f, bold = false, color = MUTED
+            )
+            canvas.drawText(
+                ellipsize(locationName, locPaint, textMaxW),
+                textX, y + bandH + 11.5f, locPaint
+            )
+        }
         val namePaint = fittedPaint(
             text = person.name, maxWidth = textMaxW,
             initialSize = 10f, minSize = 6f, bold = true, color = NAVY_DARK
         )
         canvas.drawText(
             ellipsize(person.name, namePaint, textMaxW),
-            textX, y + bandH + 23f, namePaint
+            textX, y + (if (hasLocation) bandH + 23f else bandH + 22f), namePaint
         )
         drawProfilePill(
             canvas, person.profileDisplayCode, textX,
-            y + bandH + 29f, pillHeight = 14f, textSize = 7.2f
+            y + (if (hasLocation) bandH + 29f else bandH + 28f), pillHeight = 14f, textSize = 7.2f
         )
     }
 
