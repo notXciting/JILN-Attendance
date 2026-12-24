@@ -6,9 +6,16 @@ package ph.jiln.attendance.data
  */
 object SetupRules {
 
+    /** Trims the ends and collapses runs of inner spaces: "  Main   Church " -> "Main Church". */
+    fun normalizeLocationName(raw: String): String =
+        raw.trim().replace(Regex("\\s+"), " ")
+
+    /** True when "Start with this name" may be pressed: the field has real text, not only spaces. */
+    fun canStartWithName(raw: String): Boolean = raw.isNotBlank()
+
     /** A typed location name must be usable as a display name. */
     fun locationNameError(raw: String): String? {
-        val name = raw.trim()
+        val name = normalizeLocationName(raw)
         return when {
             name.isEmpty() -> "Type a location name first."
             name.length < 2 -> "The location name needs at least 2 characters."

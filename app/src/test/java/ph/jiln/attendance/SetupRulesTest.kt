@@ -1,5 +1,6 @@
 package ph.jiln.attendance
 
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assert.assertEquals
@@ -39,5 +40,21 @@ class SetupRulesTest {
         assertTrue(error, error.contains("Main Church, Topas Sogod"))
         assertTrue(error, error.contains("one location per phone"))
         assertTrue(error, error.contains("cannot be restored"))
+    }
+    @Test
+    fun extraSpacesAreTrimmedAndCollapsedBeforeSaving() {
+        assertEquals("Main Church", SetupRules.normalizeLocationName("   Main    Church   "))
+        assertEquals("Topas Sogod", SetupRules.normalizeLocationName("Topas\tSogod"))
+        assertEquals("", SetupRules.normalizeLocationName("   "))
+        // A name that is only spaces is rejected after normalising.
+        assertEquals("Type a location name first.", SetupRules.locationNameError("     "))
+    }
+
+    @Test
+    fun startButtonStaysOffUntilThereIsRealText() {
+        assertFalse(SetupRules.canStartWithName(""))
+        assertFalse(SetupRules.canStartWithName("   "))
+        assertTrue(SetupRules.canStartWithName("Main Church"))
+        assertTrue(SetupRules.canStartWithName("  M  "))
     }
 }

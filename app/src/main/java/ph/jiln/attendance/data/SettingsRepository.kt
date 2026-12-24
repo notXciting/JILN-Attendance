@@ -91,6 +91,8 @@ class SettingsRepository(private val context: Context) {
         context.dataStore.edit {
             it[Keys.FOLDER_URI] = uriString
             it[Keys.FOLDER_NAME] = name ?: uriString.substringAfterLast('/')
+            // Choosing (or changing) a backup folder turns automatic backups on.
+            it[Keys.AUTO_BACKUP] = true
         }
     }
 

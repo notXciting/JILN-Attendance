@@ -17,10 +17,10 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
@@ -36,6 +36,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -43,8 +44,11 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.launch
 import ph.jiln.attendance.R
 import ph.jiln.attendance.data.BackupSummary
 import ph.jiln.attendance.data.SetupRules
@@ -61,27 +65,51 @@ fun SetupScreen(
     var pendingBackupUri by remember { mutableStateOf<Uri?>(null) }
     var pendingSummary by remember { mutableStateOf<BackupSummary?>(null) }
     var pendingLocationName by remember { mutableStateOf<String?>(null) }
+    var pendingPassword by remember { mutableStateOf<String?>(null) }
     var showBackupConfirm by remember { mutableStateOf(false) }
+
+    var showPasswordPrompt by remember { mutableStateOf(false) }
+    var promptUri by remember { mutableStateOf<Uri?>(null) }
+    var promptPassword by remember { mutableStateOf("") }
+    var promptError by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
+
+    fun handleInspected(
+        uri: Uri,
+        password: String?,
+        summary: BackupSummary?,
+        names: List<String>?,
+        error: String?
+    ): String? {
+        if (error != null) return error
+        if (summary == null || names == null) return "Could not read this backup."
+        val locationError = SetupRules.backupLocationError(names)
+        if (locationError != null) return locationError
+        pendingBackupUri = uri
+        pendingSummary = summary
+        pendingLocationName = names.firstOrNull()
+        pendingPassword = password
+        showBackupConfirm = true
+        return null
+    }
 
     val backupLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocument()
     ) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
         backupError = null
-        viewModel.inspectBackup(uri) { summary, names, error ->
-            when {
-                error != null -> backupError = error
-                summary == null || names == null -> backupError = "Could not read this backup."
-                else -> {
-                    val locationError = SetupRules.backupLocationError(names)
-                    if (locationError != null) {
-                        backupError = locationError
-                    } else {
-                        pendingBackupUri = uri
-                        pendingSummary = summary
-                        pendingLocationName = names.firstOrNull()
-                        showBackupConfirm = true
-                    }
+        // Password-protected files ask for the password first; nothing is
+        // read or changed until the password opens the file.
+        scope.launch {
+            val encrypted = runCatching { viewModel.backupIsEncrypted(uri) }.getOrDefault(false)
+            if (encrypted) {
+                promptUri = uri
+                promptPassword = ""
+                promptError = null
+                showPasswordPrompt = true
+            } else {
+                viewModel.inspectBackup(uri, null) { summary, names, error ->
+                    backupError = handleInspected(uri, null, summary, names, error)
                 }
             }
         }
@@ -121,13 +149,65 @@ fun SetupScreen(
                 textAlign = TextAlign.Center
             )
             Text(
-                text = "Each phone serves one location. Type its name, or load a backup to bring back its location and all of its members and attendance.",
+                text = "Each phone records one location. Enter its name or load a backup.",
                 style = MaterialTheme.typography.bodyLarge,
                 color = Color(0xFFD3DEEF),
                 textAlign = TextAlign.Center
             )
 
-            // 1. Primary: name this phone's location.
+            // 1. Backup folder (recommended, skippable). Choosing a folder
+            // turns auto-backup on.
+            JilnCard(tonal = true) {
+                val folderName = settings?.folderName
+                val hasFolder = settings?.hasFolder == true
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconTile(
+                        icon = Icons.Filled.Folder,
+                        size = 40.dp,
+                        container = MaterialTheme.colorScheme.surface,
+                        tint = MaterialTheme.colorScheme.primary
+                    )
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            "Backup folder · Recommended",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            if (hasFolder) folderName.orEmpty() else "You can choose this now or later in Settings.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = if (hasFolder) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    if (hasFolder) {
+                        TextButton(onClick = onChooseFolder) {
+                            Text("Change", style = MaterialTheme.typography.labelLarge)
+                        }
+                    }
+                }
+                Spacer(Modifier.height(10.dp))
+                Text(
+                    if (hasFolder) {
+                        "Backups and exported sheets are kept in this folder. Auto-backup is on."
+                    } else {
+                        "Backups and exported sheets are kept in this folder. Auto-backup turns on once you choose a folder."
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                if (!hasFolder) {
+                    Spacer(Modifier.height(10.dp))
+                    JilnSecondaryButton(
+                        text = "Choose folder",
+                        icon = Icons.Filled.Folder,
+                        onClick = onChooseFolder,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            }
+
+            // 2. Name this phone's location.
             JilnCard {
                 Text(
                     "Location name",
@@ -148,7 +228,7 @@ fun SetupScreen(
                         nameError = null
                     },
                     label = "Location name",
-                    placeholder = "e.g. Main Church or Topas Sogod",
+                    placeholder = "e.g. Main Church",
                     isError = nameError != null,
                     supportingText = nameError?.let { { Text(it, color = MaterialTheme.colorScheme.error) } }
                 )
@@ -156,12 +236,15 @@ fun SetupScreen(
                 JilnPrimaryButton(
                     text = "Start with this name",
                     icon = Icons.Filled.Check,
-                    onClick = { viewModel.setupWithLocationName(name) { nameError = it } },
+                    enabled = SetupRules.canStartWithName(name),
+                    onClick = {
+                        viewModel.setupWithLocationName(SetupRules.normalizeLocationName(name)) { nameError = it }
+                    },
                     modifier = Modifier.fillMaxWidth()
                 )
             }
 
-            // 2. Secondary: bring back an existing location from a backup.
+            // 3. Bring back an existing location from a backup.
             JilnCard {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     IconTile(
@@ -177,7 +260,7 @@ fun SetupScreen(
                             color = MaterialTheme.colorScheme.onSurface
                         )
                         Text(
-                            "Restores the backup's location and everything in it. A backup with more than one location is refused.",
+                            "Restores the backup's location and all of its members and attendance.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -196,44 +279,6 @@ fun SetupScreen(
                 )
             }
 
-            // 3. Optional and neutral: nothing is "wrong" before it is chosen.
-            JilnCard(tonal = true) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    IconTile(
-                        icon = Icons.Filled.Folder,
-                        size = 40.dp,
-                        container = MaterialTheme.colorScheme.surface,
-                        tint = MaterialTheme.colorScheme.primary
-                    )
-                    Spacer(Modifier.width(12.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text(
-                            "Backup folder · optional",
-                            style = MaterialTheme.typography.titleMedium,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                        Text(
-                            settings?.folderName ?: "You can choose this now or later in Settings.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
-                Spacer(Modifier.height(10.dp))
-                Text(
-                    "Backups and exported sheets are kept in this folder.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Spacer(Modifier.height(10.dp))
-                JilnSecondaryButton(
-                    text = if (settings?.hasFolder == true) "Change folder" else "Choose folder",
-                    icon = Icons.Filled.Folder,
-                    onClick = onChooseFolder,
-                    modifier = Modifier.fillMaxWidth()
-                )
-            }
-
             Text(
                 text = "Works fully offline. The camera is the only permission, used only for QR check-in.",
                 style = MaterialTheme.typography.bodySmall,
@@ -244,32 +289,89 @@ fun SetupScreen(
         }
     }
 
+    if (showPasswordPrompt) {
+        AlertDialog(
+            onDismissRequest = { showPasswordPrompt = false },
+            title = {
+                Text(
+                    "Password-protected backup",
+                    style = MaterialTheme.typography.titleLarge,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+            },
+            text = {
+                Column {
+                    Text(
+                        "Enter the password used to create this backup.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    JilnTextField(
+                        value = promptPassword,
+                        onValueChange = { promptPassword = it; promptError = null },
+                        label = "Backup password",
+                        isError = promptError != null,
+                        supportingText = promptError?.let { { Text(it, color = MaterialTheme.colorScheme.error) } },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                        visualTransformation = PasswordVisualTransformation()
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    val uri = promptUri ?: return@TextButton
+                    val password = promptPassword
+                    viewModel.inspectBackup(uri, password) { summary, names, error ->
+                        val problem = handleInspected(uri, password, summary, names, error)
+                        if (problem != null) {
+                            promptError = problem
+                        } else {
+                            showPasswordPrompt = false
+                        }
+                    }
+                }) { Text("Continue", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary) }
+            },
+            dismissButton = {
+                TextButton(onClick = { showPasswordPrompt = false }) { Text("Cancel") }
+            }
+        )
+    }
+
     if (showBackupConfirm) {
         val summary = pendingSummary
         AlertDialog(
             onDismissRequest = { showBackupConfirm = false },
-            title = { Text("Restore this backup?", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurface) },
+            title = { Text("Load this backup?", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurface) },
             text = {
                 Column {
                     pendingLocationName?.let { Text("Location: $it", style = MaterialTheme.typography.titleSmall) }
                     if (summary != null) {
                         Spacer(Modifier.height(8.dp))
-                        Text("Members: ${summary.memberCount} (${summary.archivedCount} archived)")
-                        Text("Attendance records: ${summary.attendanceCount}")
+                        Text(
+                            "Saved: " + if (summary.exportedAtMillis > 0) formatMillis(summary.exportedAtMillis) else "Unknown",
+                            style = MaterialTheme.typography.bodyMedium
+                        )
+                        Text("Members: ${summary.memberCount}", style = MaterialTheme.typography.bodyMedium)
                     }
                     Spacer(Modifier.height(8.dp))
-                    Text("This becomes this phone's data. Nothing else on this phone is kept.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(
+                        "This becomes this phone's data. Nothing else on this phone is kept.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 }
             },
             confirmButton = {
                 TextButton(onClick = {
                     val uri = pendingBackupUri
+                    val password = pendingPassword
                     showBackupConfirm = false
                     if (uri != null) {
-                        viewModel.setupFromBackup(uri) { backupError = it }
+                        viewModel.setupFromBackup(uri, password) { backupError = it }
                     }
                 }) {
-                    Text("Restore", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                    Text("Load backup", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
                 }
             },
             dismissButton = {
@@ -281,5 +383,5 @@ fun SetupScreen(
 
 @Composable
 private fun Spacer4() {
-    androidx.compose.foundation.layout.Spacer(Modifier.height(4.dp))
+    Spacer(Modifier.height(4.dp))
 }
