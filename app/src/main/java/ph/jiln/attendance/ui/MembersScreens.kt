@@ -147,7 +147,7 @@ fun MembersScreen(
     val activeCount = members.count { !it.isArchived && !it.isGuest }
     val guestCount = members.count { !it.isArchived && it.isGuest }
 
-    Box(Modifier.fillMaxSize()) {
+    Box(Modifier.fillMaxSize().imePadding()) {
         Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
             Spacer(Modifier.height(14.dp))
             Text("Members", style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.primary)

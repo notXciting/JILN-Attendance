@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -158,7 +159,7 @@ fun GatheringTypesScreen(viewModel: AppViewModel, onBack: () -> Unit) {
         editing = type; name = type.name; isSunday = type.isSundayService; showForm = true
     }
 
-    Column(Modifier.fillMaxSize()) {
+    Column(Modifier.fillMaxSize().imePadding()) {
         ScreenTopBar(title = "Gathering types", onBack = onBack)
         LazyColumn(
             modifier = Modifier.weight(1f).padding(16.dp),
@@ -311,7 +312,7 @@ fun GatheringsScreen(
         showForm = true
     }
 
-    Column(Modifier.fillMaxSize()) {
+    Column(Modifier.fillMaxSize().imePadding()) {
         ScreenTopBar(title = "Gatherings", onBack = onBack)
         Column(
             modifier = Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(16.dp),
