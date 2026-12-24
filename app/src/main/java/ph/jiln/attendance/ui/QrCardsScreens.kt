@@ -81,6 +81,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -155,7 +156,7 @@ fun QrCardsExportPanel(
     var showMemberPicker by remember { mutableStateOf(false) }
     var showProfileSheet by remember { mutableStateOf(false) }
     var showLayoutSheet by remember { mutableStateOf(false) }
-    var lostCardExpanded by remember { mutableStateOf(false) }
+    var lostCardExpanded by rememberSaveable { mutableStateOf(false) }
     var memberQuery by remember { mutableStateOf("") }
 
     val spec = QrExportSpec(
