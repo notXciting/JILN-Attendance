@@ -1,5 +1,6 @@
 package ph.jiln.attendance.ui
 
+import androidx.compose.material.icons.filled.Warning
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -75,7 +76,8 @@ fun HomeScreen(
     onAddMember: () -> Unit,
     onExport: () -> Unit,
     onTakeAttendanceForGathering: (AttendanceTarget) -> Unit = { onTakeAttendance() },
-    onOpenSettings: () -> Unit = {}
+    onOpenSettings: () -> Unit = {},
+    onChooseFolder: () -> Unit = onOpenSettings
 ) {
     val members by viewModel.members.collectAsState()
     val attendance by viewModel.attendance.collectAsState()
@@ -417,6 +419,46 @@ fun HomeScreen(
             }
         }
 
+        if (!settings.hasFolder) {
+            // No backup folder yet: backups are off. Tapping the reminder opens
+            // folder selection; it disappears as soon as a folder is set.
+            val extras = LocalJilnExtras.current
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(JilnTokens.Radius.card))
+                    .background(extras.warningContainer)
+                    .clickable(role = Role.Button, onClick = onChooseFolder)
+                    .padding(14.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(
+                    Icons.Filled.Warning,
+                    contentDescription = null,
+                    tint = extras.onWarningContainer,
+                    modifier = Modifier.size(22.dp)
+                )
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        text = "Backups are off. Choose a backup folder.",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = extras.onWarningContainer
+                    )
+                    Text(
+                        text = "Tap to choose a folder. Auto-backup turns on once chosen.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = extras.onWarningContainer.copy(alpha = 0.9f)
+                    )
+                }
+                Spacer(Modifier.width(8.dp))
+                Icon(
+                    Icons.Filled.ChevronRight,
+                    contentDescription = null,
+                    tint = extras.onWarningContainer
+                )
+            }
+        } else {
         // Backup status: the whole card opens Settings; the button backs up now.
         JilnCard(onClick = onOpenSettings) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -469,6 +511,7 @@ fun HomeScreen(
                     )
                 }
             }
+        }
         }
     }
 }

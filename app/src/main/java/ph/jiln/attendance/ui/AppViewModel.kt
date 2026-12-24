@@ -157,24 +157,35 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             onError(error)
             return
         }
+        // Extra spaces are trimmed and collapsed before saving.
+        val normalized = ph.jiln.attendance.data.SetupRules.normalizeLocationName(name)
         viewModelScope.launch {
-            runCatching { repository.setupWithLocationName(name) }
+            runCatching { repository.setupWithLocationName(normalized) }
                 .onFailure { onError(it.message ?: "Could not set up this phone.") }
         }
     }
 
-    fun inspectBackup(uri: Uri, callback: (BackupSummary?, List<String>?, String?) -> Unit) {
+    /**
+     * Reads a backup's summary without changing anything. With an encrypted
+     * file [password] must be given; a wrong password comes back as the error
+     * message.
+     */
+    fun inspectBackup(
+        uri: Uri,
+        password: String? = null,
+        callback: (BackupSummary?, List<String>?, String?) -> Unit
+    ) {
         viewModelScope.launch {
-            runCatching { withContext(Dispatchers.IO) { repository.inspectBackup(uri) } }
+            runCatching { withContext(Dispatchers.IO) { repository.inspectBackup(uri, password) } }
                 .onSuccess { (summary, names) -> callback(summary, names, null) }
                 .onFailure { callback(null, null, it.message ?: "Could not read this backup.") }
         }
     }
 
-    fun setupFromBackup(uri: Uri, onError: (String) -> Unit = {}) {
+    fun setupFromBackup(uri: Uri, password: String? = null, onError: (String) -> Unit = {}) {
         viewModelScope.launch {
             _busy.value = true
-            runCatching { withContext(Dispatchers.IO) { repository.setupFromBackup(uri) } }
+            runCatching { withContext(Dispatchers.IO) { repository.setupFromBackup(uri, password) } }
                 .onSuccess { _busy.value = false }
                 .onFailure {
                     _busy.value = false

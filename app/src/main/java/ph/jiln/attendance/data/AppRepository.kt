@@ -865,7 +865,7 @@ class AppRepository(private val context: Context) {
      * recovery path for installs that reached the main UI with no location.
      */
     private suspend fun storeLocationName(rawName: String): Location {
-        val name = rawName.trim()
+        val name = SetupRules.normalizeLocationName(rawName)
         val now = System.currentTimeMillis()
         val device = deviceId()
         val all = database.locationDao().getAllOnce()
@@ -931,9 +931,13 @@ class AppRepository(private val context: Context) {
         }.getOrNull()?.takeIf { it.isNotBlank() }
             ?: uri.lastPathSegment?.substringAfterLast('/')?.substringAfterLast(':')?.takeIf { it.isNotBlank() }
 
-    /** Restores a backup during first-run setup and finishes setup. */
-    suspend fun setupFromBackup(uri: Uri) {
-        restoreFromUri(uri)
+    /**
+     * Restores a backup during first-run setup and finishes setup. With an
+     * encrypted backup [password] is required; a wrong password or an invalid
+     * file throws before any data is changed.
+     */
+    suspend fun setupFromBackup(uri: Uri, password: String? = null) {
+        restoreFromUri(uri, password)
         settingsRepository.setOnboardingDone(true)
     }
 

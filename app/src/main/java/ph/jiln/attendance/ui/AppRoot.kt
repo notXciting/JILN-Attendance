@@ -272,7 +272,8 @@ fun AppRoot(viewModel: AppViewModel) {
                                             },
                                             onAddMember = { push(Route.AddMember()) },
                                             onExport = { goTab(Tab.EXPORT) },
-                                            onOpenSettings = { goTab(Tab.SETTINGS) }
+                                            onOpenSettings = { goTab(Tab.SETTINGS) },
+                                            onChooseFolder = chooseFolder
                                         )
                                         Tab.MEMBERS -> MembersScreen(
                                             viewModel = viewModel,
