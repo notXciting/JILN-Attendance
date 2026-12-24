@@ -14,222 +14,353 @@ there is no phone-to-phone sync, so backups are how data moves between
 phones.
 
 - Package: `ph.jiln.attendance`
-- Latest release: **v3.2.0** (`versionCode 12`; see [Releases](https://github.com/notXciting/JILN-Attendance/releases))
+- Latest release: **v4.0.0** (`versionCode 13`; see [Releases](https://github.com/notXciting/JILN-Attendance/releases))
 - Minimum Android: 8.0 (API 26)
 
 ## Download & install
 
-1. Download `JILN-Attendance-3.2.0.apk` from the
-   [v3.2.0 release](https://github.com/notXciting/JILN-Attendance/releases/tag/v3.2.0).
+1. Download `JILN-Attendance-4.0.0.apk` from the
+   [v4.0.0 release](https://github.com/notXciting/JILN-Attendance/releases/tag/v4.0.0).
 2. Copy it to the phone and tap it (allow installation from unknown sources
    if prompted). Updates install right over previous versions.
-3. On first launch, choose the folder where backups and exports will be
-   saved (or continue without one and choose later in Settings).
+3. On first launch, **Set up this phone** opens: choose the backup folder
+   first (recommended — automatic backups turn on once a folder is chosen;
+   it can be skipped and chosen later in Settings), then type this phone's
+   location name or load a backup file.
 
 ## Features
 
-### Setup & this phone's location
+### First-run setup & this phone's location
 
-- First launch asks for exactly **one location**: type its name, or load a
-  backup file, which restores that backup's location and all of its members,
-  gatherings and attendance. A backup carrying more than one location is
-  refused with an explanation.
-- Choosing the **backup/export folder** is optional at setup (Android's
-  folder picker; no storage permission) and can be changed later in Settings.
+- **Set up this phone** asks for exactly **one location**:
+  - **Backup folder · Recommended** is the first card. Choosing a folder
+    turns **auto-backup on**; the card says so ("Auto-backup turns on once
+    you choose a folder"), can be skipped, and afterwards shows the folder's
+    name with a **Change** button.
+  - **Location name** — the placeholder is `e.g. Main Church`; **Start with
+    this name** stays disabled while the field is empty or only spaces, and
+    extra spaces are trimmed and collapsed before saving.
+  - **Or load a backup** — pick a backup file; a confirmation shows the
+    backup's location, saved date and member count with **Cancel** and
+    **Load backup**. A password-protected file asks for its password first;
+    a wrong password or an invalid file changes nothing. A backup carrying
+    more than one location is refused with a clear explanation (this app
+    serves one location per phone).
+- If no folder has been chosen, **Home** shows the reminder **"Backups are
+  off. Choose a backup folder."** Tapping it opens folder selection; the
+  reminder disappears once a folder is set.
 - The location can be **renamed** any time in Settings. Every member,
   gathering, sheet and report on the phone belongs to it.
 - **No phone-to-phone sync:** each phone is standalone. Share a backup file to
   move data to another phone.
 
+### Home
+
+- Greeting and the church logo (shown large, directly on the background; a
+  white rounded backdrop is added only in dark theme so the navy artwork
+  stays readable).
+- **This Sunday** hero card, themed with the chosen accent colour: present
+  count out of active members, animated progress and the **Take attendance**
+  button (navy ink on gold for contrast).
+- Quick actions: **Add member** and **Export month**.
+- **Month snapshot**: every Sunday of the month with its count ("N present"),
+  **Upcoming** for a future Sunday and **No record** for a past Sunday with
+  no attendance recorded.
+- **Backup card**: shows the date and time of the last backup with **Back up
+  now**; replaced by the backup-folder reminder above when no folder is set.
+
 ### Members
 
-- Clean, **card-based** member list (never a table) with search and profile
-  filters: **M, W, YA, KKB, KIDS, FT, VISIT** (filters/search match either
-  check on dual-profile members)
+- Clean, **card-based** member list (never a table) with search, profile
+  filters with counts — **M, W, YA, KKB, KIDS, FT, VISIT** — and
+  independent **Guests** and **Archived** toggles (filters and search match
+  either check on dual-profile members).
+- Each card shows the avatar, the name, then a second line with the
+  **profile badge(s) first** followed by **Age · phone** (e.g.
+  `[YA] Age 24 · 0917 …`). The chevron is centred vertically, and long names
+  or large text sizes wrap cleanly instead of being cut off.
+- **Initials** ignore generational suffixes (Jr., Sr., II, III, IV), so
+  "Juan Dela Cruz Jr." shows **JC**.
 - Add/edit form with birthdate picker and automatic age. **With a
   birthdate or a manual age, the Main profile is derived from
   age/gender** and not hand-picked; without any age it stays manual.
   Either way, any main profile may also carry an optional **First
-  Timer** or **Visitor** check
+  Timer** or **Visitor** check. The form is ordered name → member/guest →
+  gender → birthdate/age → main profile → optional checks → phone → notes,
+  and pads correctly around the on-screen keyboard.
 - Archive/unarchive members without losing their history, and regenerate a
-  member's QR code from Member detail when a card is lost
+  member's QR code from Member detail when a card is lost.
 - **Import old QR** on Member detail (next to Regenerate QR) brings an old
   printed card back to life: scan the old card with the camera or pick an
   image of it, then confirm. A code that belongs to another member is blocked;
-  the current QR code keeps working
+  the current QR code keeps working.
 
 ### Attendance
 
 - Single scrollable list of members, grouped by profile, with a layout that
-  works well with large system fonts
-- Pick a month and week (or any gathering of the month), then tap
-  a member's card to mark them present. A themed
-  check badge on the right shows who is marked present, and a note above the list
-  explains the mark. Guests carry a **Guest** badge and are left out of the
-  member headcount and progress.
-- **Scan QR** extended button (bottom-right, above the nav bar) opens the
-  camera scanner for the selected gathering: a valid card marks the member
-  present with a beep/vibration and name banner; rescanning shows
-  **Already present** and never unmarks them; archived/unknown cards are
-  reported without marking. Torch toggle included; camera permission is
-  requested only when scanning is first used
-- Search, **Mark all / Clear**, and quick-add for first-timers and visitors.
-  Mark all marks only active non-guest members; Clear asks first.
+  works well with large system fonts.
+- One card holds the month and the week: all 4 or 5 week buttons fit in one
+  row, each showing its week number and date. Once the list scrolls past it,
+  the calendar collapses into a compact bar (tap it to bring it back).
+- Summary card with the month's progress and an overflow menu (**Mark all
+  present**, **Clear attendance**). Mark all marks only active non-guest
+  members; Clear asks first.
+- Tap a member card to mark them present (tap again to unmark). A themed
+  check badge and highlighted row show who is marked; a note above the list
+  explains the mark. After marking or unmarking, an **Undo** snackbar
+  appears. Guests carry a **Guest** badge and are left out of the member
+  headcount and progress.
+- **Scan QR** is an action chip in the scrolling content (it never covers
+  members). It opens the camera scanner for the selected gathering: a valid
+  card marks the member present with a beep/vibration and name banner;
+  rescanning shows **Already present** and never unmarks them; archived or
+  unknown cards are reported without marking. Torch toggle included; camera
+  permission is requested only when scanning is first used. The result banner
+  is announced by TalkBack.
+- Search, and quick-add for first-timers and visitors. Other gatherings of
+  the month are listed as a single scrolling row of chips.
 
 ### Export & sheet preview
 
+- The Export tab has a **Sheets | Reports | ID cards** switch.
 - **Monthly or weekly export**: choose monthly (all Sundays of a month) or
-  weekly (one Sunday picked from the month), then preview and export
+  weekly (one Sunday picked from the month), then preview and export the
+  sheet.
 - **Full-screen preview** of the monthly or weekly sheet exactly as it will
   print, shown upright in whatever orientation the phone is in (the sheet
-  itself stays a landscape page): pinch to zoom (around your fingers), drag
-  with one finger to pan at any zoom, double-tap to zoom to 250% / back to
-  fit, or use the **− / % / +** controls in the header. Swipe pages at fit
-  zoom; paging pauses while zoomed.
-  The header file name is never covered by the sheet.
+  itself stays a landscape 13 × 8.5 in page): pinch to zoom (around your
+  fingers), drag with one finger to pan at any zoom, double-tap to zoom to
+  250% / back to fit, or use the **− / % / +** controls in the header. Swipe
+  pages at fit zoom; paging pauses while zoomed. The header file name is
+  never covered by the sheet, and page arrows are hidden when there is only
+  one page. The preview carries **Print** (header) plus **Share** and
+  **Export DOCX** (bottom bar).
 - The Export screen keeps the selected mode (Monthly or Weekly), month, and
-  Sunday after you open and close Preview.
+  Sunday after you open and close Preview. **Export DOCX** is disabled with
+  an explanation when there are no members to export.
 - Export a **DOCX** generated from the church's original
   `JILN_Attendance_Sheet.docx` template: same embedded logo, 13 × 8.5 in
   landscape page, colors, WEEK/ATTENDANCE and PROFILE columns, and NOTES
-  footer
+  footer.
 - Weekly sheets show the heading `For the Week of: <date>` and one merged
   **ATTENDANCE** column for the selected Sunday; the file name is
-  `JILN_Attendance_<Month>_<Year>_Week_<N>.docx`
+  `JILN_Attendance_<Month>_<Year>_Week_<N>.docx`.
 - Only members with at least one attendance mark in the selected period are
   included. A weekly sheet includes every member marked present on that
-  Sunday, even members added to the app after that Sunday
+  Sunday, even members added to the app after that Sunday.
 - 24 members per page; additional members continue on page 2, 3, … with the
-  logo and period line repeated and numbering continuing
-- Sheet order: **M → W → YA → KKB → KIDS → FT → VISIT**, then alphabetical
+  logo and period line repeated and numbering continuing.
+- Sheet order: **M → W → YA → KKB → KIDS → FT → VISIT**, then alphabetical.
 - Wide NAME column (3.54 in), narrow PROFILE check boxes (0.55 in), and a
-  centred “For the Month of:” or “For the Week of:” line. Preview and DOCX
-  share one column-layout definition so they can never drift apart
+  centred "For the Month of:" or "For the Week of:" line. Preview, PDF/print
+  and DOCX share one column layout so they can never drift apart.
 - ✓ in each attended WEEK column and in the member's PROFILE column(s) —
-  dual-profile members get both ticks (e.g. YA + FT). Single-check rows are
-  byte-identical to earlier exports. Check
-  runs use **Segoe UI Symbol** (which contains U+2713) instead of the
-  template's Arial — Arial has no ✓ glyph, so Word could show a
-  missing-character box even though the phone preview looked correct
+  dual-profile members get both ticks (e.g. YA + FT). Check runs use
+  **Segoe UI Symbol** (which contains U+2713) instead of the template's Arial
+  so Word never shows a missing-character box.
 - Birthdate as `MM/dd/yyyy`; age computed as of the end of the exported
-  month; long names shrink automatically to fit the fixed 24-row page
+  month. Long names shrink and then **wrap** inside their cell (nothing is
+  cut off), the period heading wraps too, and the **phone number is centred
+  in its column** in the preview, PDF/print and DOCX, matching birthdate and
+  age.
 
 ### QR ID cards & stickers
 
 - In the Export tab's **ID cards** section, print per-member QR codes for
-  active members (optional profile filter; alphabetical), with a
-  Letter-page preview (pinch zoom/page swipe), **Export PDF**, share, and
-  print — saved to `Exports/` as `JILN_QR_ID_Cards_<date>.pdf` or
-  `JILN_QR_Stickers_<date>.pdf`
+  active members with a Letter-page preview (pinch zoom, page swipe),
+  **Export PDF**, share, and print — saved to `Exports/` as
+  `JILN_QR_ID_Cards_<date>.pdf`, `JILN_QR_ID_Cards_Compact_<date>.pdf` or
+  `JILN_QR_Stickers_<date>.pdf`.
+- **Layouts** are full-width radio cards, each with a small shape icon, the
+  name, and its size and cards per page:
+  - **ID cards** — 3.5 × 2.25 in, **8 per page**: navy/gold band with the
+    location name, member name, profile check(s) and QR.
+  - **Compact ID cards** — 2.6 × 1 in, **30 per page**: the ID-card style in
+    a smaller card, with the location name above the member name, profile
+    pill on the left and QR on the right.
+  - **Stickers** — 2.625 × 1 in, **30 per page**: QR + name + profile
+    check(s).
+  If the list ever grows to five or more layouts, a **Layout** row opening a
+  bottom sheet replaces the stack.
+- Cut guides: every layout leaves a scissor gap between neighbouring cards
+  (12 pt between wallet cards, 9 × 6 pt on the compact and sticker grids) so
+  the cards are easier to cut after printing.
+- **Who to print**: one card with **Profile** (opens a bottom sheet listing
+  All profiles plus each profile with its active-member count; the selected
+  member count updates immediately when the profile changes) and **Choose
+  members** (search, checkboxes, **Select all**, **Clear** and a selected
+  count) limiting the preview, PDF, PNG images, print and share to the chosen
+  people. Choices survive searching or switching profile.
+- **Lost a card?** is a collapsed row that expands to the full note; the
+  intro reads "Members scan their card at the door. Anyone without one can be
+  marked by hand."
+- The order on the screen is: intro, Layout, Who to print, Lost a card?,
+  Saving to, Preview cards — with the **Export** button pinned above the
+  bottom navigation beneath a short summary (e.g. "2 members, 1 page") and a
+  file-name caption under the preview. Nothing scrolls underneath the pinned
+  button.
 - **Export PNG images** saves one image per selected member (same card or
   sticker layout as the PDF, 300 DPI) into
   `Exports/JILN_QR_ID_Cards_<date>/` or `Exports/JILN_QR_Stickers_<date>/`,
-  named `01_<Member_Name>.png`, `02_...` in alphabetical order
-- **Choose members** (search, checkboxes, **Select all**, **Clear** and a
-  selected count) limits the preview, PDF, PNG images, print and share to the
-  chosen people. The profile filter narrows the same selection without
-  changing it, so choices survive searching or switching profile.
+  named `01_<Member_Name>.png`, `02_...` in alphabetical order.
 - **Make ID card** on a member's page opens ID cards with only that member
   selected.
-- **Wallet cards:** 3.5 × 2.25 in, 8 per Letter page, navy/gold band with
-  name, profile check(s), and QR. **Stickers:** 2.625 × 1 in, 30 per page,
-  QR + name + profile check(s)
 - The QR encodes only `JILN1:<random token>` — never a name, phone, or
   database id. Regenerating a member's QR (Member detail) invalidates all
   previously printed cards for that member; **Import old QR** saves an old
   card's token back for that member when the backup is lost but the card
-  still exists
+  still exists.
 
 ### Reports
 
-- The Export tab has a **Sheets | Reports | ID cards** switch. Reports are
-  professional, read-only summaries drawn from the same data, with a
-  portrait A4 preview (pinch zoom, page swipe) exactly as they print:
-  - **Monthly Attendance Summary** — KPI tiles, Sunday-by-Sunday table
+- The Export tab's **Reports** section groups the six read-only reports into
+  **Attendance** and **People**:
+  - **Monthly Attendance Summary** — KPI tiles, a Sunday-by-Sunday table
     (present / absent / first-timers / visitors / rate), per-profile
-    breakdown and a present-per-Sunday chart
+    breakdown and a present-per-Sunday chart.
   - **Sunday Service Report** — totals and rate for one Sunday, profile
     breakdown, first-timers & visitors present, and an absentee list with
-    last-attended dates
-  - **Member Roster / Directory** — by profile (or one profile), with age,
-    gender, phone and status; archived members optional
+    last-attended dates.
   - **Attendance Trends** — last 6 or 12 months: average per Sunday, unique
-    attendees, rate, best/lowest month and a trend chart
-  - **Follow-up / Absentee Report** — active members absent for at least
-    2–5 recorded Sundays in a row, with phone numbers (Sundays with no
-    attendance recorded are skipped, not counted as absences)
+    attendees, rate, best/lowest months and a trend chart.
+  - **Overall Attendance Report** — weekly, monthly, yearly, custom range, or
+    a **relative period** (This month, Last month, This year) that always
+    follows today's date. Filters for gathering types (multi-select bottom
+    sheet, including "All types") and guests; period, location, gathering-type
+    and by-type tables plus a chart.
+  - **Member Roster / Directory** (People) — by profile (or one profile,
+    chosen from a bottom sheet), with age, gender, phone and status; archived
+    members optional.
+  - **Follow-up / Absentee Report** (People) — active members absent for at
+    least 2–5 recorded Sundays in a row, with phone numbers (Sundays with no
+    attendance recorded are skipped, not counted as absences).
+- **Accuracy rules**:
+  - Counts and averages include only gatherings with attendance recorded
+    ("Gatherings" and the average ignore a gathering nobody was marked at).
+  - Averages divide by Sundays with attendance recorded ("Sundays covered"
+    counts only Sundays with attendance); attendance rates use members active
+    on the relevant date. "Active" means created on or before that date *or*
+    already having an attendance record then, so a restored member whose
+    attendance predates their `createdAt` counts from their first attended
+    Sunday. A member archived before a date never counts for it.
+  - Monthly Summary: future Sundays show **Upcoming**, past unrecorded
+    Sundays show **No record** — with no absences, rates or chart bars.
+  - Follow-up: with fewer recorded Sundays than the threshold it shows
+    **"Not enough records yet (1 of 3)"** using the real numbers and flags
+    nobody.
+  - Trends: no chart bars for months with no attendance recorded; **Best**
+    and **Lowest** show "—" until two months have records.
+  - Dual checks: FT/VISIT figures count a member carrying that check as
+    primary **or** secondary, while age-band breakdowns use the primary
+    profile — so guest rows can overlap age rows (noted in the reports).
+- **Tables** (preview, print and PDF):
+  - Columns are sized to fit both headers and values (e.g. Attendance in
+    Trends is never cut to "Attenda…").
+  - Text never ends in "…": long text wraps and the row grows instead.
+  - A table too wide for portrait switches the whole report to **A4
+    landscape** (preview, print job and PDF follow), rather than shrinking
+    the text.
+  - Table headers repeat on every page and a row is never split across pages.
+- **Presets** live on the **Overall Attendance Report** only: save the period
+  and filters as a named preset and load it with one tap. Relative periods
+  make a saved preset stay current; custom start/end dates apply only to a
+  custom range. The other report pages remember their **filters** between
+  visits (profile, archived, threshold, months, format, explanations…), but
+  dates always re-open on the **current period**.
+- **File name** is shown once on each setup page — above the pinned Preview
+  and Export buttons — never repeated in the settings cards.
 - Export as **PDF** (built with Android's built-in renderer — what you see
   in preview is what prints) or **CSV** (UTF-8 with BOM, opens cleanly in
   Excel), saved as `JILN_Report_*.pdf/csv` in the same `Exports/` folder.
   Reports can also be **shared** (system share sheet) or **printed**
-  directly from the preview
-- The setup is kept: pressing Back from a preview returns to
-  the exact same setup (month, Sunday, options, format) on every report
-  screen
-- Averages divide by Sundays with attendance recorded; attendance rates
-  use members active on the relevant date. “Active” means created on or
-  before that date *or* already having an attendance record then — so a
-  member whose attendance predates their `createdAt` (restores can do
-  that) counts from their first attended Sunday. A member archived
-  before a date never counts for it
-- Dual checks: FT/VISIT figures count a member carrying that check as
-  primary **or** secondary, while age-band breakdowns use the primary
-  profile — so guest rows can overlap age rows (noted in the reports)
+  directly from the preview.
+- The setup is kept: pressing Back from a preview returns to the exact same
+  setup (month, Sunday, options, format) on every report screen. The
+  Export/Preview buttons stay pinned at the bottom without covering content.
+- **"What the numbers mean"** explains every total and column in plain
+  language. It is a scrollable popup on the preview (reachable to its last
+  line at any text size) and, when "Include explanations in PDF" is on, a
+  final page of the PDF. Definitions are not repeated between sections;
+  Overall defines "Unique people" (merging "Unique"), drops a separate
+  "Period" definition, and speaks of "Guests" and "times someone was marked
+  present".
 
 ### Appearance & accessibility
 
-- **Theme:** Light, Dark, or Follow system (Settings → Appearance)
+- **Theme:** Light, Dark, or Follow system (Settings → Appearance).
 - **App text size:** System / Large / Largest, layered on top of the phone's
-  own font-size setting (combined scale capped at 2.0×)
+  own font-size setting (combined scale capped at 2.0×).
 - **UI size:** Compact / Standard / Large — grows spacing and controls
-  without changing text size
-- **Accent color:** Navy & Gold (default), Royal Blue, Forest Green or
-  Burgundy for buttons and highlights (printed sheets are unchanged)
-- **Bottom bar labels:** Auto (default) shrinks labels like “Attendance” to
+  without changing text size.
+- **Accent color:** eight themes for buttons and highlights — **Navy &
+  Gold** (default), **Royal Blue**, **Forest Green**, **Burgundy**, **Black
+  & White**, **Teal**, **Purple**, **Rose** (printed sheets are unchanged).
+  Every accent has contrast-checked colours in light and dark themes.
+- **Bottom bar labels:** Auto (default) shrinks labels like "Attendance" to
   fit on one line at large font scales instead of wrapping/clipping;
-  Always, or Icons only, are also available
-- A live preview card on the Appearance screen shows a sample row, button,
-  chip and bottom bar at the current settings, with one-tap reset
+  Always, or Icons only, are also available.
+- A live preview at the top of the Appearance screen shows the current
+  theme, accent, text and UI size, separated from the scrolling options
+  below; one-tap reset included.
+- The app shell keeps transitions restrained: screen push/pop and tab
+  cross-fades, animated progress and selection states, and a brand-navy
+  loading backdrop so dark-theme start-up never flashes pale blue.
 
 ### Backup & restore
 
 - Choose any folder on the device with the Android system folder picker —
-  no storage permission is ever requested
+  no storage permission is ever requested. Choosing (or changing) a folder
+  turns auto-backup on.
 - Inside it, the app keeps two subfolders:
-  `Backups/` for human-readable JSON backups
+  `Backups/` for JSON backups
   (`JILN_Backup_YYYY-MM-DD_HHmmss.json`) and `Exports/` for exported sheets
   (`JILN_Attendance_<Month>_<Year>.docx` for monthly and
-  `JILN_Attendance_<Month>_<Year>_Week_<N>.docx` for weekly)
+  `JILN_Attendance_<Month>_<Year>_Week_<N>.docx` for weekly).
 - **Auto-backup frequency** is configurable in Settings:
   **Every change** (a few seconds after any edit, and when you leave the app),
-  **Daily** (first open of each day), or **Weekly** (after 7 days)
-- **Retention** setting keeps the last **3, 5, 10, or 20** backups
-  (**5** by default) and deletes older ones automatically (exports are never
-  deleted)
-- **Back up now** always writes immediately, whatever the schedule
+  **Daily** (first open of each day), or **Weekly** (after 7 days).
+- **Retention** keeps the newest **3, 5, 10, or 20** backups (**5** by
+  default) **plus the newest backup of each day for the last 14 days**, and
+  deletes older ones automatically (exports are never deleted).
+- **Back up now** always writes immediately, whatever the schedule.
+- **Backups & restore** (Settings → Backup → *Backups & restore*) is its own
+  page holding:
+  - **Restore from a backup file** — asks for confirmation first (showing
+    the backup's location, saved date, members and attendance records),
+    saves a **safety backup** of current data before replacing anything, and
+    never deletes the backup file being restored. A password-protected file
+    asks for its password; a wrong password or an invalid file changes
+    nothing.
+  - **Recent backups** — the folder's backups, newest first, restorable in
+    one tap (with the same confirmation and safety backup); backups written
+    by older versions are listed too.
+  - **Share latest backup** — sends the newest backup file through the
+    phone's share menu.
+  - **Password protection** — optional password that encrypts new backups
+    (PBKDF2-HMAC-SHA256 key derivation, AES-256-GCM). There is a warning that
+    a forgotten password cannot be recovered. Older plain-text backups still
+    restore, and encrypted backups prompt for the password when restoring.
 - Each backup also stores your **appearance and backup settings** (theme,
   accent, text size, UI size, tab labels, auto-backup on/off and frequency,
   keep-count) in an optional `settings` block; restoring applies them. The
   chosen folder itself is not stored (Android folder permission is
-  device-specific), and older app versions simply ignore the block
+  device-specific), and older app versions simply ignore the block.
 - Member entries also carry the optional **second profile check** and the
   member's **QR token**, so printed cards keep working after a restore.
   Backups made before QR existed restore cleanly: tokens are issued and
   birthdate profiles derived during restore (v1 backup files are converted
-  on restore; the current format is v2)
-- Restore shows a summary first, saves a safety backup of current data
-  before replacing anything, and still lists backups written by older
-  versions directly in the chosen folder
+  on restore; the current format is v2).
 
 ### Privacy
 
 - **100% offline:** the only permission declared is `CAMERA` (requested at
   runtime, only when QR scanning is used) — no `INTERNET` permission, no
   accounts, no ads, no analytics. Barcode scanning runs on-device with a
-  bundled model; nothing is uploaded
-- Backup files are plain-text JSON and are **not encrypted** — keep the
-  chosen backup folder somewhere safe (for example, copy it to a computer
-  or your own cloud drive)
+  bundled model; nothing is uploaded.
+- Backup files are JSON. Without a password they are plain text — keep the
+  chosen backup folder somewhere safe (for example, copy it to a computer or
+  your own cloud drive). With **Password protection** on, new backups are
+  encrypted with AES-256-GCM and can only be opened with that password.
 
 ## Build from source
 
@@ -290,44 +421,54 @@ versions cannot be installed as updates on phones that already have the app.
 app/src/main/java/ph/jiln/attendance/
 ├── data/     Room database, members/attendance, the phone's location and
 │             gatherings, settings (DataStore), SAF folder access,
-│             JSON backup/restore (v1 + v2), database safety copy,
-│             backup scheduling, version vectors and duplicate detection
+│             JSON backup/restore (v1 + v2) with optional password
+│             encryption (BackupCrypto), retention rules, database safety
+│             copy, backup scheduling, report presets and remembered report
+│             filters, setup rules, version vectors and duplicate detection
 ├── export/   Sheet layout constants, row building, DOCX writer
-│             (injects data into the bundled template), QR card/sticker
-│             PDF renderer and PNG image writer
-├── report/   Report models, builders (per-report and overall), KPI grid,
-│             glossary, painter, PDF + CSV writers
+│             (injects data into the bundled template), text fitting for
+│             sheet cells, QR card/sticker PDF renderer (wallet, compact
+│             30-per-page, stickers) and PNG image writer
+├── report/   Report models, builders (per-report and overall, including
+│             relative periods), KPI grid, glossary, table layout fitting,
+│             painter (wrapping tables, landscape switch), PDF + CSV writers
 └── ui/       Compose screens: setup, home, members, attendance (+ QR
-              scanner), export + preview, QR cards, reports, manage (types),
-              appearance, settings, theme and shared components
+              scanner), export + preview, QR cards, reports (+ glossary
+              dialog), manage (types), appearance, settings, backups, theme,
+              shared preview scaffold and component kit
 app/src/main/assets/   JILN_Attendance_Sheet.docx template + embedded logo
 app/src/test/          Unit tests (see below)
-app/src/androidTest/   Database migration + Android JSON parsing tests
+app/src/androidTest/   Compose UI + rendering checks on a device/emulator
 ```
 
 ## Tests
 
-`app/src/test` covers Sunday/week mapping, age calculation, profile
-suggestions, profile derivation at every age-band boundary (birthdate and
-manual-age auto-select, yearly birthdate rollover, legacy guest migration
-to an optional check, secondary
-sanitization), QR token format/payload/uniqueness and restore-time token
-issuing, dual-check sheet ticking (with single-check output unchanged),
-QR selection/layout/page counts, PNG image file naming, sheet ordering and monthly/weekly member
-filtering (including members added after the selected Sunday), weekly and
-monthly DOCX generation (including multi-page continuation, XML
-well-formedness, the symbol-font check runs, and generated visual-check
-samples), the backup schedule rules (every change / daily / weekly),
-appearance scale and fitted tab-label maths, report building
-(monthly/sunday/roster/trends/follow-up, including members whose attendance
-predates their creation date and dual-check FT/VISIT counting), gatherings,
-roles, guests and promotion, duplicate detection and ID combining, backup v2
-restore, database safety copy, event name lists, overall report builder and
-presets, report headers and file names, report glossary and KPI grid sizing,
+`app/src/test` has **203 unit tests in 28 classes** covering Sunday/week
+mapping, age calculation, profile suggestions, profile derivation at every
+age-band boundary, QR token format/payload/uniqueness and restore-time token
+issuing, dual-check sheet ticking, QR selection/layout geometry and page
+counts, PNG image file naming, sheet ordering and monthly/weekly member
+filtering, weekly and monthly DOCX generation (multi-page continuation, XML
+well-formedness, the symbol-font check runs, long-name wrapping), the backup
+schedule rules, backup retention (newest N plus newest per day for 14 days),
+backup encryption (round trip, wrong password, legacy plain backups),
+appearance scale and fitted tab-label maths, accent contrast in light and
+dark themes, report building (monthly/sunday/roster/trends/follow-up,
+recorded-gathering averages, "Upcoming"/"No record", "Not enough records
+yet", Trends "—" for best/lowest), overall report periods (weekly, monthly,
+yearly, custom, relative this/last month and this year) and presets, report
+headers and file names, report table layout fitting (wrapping rows,
+landscape switch, repeated headers), report glossary and KPI grid sizing,
 glossary dialog sizing, the preview zoom/pan maths, the backup JSON codec,
-setup and restore rules (one location per phone, empty backups skipped),
-ID-card member selection, the ID card's location label and the QR check-in
-decision logic — 165 tests in total.
+setup rules (one location per phone, name trimming, Start-button rule,
+empty backups skipped), remembered report filters, initials with
+generational suffixes, ID-card member selection and layout geometry, the ID
+card's location label and the QR check-in decision logic.
+
+`app/src/androidTest` adds Compose UI and render checks for setup flow and
+insets, report and sheet page rendering (long names, three-digit counts,
+multi-page tables, landscape fallback), the glossary dialog scrolling to its
+last line at large text, location persistence and backup restore round trips.
 
 Run them with `./gradlew testDebugUnitTest` (Windows: `.\gradlew.bat testDebugUnitTest`).
 
@@ -342,4 +483,4 @@ Run them with `./gradlew testDebugUnitTest` (Windows: `.\gradlew.bat testDebugUn
   folder again in Settings.
 - No license file is included: all rights reserved. The bundled church
   template/logo assets belong to Jesus Is Lord Church · Nabua.
-- Developed by Jee.
+- Developed by notXciting.
