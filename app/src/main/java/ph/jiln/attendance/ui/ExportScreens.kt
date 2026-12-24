@@ -172,7 +172,6 @@ fun ExportScreen(
     val mode = selection.mode
     val month = selection.month
     val selectedSunday = selection.sunday
-    var rows by remember { mutableStateOf<List<SheetRow>>(emptyList()) }
     var lastExported by remember { mutableStateOf<String?>(null) }
 
     val sundays = remember(month) { DateUtils.sundaysOf(month) }
@@ -196,6 +195,9 @@ fun ExportScreen(
     } else {
         ExportPeriod.Weekly(weekSunday, locationName, selectedWeeklyGathering)
     }
+    // Seeded from the last loaded rows so returning from Preview keeps the
+    // scroll position while fresh rows load in the background.
+    var rows by remember { mutableStateOf(viewModel.cachedSheetRows(period) ?: emptyList()) }
 
     fun selectMonth(newMonth: YearMonth) {
         onSelectionChange(

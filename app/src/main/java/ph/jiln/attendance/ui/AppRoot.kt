@@ -49,6 +49,7 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -149,6 +150,10 @@ fun AppRoot(viewModel: AppViewModel) {
     var attendanceSelection by remember { mutableStateOf(AttendanceSelection()) }
     var nextNavId by remember { mutableLongStateOf(1L) }
     val backStack = remember { mutableStateListOf(NavEntry(0L, Route.Main, 0)) }
+    // Keeps each screen's saveable state (scroll positions, filters, list
+    // positions) while it is off-screen behind another route or tab, so
+    // going back to a page returns to the same place instead of the top.
+    val screenState = rememberSaveableStateHolder()
     val current = backStack.last()
     val currentRoute = current.route
 
@@ -268,6 +273,7 @@ fun AppRoot(viewModel: AppViewModel) {
                 label = "route",
                 modifier = Modifier.fillMaxSize()
             ) { entry ->
+                screenState.SaveableStateProvider(entry.id) {
                 Box(Modifier.fillMaxSize()) {
                     when (val route = entry.route) {
                         is Route.Main -> {
@@ -279,6 +285,9 @@ fun AppRoot(viewModel: AppViewModel) {
                                 label = "tab",
                                 modifier = Modifier.fillMaxSize()
                             ) { activeTab ->
+                                // Each tab keeps its own scroll position when
+                                // switching tabs or returning from a preview.
+                                screenState.SaveableStateProvider("tab-${activeTab.name}") {
                                 Box(Modifier.fillMaxSize()) {
                                     when (activeTab) {
                                         Tab.HOME -> HomeScreen(
@@ -334,6 +343,7 @@ fun AppRoot(viewModel: AppViewModel) {
                                             onOpenBackups = { push(Route.Backups()) }
                                         )
                                     }
+                                }
                                 }
                             }
                         }
@@ -447,6 +457,7 @@ fun AppRoot(viewModel: AppViewModel) {
                             onBack = { pop() }
                         )
                     }
+                }
                 }
             }
         }

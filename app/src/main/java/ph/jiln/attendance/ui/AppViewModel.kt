@@ -598,8 +598,18 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     suspend fun sheetShareFile(period: ExportPeriod): File? =
         runCatching { withContext(Dispatchers.IO) { repository.writeSheetTempFile(period) } }.getOrNull()
 
+    // Last sheet rows per period, so the Sheets section shows its content
+    // immediately when returning from the preview (keeping the scroll
+    // position instead of clamping to a briefly empty page).
+    private val sheetRowsCache = mutableMapOf<ExportPeriod, List<SheetRow>>()
+
+    fun cachedSheetRows(period: ExportPeriod): List<SheetRow>? =
+        synchronized(sheetRowsCache) { sheetRowsCache[period] }
+
     suspend fun loadSheetRows(period: ExportPeriod): List<SheetRow> =
-        repository.buildSheetRows(period)
+        repository.buildSheetRows(period).also { rows ->
+            synchronized(sheetRowsCache) { sheetRowsCache[period] = rows }
+        }
 
     fun export(period: ExportPeriod, onDone: ((String) -> Unit)? = null) {
         viewModelScope.launch {

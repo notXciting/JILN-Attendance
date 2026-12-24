@@ -81,6 +81,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -118,10 +119,12 @@ fun MembersScreen(
     onAddMember: () -> Unit
 ) {
     val members by viewModel.members.collectAsState()
-    var query by remember { mutableStateOf("") }
-    var profileFilter by remember { mutableStateOf<Profile?>(null) }
-    var showArchived by remember { mutableStateOf(false) }
-    var showGuests by remember { mutableStateOf(false) }
+    // Saveable so the list comes back with the same search, filters and
+    // scroll position after opening a member or another screen.
+    var query by rememberSaveable { mutableStateOf("") }
+    var profileFilter by rememberSaveable { mutableStateOf<Profile?>(null) }
+    var showArchived by rememberSaveable { mutableStateOf(false) }
+    var showGuests by rememberSaveable { mutableStateOf(false) }
 
     val today = remember { LocalDate.now() }
     val visible = remember(members, query, profileFilter, showArchived, showGuests) {
