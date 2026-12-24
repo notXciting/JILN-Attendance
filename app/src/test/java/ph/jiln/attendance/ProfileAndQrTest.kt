@@ -350,7 +350,7 @@ class ProfileAndQrTest {
         assertEquals("1", ftRow[1])    // active via secondary check
         assertEquals("1", ftRow[2])    // attended via secondary check
         assertEquals("1", ftRow[3])    // marks via secondary check
-        assertTrue(monthly.footnotes.any { it.contains("overlap") })
+        assertTrue(monthly.glossary.any { it.meaning.contains("overlap") })
 
         val sunday = ReportBuilder.build(
             ReportSpec(

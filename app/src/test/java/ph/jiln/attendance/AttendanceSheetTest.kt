@@ -387,6 +387,27 @@ class AttendanceSheetTest {
     }
 
     @Test
+    fun longNamesAreWrappedNotTruncatedInDocx() {
+        // 70+ character name: the full text stays in the document and the row
+        // is allowed to grow (atLeast) instead of clipping the second line.
+        val longName = "Bartholomew Maximilian Fernandez-Dela Cruz Villanueva y Santos de los Reyes"
+        val members = listOf(
+            member(1, longName, Profile.M, manualAge = 40, phone = "+63 917 123 4567 local 890", createdAt = 0L),
+            member(2, "Ana Reyes", Profile.W, manualAge = 34, createdAt = 0L)
+        )
+        val attendance = listOf(LegacyAttendance(personUuid = "person-1", dateEpochDay = LocalDate.of(2026, 12, 6).toEpochDay()))
+        val period = ExportPeriod.Monthly(YearMonth.of(2026, 12))
+        val rows = AttendanceSheetBuilder.buildRows(members, attendance, period)
+        val docx = DocxWriter.write(templateBytes(), period, AttendanceSheetBuilder.chunkPages(rows))
+        val xml = readDocumentXml(docx)
+        assertTrue("full long name must be present", xml.contains(longName))
+        assertFalse("no ellipsis truncation", xml.contains(longName.take(93) + "…"))
+        assertTrue("wrapped rows may grow", xml.contains("<w:trHeight w:hRule=\"atLeast\" w:val=\"350\"/>"))
+        assertFalse("no exact-height data rows remain", xml.contains("<w:trHeight w:hRule=\"exact\" w:val=\"350\"/>"))
+        // The full phone number is kept too (Word wraps it in the 1900-twip cell).
+        assertTrue(xml.contains("+63 917 123 4567 local 890"))
+    }
+    @Test
     fun generatesSampleDocxFileForVisualCheck() {
         // Deterministic sample used for the Word visual comparison step.
         val names = listOf(

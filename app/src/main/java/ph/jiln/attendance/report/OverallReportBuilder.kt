@@ -182,11 +182,7 @@ object OverallReportBuilder {
             subtitle = "${DateUtils.formatShort(start)} – ${DateUtils.formatShort(end)} · $filterParts",
             generatedAtMillis = generatedAtMillis,
             sections = sections,
-            footnotes = listOf(
-                "Total attendance counts attendance marks; unique people counts distinct people in the selected range.",
-                "Gatherings counts only gatherings with attendance recorded; the average divides total attendance by that count.",
-                if (spec.includeGuests) "Guests are included in total attendance and unique people." else "Guests are excluded; enable Guests included to count them."
-            ),
+            footnotes = emptyList(),
             glossary = ReportBuilder.overallGlossary(spec),
             includeGlossary = spec.includeGlossary,
             locationLabel = locationLabel

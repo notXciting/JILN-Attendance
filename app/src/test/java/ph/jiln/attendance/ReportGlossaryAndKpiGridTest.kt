@@ -41,6 +41,9 @@ class ReportGlossaryAndKpiGridTest {
         members, attendance, today = today, generatedAtMillis = 0L
     )
 
+    /** KPI labels deliberately left without a definition ("Period" was removed on request). */
+    private val undefinedKpiLabels = setOf("Period")
+
     @Test
     fun `glossary explains every KPI label in every report kind`() {
         for (kind in ReportKind.entries) {
@@ -48,9 +51,40 @@ class ReportGlossaryAndKpiGridTest {
             val terms = doc.glossary.map { it.term }.toSet()
             val kpiLabels = doc.sections.filterIsInstance<KpiSection>()
                 .flatMap { it.items }.map { it.label }
+                .filterNot { it in undefinedKpiLabels }
             assertTrue("$kind missing glossary for KPI labels: ${kpiLabels - terms}", terms.containsAll(kpiLabels))
             assertTrue("$kind glossary meanings must not be blank", doc.glossary.all { it.meaning.isNotBlank() })
         }
+    }
+
+    @Test
+    fun `glossary has no duplicate terms and uses the plain wording`() {
+        for (kind in ReportKind.entries) {
+            val doc = build(kind)
+            val terms = doc.glossary.map { it.term }
+            assertEquals("$kind has duplicate glossary terms: $terms", terms.size, terms.toSet().size)
+            for (entry in doc.glossary) {
+                assertFalse("$kind still says attendance mark: ${entry.meaning}", entry.meaning.contains("attendance mark", ignoreCase = true))
+                assertFalse("$kind still says Guest-status: ${entry.meaning}", entry.meaning.contains("Guest-status", ignoreCase = true))
+            }
+            for (footnote in doc.footnotes) {
+                assertFalse("$kind note still says attendance mark: $footnote", footnote.contains("attendance mark", ignoreCase = true))
+                assertFalse("$kind note still says Guest-status: $footnote", footnote.contains("Guest-status", ignoreCase = true))
+            }
+        }
+        // Definitions that only repeated another entry were merged or removed.
+        val overall = build(ReportKind.OVERALL).glossary.map { it.term }
+        assertFalse("Period definition should be removed", "Period" in overall)
+        assertFalse("Unique merges into Unique people", "Unique" in overall)
+        assertTrue("Unique people" in overall)
+        val monthly = build(ReportKind.MONTHLY_SUMMARY).glossary.map { it.term }
+        assertFalse("Active row note merged into Active members", "Active" in monthly)
+        assertFalse("Attended merged into Unique attendees", "Attended" in monthly)
+        assertFalse("Attendances merged into Total attendances", "Attendances" in monthly)
+        val sunday = build(ReportKind.SUNDAY_SERVICE).glossary.map { it.term }
+        assertFalse("Sunday Active merged", "Active" in sunday)
+        assertFalse("Sunday Rate merged", "Rate" in sunday)
+        assertTrue("Attendance rate" in sunday)
     }
 
     @Test
@@ -61,7 +95,7 @@ class ReportGlossaryAndKpiGridTest {
         assertTrue(monthlyHeaders.contains("Attendances"))
         assertFalse(monthlyHeaders.contains("Marks"))
         val monthlyTerms = monthly.glossary.map { it.term }.toSet()
-        assertTrue(monthlyTerms.containsAll(listOf("Present", "Absent", "Attendances", "Share", "Attended")))
+        assertTrue(monthlyTerms.containsAll(listOf("Present", "Absent", "Total attendances", "Share", "Unique attendees")))
 
         val trends = build(ReportKind.TRENDS)
         val trendsHeaders = trends.sections.filterIsInstance<TableSection>().flatMap { it.headers }

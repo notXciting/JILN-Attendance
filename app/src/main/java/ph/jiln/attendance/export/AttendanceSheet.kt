@@ -265,6 +265,17 @@ object DocxWriter {
         var dataTemplateOdd = templateRows[2]   // white data row
         var dataTemplateEven = templateRows[3]  // shaded data row
 
+        // Data rows keep their 17.5 pt height for short text but may grow
+        // when a wrapped name needs a second line, so nothing is clipped.
+        dataTemplateOdd = dataTemplateOdd.replace(
+            "<w:trHeight w:hRule=\"exact\" w:val=\"350\"/>",
+            "<w:trHeight w:hRule=\"atLeast\" w:val=\"350\"/>"
+        )
+        dataTemplateEven = dataTemplateEven.replace(
+            "<w:trHeight w:hRule=\"exact\" w:val=\"350\"/>",
+            "<w:trHeight w:hRule=\"atLeast\" w:val=\"350\"/>"
+        )
+
         if (period is ExportPeriod.Weekly) {
             headerRow1 = setRowCellText(
                 headerRow1, 2, WEEKLY_ATTENDANCE_HEADER,
@@ -490,14 +501,16 @@ object DocxWriter {
     }
 
     private fun shrinkName(name: String): Pair<String, Int> {
-        // Tiers scaled to the wider NAME column (5100 twips).
+        // Tiers scaled to the wider NAME column (5100 twips). Long names are
+        // never truncated: they shrink to the smallest tier and Word wraps
+        // them inside the cell (see the atLeast row height in buildDocument).
         val trimmed = name.trim()
         return when {
             trimmed.length <= 44 -> trimmed to 22
             trimmed.length <= 61 -> trimmed to 19
             trimmed.length <= 77 -> trimmed to 17
             trimmed.length <= 94 -> trimmed to 15
-            else -> (trimmed.take(93) + "…") to 15
+            else -> trimmed to 15
         }
     }
 

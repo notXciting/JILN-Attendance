@@ -86,20 +86,17 @@ object ReportBuilder {
 
     /** Shared explanations for the Overall report (full and fallback builders). */
     internal fun overallGlossary(spec: ReportSpec): List<GlossaryEntry> = listOf(
-        GlossaryEntry("Total attendance", "Every attendance mark in the selected period and filters. One person attending several gatherings counts once for each gathering."),
-        GlossaryEntry("Unique people", "How many different people were marked at least once in the period and filters. Attending many gatherings still counts as one person here."),
+        GlossaryEntry("Total attendance", "Every time someone was marked present in the selected period and filters. One person attending several gatherings counts once for each gathering."),
+        GlossaryEntry("Unique people", "How many different people were marked at least once in the period and filters. Attending many gatherings still counts as one person here. In the location and type tables it counts the different people inside that row."),
         GlossaryEntry("Gatherings", "How many gatherings in the period and filters have attendance recorded. Gatherings with no attendance recorded are not counted."),
-        GlossaryEntry("Period", "The date range covered by this report."),
         GlossaryEntry("Average per gathering", "Total attendance divided by the number of gatherings that have attendance recorded."),
-        GlossaryEntry("Attendance", "Attendance marks counted inside that row's period, location or type."),
-        GlossaryEntry("Unique", "Different people counted inside that row — the row version of “Unique people”."),
+        GlossaryEntry("Attendance", "Times someone was marked present inside that row's period, location or type."),
         GlossaryEntry(
             "Guests",
-            if (spec.includeGuests) "Guest-status people are included in these numbers."
-            else "Guest-status people are excluded; turn on “Include guests” in the report setup to count them."
+            if (spec.includeGuests) "Guests are included in these numbers."
+            else "Guests are excluded; turn on “Include guests” in the report setup to count them."
         )
     )
-
     // ---------- shared helpers ----------
 
     /** Location scope words for this spec (resolved by UI/repository; defaults otherwise). */
@@ -346,27 +343,21 @@ object ReportBuilder {
             },
             footnotes = listOf(
                 "Averages divide by Sundays with attendance recorded ($takenSundays of ${sundays.size}).",
-                "Sundays with nothing recorded show “No record” (past) or “Upcoming” (future) and are left out of absences, rates and the chart.",
-                "Active members are counted as of ${DateUtils.formatShort(monthEnd)}; the rate uses each recorded Sunday's own active members.",
-                "FT/VISIT counts include members whose age profile is also counted in M/W/YA/KKB/KIDS above, so profile rows can overlap."
+                "Active members are counted as of ${DateUtils.formatShort(monthEnd)}; the rate uses each recorded Sunday's own active members."
             ),
             glossary = buildList {
-                add(GlossaryEntry("Active members", "Non-guest members active as of the end of this month: created on or before month end (or already attending by then) and not archived before it."))
-                add(GlossaryEntry("Unique attendees", "How many different members of this location were marked present at least once this month. Attending every Sunday still counts as one person here."))
-                add(GlossaryEntry("Total attendances", "Every present mark by this location's members this month, counted per Sunday: one person attending 4 Sundays counts 4 times."))
+                add(GlossaryEntry("Active members", "Non-guest members active as of the end of this month: created on or before month end (or already attending by then) and not archived before it. In the By profile table, age-band rows count the primary profile only; FT/VISIT rows count that check anywhere, so rows can overlap."))
+                add(GlossaryEntry("Unique attendees", "How many different members of this location were marked present at least once this month. Attending every Sunday still counts as one person here. In the By profile table, Attended counts the different people of that profile."))
+                add(GlossaryEntry("Total attendances", "Every time someone was marked present this month, counted per Sunday: one person attending 4 Sundays counts 4 times. In the By profile table, Attendances counts the times for that profile."))
                 add(GlossaryEntry("Avg per Sunday", "Total attendances divided by the Sundays that have attendance recorded. Sundays with no one marked are left out entirely."))
-                add(GlossaryEntry("Sundays recorded", "Sundays in this month with at least one attendance mark at this location, out of all Sundays in the month."))
+                add(GlossaryEntry("Sundays recorded", "Sundays in this month with at least one time someone was marked present at this location, out of all Sundays in the month."))
                 add(GlossaryEntry("Attendance rate", "Present divided by Active members, using the same members on the same recorded Sundays. Never more than 100%."))
                 add(GlossaryEntry("Present", "Members of this location marked present on that Sunday. “No record” means no attendance was taken that day (it is not counted as absences); “Upcoming” means the Sunday is still in the future."))
-                add(GlossaryEntry("Absent", "Members of this location active that Sunday with no attendance mark. Only Sundays with attendance recorded have absences; “No record” and “Upcoming” days show “—” instead."))
+                add(GlossaryEntry("Absent", "Members of this location active that Sunday who were not marked present. Only Sundays with attendance recorded have absences; “No record” and “Upcoming” days show “—” instead."))
                 add(GlossaryEntry("First-timers / Visitors", "People marked present that Sunday whose profile carries the FT (First Timer) or VISIT (Visitor) check, in either profile position."))
-                add(GlossaryEntry("Active", "Members of this profile counted as active (see “Active members”). Age-band rows use the primary profile only; FT/VISIT rows count members carrying that check anywhere, so rows can overlap."))
-                add(GlossaryEntry("Attended", "How many different people of this profile were marked at least once this month."))
-                add(GlossaryEntry("Attendances", "Every present mark for this profile this month, counted per Sunday."))
                 add(GlossaryEntry("Share", "This profile's attendances as a percentage of the month's total attendances."))
                 add(GlossaryEntry("Profile", "The member profile group: M, W, YA, KKB, KIDS by age band, plus FT (First Timer) and VISIT (Visitor) guest checks."))
-            },
-            includeGlossary = spec.includeGlossary,
+            },            includeGlossary = spec.includeGlossary,
             locationLabel = locationLabel(spec)
         )
     }
@@ -506,18 +497,15 @@ object ReportBuilder {
                 )
             },
             footnotes = listOf(
-                "Active members are those created on or before this Sunday and not archived before it; a member with attendance recorded before their creation date (e.g. after a restore) counts from their first attended Sunday.",
-                "FT/VISIT counts include members whose age profile is also counted in M/W/YA/KKB/KIDS, so profile rows can overlap."
+                "Active members are those created on or before this Sunday and not archived before it; a member with attendance recorded before their creation date (e.g. after a restore) counts from their first attended Sunday."
             ),
             glossary = buildList {
-                add(GlossaryEntry("Active members", "Non-guest members active on this Sunday: created on or before it (or already attending by then) and not archived before it."))
-                add(GlossaryEntry("Present", "Active members of this location marked present this Sunday; guest-status people are listed separately and never counted here."))
-                add(GlossaryEntry("Absent", "Active members of this location with no attendance mark this Sunday — the follow-up list at the bottom."))
-                add(GlossaryEntry("Attendance rate", "Present divided by Active members. Never more than 100%."))
-                add(GlossaryEntry("First-timers present", "People marked present this Sunday carrying the FT (First Timer) check, including guest-status people."))
-                add(GlossaryEntry("Visitors present", "People marked present this Sunday carrying the VISIT (Visitor) check, including guest-status people."))
-                add(GlossaryEntry("Active", "Members of this profile active on this Sunday. Age-band rows use the primary profile only; FT/VISIT rows count members carrying that check anywhere, so rows can overlap."))
-                add(GlossaryEntry("Rate", "Present divided by the profile's active members, for that row."))
+                add(GlossaryEntry("Active members", "Non-guest members active on this Sunday: created on or before it (or already attending by then) and not archived before it. In the profile table, age-band rows use the primary profile only; FT/VISIT rows count that check anywhere, so rows can overlap."))
+                add(GlossaryEntry("Present", "Active members of this location marked present this Sunday; Guests are listed separately and never counted here."))
+                add(GlossaryEntry("Absent", "Active members of this location who were not marked present this Sunday — the follow-up list at the bottom."))
+                add(GlossaryEntry("Attendance rate", "Present divided by Active members, for each row. Never more than 100%."))
+                add(GlossaryEntry("First-timers present", "People marked present this Sunday carrying the FT (First Timer) check, including Guests."))
+                add(GlossaryEntry("Visitors present", "People marked present this Sunday carrying the VISIT (Visitor) check, including Guests."))
                 add(GlossaryEntry("Last attended", "The most recent gathering before this one that the member was marked present; “Never” if there is none."))
                 add(GlossaryEntry("Cellphone", "The member's phone number on file, shown for follow-up calls; “—” means none recorded."))
             },
@@ -697,7 +685,7 @@ object ReportBuilder {
                             s.rate
                         )
                     },
-                    columnWeights = listOf(1.5f, 1.15f, 0.85f, 1f, 1.05f, 1.35f),
+                    columnWeights = listOf(1.2f, 1.05f, 1.1f, 1.05f, 1.1f, 1.3f),
                     aligns = listOf(
                         CellAlign.LEFT, CellAlign.CENTER, CellAlign.CENTER,
                         CellAlign.CENTER, CellAlign.CENTER, CellAlign.CENTER
@@ -705,7 +693,6 @@ object ReportBuilder {
                 )
             ),
             footnotes = listOf(
-                "Rate uses the same members on the same recorded Sundays: Present divided by active members.",
                 "Months with no recorded Sunday show “—” for the average and have no bar in the chart."
             ),
             glossary = listOf(
@@ -713,9 +700,9 @@ object ReportBuilder {
                 GlossaryEntry("Latest month avg", "Average attendance per recorded Sunday in the most recent month of the range; “—” when that month has no recorded Sunday."),
                 GlossaryEntry("Best month", "The month with the highest average attendance per recorded Sunday, with that average. Shows “—” until at least two months have attendance recorded."),
                 GlossaryEntry("Lowest recorded month", "The month with the lowest average among months that have at least one recorded Sunday, with that average. Shows “—” until at least two months have attendance recorded."),
-                GlossaryEntry("Sundays", "Sundays in that month with at least one attendance mark at this location. Averages ignore Sundays with no marks."),
-                GlossaryEntry("Attendance", "Every attendance record that month by this location's members, counted per Sunday: one person attending 4 Sundays counts 4 times."),
-                GlossaryEntry("Avg / Sunday", "That month's marks divided by its recorded Sundays; “—” when no Sunday was recorded."),
+                GlossaryEntry("Sundays", "Sundays in that month with at least one time someone was marked present at this location. Averages ignore Sundays with no record."),
+                GlossaryEntry("Attendance", "Every time someone was marked present that month by this location's members, counted per Sunday: one person attending 4 Sundays counts 4 times."),
+                GlossaryEntry("Avg / Sunday", "That month's attendance divided by its recorded Sundays; “—” when no Sunday was recorded."),
                 GlossaryEntry("Unique people", "How many different members of this location were marked at least once that month."),
                 GlossaryEntry("Attendance rate", "Present divided by Active members, from the same members on the same recorded Sundays. Never more than 100%.")
             ),
@@ -812,16 +799,15 @@ object ReportBuilder {
                 }
             ),
             footnotes = listOf(
-                "Only Sundays with attendance recorded are counted; unrecorded Sundays are skipped, not treated as absences.",
                 "Archived members are excluded. “Never” means the member has no attendance record on or before the as-of date."
             ),
             glossary = listOf(
-                GlossaryEntry("Recorded Sundays considered", "Sundays up to the as-of date that have at least one attendance mark anywhere. Only these Sundays can count as “missed”. When there are fewer recorded Sundays than the threshold, no member can be flagged yet and the report says “Not enough records yet”."),
+                GlossaryEntry("Recorded Sundays considered", "Sundays up to the as-of date that have at least one time someone was marked present anywhere. Only these Sundays can count as “missed”. When there are fewer recorded Sundays than the threshold, no member can be flagged yet and the report says “Not enough records yet”."),
                 GlossaryEntry("Members flagged", "Active, non-guest members whose current absence streak (below) reaches the threshold — the follow-up call list. Zero until enough Sundays are recorded."),
                 GlossaryEntry("Absence threshold", "The streak length a member must reach to be flagged: absent for this many recorded Sundays in a row."),
                 GlossaryEntry("As of", "The date this report counts up to. Sundays after it are ignored."),
                 GlossaryEntry("Missed in a row", "Consecutive recorded Sundays, counting backward from the as-of date, that the member was not marked present. Sundays before the member joined don't count, and an unrecorded Sunday is skipped rather than counted."),
-                GlossaryEntry("Last attended", "The member's most recent mark on or before the as-of date, or “Never” when they have none."),
+                GlossaryEntry("Last attended", "The member's most recent time marked present on or before the as-of date, or “Never” when they have none."),
                 GlossaryEntry("Cellphone", "The member's phone number on file, for follow-up calls; “—” means none recorded.")
             ),
             includeGlossary = spec.includeGlossary,

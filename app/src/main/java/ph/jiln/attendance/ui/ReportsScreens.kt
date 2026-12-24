@@ -537,8 +537,8 @@ fun ReportSetupScreen(
                     kind == ReportKind.TRENDS || kind == ReportKind.OVERALL
                 Text(
                     if (state.format == ReportFormat.PDF) {
-                        if (reportHasCharts) "PDF prints exactly like the preview (portrait A4, charts included)."
-                        else "PDF prints exactly like the preview (portrait A4)."
+                        if (reportHasCharts) "PDF prints exactly like the preview (A4, charts included)."
+                        else "PDF prints exactly like the preview (A4)."
                     } else {
                         "CSV contains the report's main table for Excel or Google Sheets."
                     },
@@ -836,7 +836,7 @@ fun ReportSetupScreen(
     }
 }
 // ---------------------------------------------------------------------------
-// Report preview (portrait A4, pinch zoom, page swipe) + share / print / export
+// Report preview (A4, portrait or landscape; pinch zoom, page swipe) + share / print / export
 // ---------------------------------------------------------------------------
 
 @Composable
@@ -870,8 +870,8 @@ fun ReportPreviewScreen(
         onBack = onBack,
         pageCount = pageCount,
         pagerState = pagerState,
-        pageWidth = ReportPainter.PAGE_WIDTH,
-        pageHeight = ReportPainter.PAGE_HEIGHT,
+        pageWidth = painter?.pageWidth ?: ReportPainter.PAGE_WIDTH,
+        pageHeight = painter?.pageHeight ?: ReportPainter.PAGE_HEIGHT,
         showLoading = painter == null || currentDocument == null,
         topActions = {
             IconButton(
@@ -882,7 +882,13 @@ fun ReportPreviewScreen(
                             spec.fileName(ReportFormat.PDF),
                             ReportPrintAdapter(currentDocument, logoBitmap),
                             PrintAttributes.Builder()
-                                .setMediaSize(PrintAttributes.MediaSize.ISO_A4)
+                                .setMediaSize(
+                                    if (ReportPainter(currentDocument, logoBitmap).isLandscape) {
+                                        PrintAttributes.MediaSize.ISO_A4.asLandscape()
+                                    } else {
+                                        PrintAttributes.MediaSize.ISO_A4
+                                    }
+                                )
                                 .setColorMode(PrintAttributes.COLOR_MODE_COLOR)
                                 .setMinMargins(PrintAttributes.Margins.NO_MARGINS)
                                 .build()
@@ -963,7 +969,7 @@ fun ReportPreviewScreen(
         val activePainter = painter
         if (activePainter != null) {
             Canvas(Modifier.fillMaxSize()) {
-                val scale = size.width / ReportPainter.PAGE_WIDTH
+                val scale = size.width / activePainter.pageWidth
                 withTransform({ scale(scale, scale, Offset.Zero) }) {
                     activePainter.drawPage(drawContext.canvas.nativeCanvas, page)
                 }
@@ -972,85 +978,7 @@ fun ReportPreviewScreen(
     }
 
     if (showGlossary && currentDocument != null) {
-        val doc = currentDocument
-        Dialog(
-            onDismissRequest = { showGlossary = false },
-            properties = DialogProperties(usePlatformDefaultWidth = false)
-        ) {
-            BoxWithConstraints(
-                modifier = Modifier.fillMaxSize(),
-                contentAlignment = Alignment.Center
-            ) {
-                Surface(
-                    modifier = Modifier
-                        .width(GlossaryDialogSizing.widthDp(maxWidth.value).dp)
-                        .heightIn(max = GlossaryDialogSizing.maxHeightDp(maxHeight.value).dp),
-                    shape = RoundedCornerShape(28.dp),
-                    color = MaterialTheme.colorScheme.surface,
-                    tonalElevation = 6.dp
-                ) {
-                    Column(modifier = Modifier.heightIn(max = GlossaryDialogSizing.maxHeightDp(maxHeight.value).dp)) {
-                        Text(
-                            "What the numbers mean",
-                            style = MaterialTheme.typography.titleLarge,
-                            modifier = Modifier.padding(start = 24.dp, end = 24.dp, top = 24.dp, bottom = 16.dp)
-                        )
-                        HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.5f))
-                        Column(
-                            modifier = Modifier
-                                .weight(1f, fill = false)
-                                .verticalScroll(rememberScrollState())
-                                .padding(horizontal = 24.dp, vertical = 16.dp),
-                            verticalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            for (entry in doc.glossary) {
-                                Column {
-                                    Text(entry.term, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-                                    Text(
-                                        entry.meaning,
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-                            }
-                            if (doc.footnotes.isNotEmpty()) {
-                                Text(
-                                    "Notes",
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.primary
-                                )
-                                for (footnote in doc.footnotes) {
-                                    Text(
-                                        "•  $footnote",
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-                            }
-                            Text(
-                                if (doc.includeGlossary) {
-                                    "These explanations are included at the end of the PDF."
-                                } else {
-                                    "Tip: turn on “Include explanations in PDF” in the report setup to print these explanations with the report."
-                                },
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                        HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.5f))
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 12.dp, vertical = 8.dp),
-                            horizontalArrangement = Arrangement.End
-                        ) {
-                            TextButton(onClick = { showGlossary = false }) { Text("Close") }
-                        }
-                    }
-                }
-            }
-        }
+        ReportGlossaryDialog(document = currentDocument, onDismiss = { showGlossary = false })
     }
 }
 
