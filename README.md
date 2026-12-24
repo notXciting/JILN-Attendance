@@ -17,40 +17,6 @@ phones.
 - Latest release: **v3.2.0** (`versionCode 12`; see [Releases](https://github.com/notXciting/JILN-Attendance/releases))
 - Minimum Android: 8.0 (API 26)
 
-## What's new in v3.2.0
-
-- **One location per phone** — phone-to-phone sync is removed; each phone keeps its own data, and backups are how data moves between phones.
-- **First-run setup** — choose the folder, type this phone's location name or restore a backup; the location can be renamed later in Settings. Restoring backups made at other locations and QR check-in on a fresh install are fixed.
-- **Present-only attendance** — Serving is removed from attendance, reports and exports; every mark counts as present.
-- **Simpler member cards in Attendance** — the Present button is gone; tap any member card to mark or unmark them. A themed check badge on the right shows who is present.
-- **Import old QR code** — on Member detail, next to Regenerate QR, scan an old printed card with the camera or pick an image of it. After you confirm, the old token is saved for that member and the old card works again. Codes that belong to another member are blocked; the current QR code keeps working.
-- **ID cards** — choose exactly which members to include, and print the location name on each card. Renaming the location does not break printed QR cards.
-- **Appearance** — the live preview is pinned at the top, so it stays visible while you change the settings below it.
-- **Backups** — keep the last **5** backups by default (was 20); the restore button is now labelled "Restore from a backup file".
-- **Member details** — the phone number now lines up with the other detail values, with the call button at the right edge.
-
-## What's new in v3.1.0
-
-- **Tested database migrations** — Room schemas are exported and the 1→2→3 upgrade is checked by a migration test on a real old database; the pre-migration safety copy is unit-tested.
-- **Backup and sync safety** — backup JSON is unit-tested (v1 conversion, v2 round trip); optional fields no longer become the string "null" on Android; a sync import writes a safety backup first when a folder is set, and the import dialog names each conflicting person with the field values that are kept or lost.
-- **Folder health** — Settings shows when the backup folder is no longer accessible, with a Check-folder button; backups are ordered by the timestamp in their file name when a provider reports no modification time.
-- **Correct report numbers** — reports are scoped to the selected location's members (no home location counts under Main Church), guests stay out of member figures, Present and Absent always add up, and rates use the same members on the same recorded Sundays.
-- **Attendance flow** — opening a gathering from Home or Gatherings keeps its location and date; Team phones start on their assigned location; a manual location pick persists; Mark all skips guests; guests are badged; bulk marks write the version counter once.
-- **Members & accessibility** — Convert to regular member clears guest status, the delete dialog describes what really happens, Present buttons are 48dp, and chips announce their selected state.
-
-## What's new in v3.0.0
-
-- **Locations & gathering types** — editable Main Church + extension locations (Topas Sogod, Sto. Domingo, Dolorosa) and gathering types. Gatherings have type, location, date, time and title; several can share a day.
-- **Gathering-centric attendance with roles** — choose location and gathering; mark Attendee or Serving. Serving team members are excluded from default headcounts.
-- **People status & guests** — Member/Guest status separate from FT/VISIT. Guests quick-added at any gathering are excluded from member lists, roster and absentee reports, appear on Sunday sheets under FT/VISIT, and can be promoted without losing history or QR cards.
-- **Offline sync** — send/import sync files via Quick Share or Bluetooth. Version vectors detect concurrent edits; merging never wipes and is idempotent. Deletions are tombstones, duplicate people are flagged for confirmation, and combining redirects old IDs. Team phones must import main data before recording attendance and have an assigned location.
-- **Sheets & reports by location/event** — Sunday DOCX sheets include the location name; event gatherings export Member/Guest name lists (PDF/CSV).
-- **Overall report builder** — weekly, monthly, yearly or custom range with location, gathering-type, guest and serving filters, total attendance + unique people, and savable presets.
-- **Migration safety & backups** — old database is copied automatically before upgrading; backup v2 stores the full schema while version 1 backups still restore. Existing QR tokens remain unchanged.
-- **Reports show their location** — every report header and PDF footer names the selected location (or locations), and file names carry it too: `JILN_Report_Monthly_Summary_Topas_Sogod_December_2026.pdf`. Overall exports use `All_Locations` when unfiltered.
-- **Report explanations & compact KPI tiles** — the gold **?** button on a report preview opens a wide, height-capped "What the numbers mean" dialog explaining every tile and column; turn on **Include explanations in PDF** to print the same page. KPI tiles are smaller, fill each row flush, and headers were renamed for clarity ("Attendances", "Unique people", "Attendance rate").
-- **Single-row filters & clearer Home filter** — location/type/gathering chip rows scroll sideways on one row instead of wrapping; on Home's navy "This Sunday" card the selected location is now a solid gold pill with a check mark.
-
 ## Download & install
 
 1. Download `JILN-Attendance-3.2.0.apk` from the
@@ -59,59 +25,6 @@ phones.
    if prompted). Updates install right over previous versions.
 3. On first launch, choose the folder where backups and exports will be
    saved (or continue without one and choose later in Settings).
-
-## What's new in v2.1.0
-
-- **Age-based profiles with a second check** — when a birthdate **or a
-  manual age** is present, the main profile is derived automatically from
-  age/gender and (with a birthdate) moves when a birthday crosses a band.
-  Age bands are the **Main profile**; **First Timer (FT)** and
-  **Visitor (VISIT)** are optional checks that ride beside any main profile
-- **QR check-in** — every member gets a random QR code (no name/details in
-  the code). Tap **Scan QR** at the bottom-right of Attendance to scan a
-  card at the door: it marks the member present, beeps/vibrates, and shows
-  "Already present" on a repeat scan instead of toggling them off.
-  First-timers, visitors, and forgotten cards still use manual search
-- **Printable ID cards & stickers** — new **ID cards** section in the Export
-  tab prints wallet cards or stickers (Letter PDFs in `Exports/`) with
-  preview, share, and print
-- **ID cards as PNG images** — **Export PNG images** saves one PNG per
-  selected member (same card or sticker layout as the PDF, 300 DPI) into a
-  dated folder under `Exports/`
-- **Easier preview dragging** — one-finger drag now pans sheet, report and
-  ID-card previews at any zoom, with limits that match each page size (so
-  portrait reports and cards pan vertically) while page swiping still
-  works at fit zoom
-- **QR codes survive backups** — each member's random QR token and second
-  profile check are stored in backup JSON. **Regenerate QR** in Member
-  detail retires a lost member's old printed card immediately
-
-## What's new in v2.0.0
-
-- **Reports** — new Report section in the Export tab: Monthly Attendance
-  Summary, Sunday Service Report, Member Roster, Attendance Trends, and
-  Follow-up/Absentee. A4 portrait preview exactly as printed; export PDF
-  (primary) or CSV, plus share and print. Files land in the existing
-  `Exports/` folder
-- **Appearance** — Light / Dark / Follow system, app text size
-  (System / Large / Largest), UI size (Compact / Standard / Large),
-  four accent colors, bottom-bar label styles (Auto / Always / Icons
-  only), a live preview card pinned above the options, and one-tap reset. Large-text clipping is
-  fixed across every screen, including the bottom bar at 2.0×
-- **Better report data** — a member counts from their creation date *or*
-  their first attended Sunday, whichever is earlier (attendance recorded
-  before `createdAt`, e.g. after a restore, still counts); a member
-  archived before a date is still excluded. Sundays with no attendance
-  recorded are skipped for averages/streaks, never counted as absences
-- **Preview in portrait** — the attendance sheet preview stays upright in
-  whatever orientation the phone is in; the exported DOCX remains the
-  original 13 × 8.5 in landscape page
-- **Settings in backups** — appearance and backup options travel inside
-  the backup JSON and are re-applied on restore (the chosen folder stays
-  out; older app versions simply ignore the block)
-- **Polish** — no repeated church name under the report logo, Back from
-  a report preview keeps your month/Sunday/options/format, larger
-  home-screen logo, About shows “Developed by Jee”
 
 ## Features
 
