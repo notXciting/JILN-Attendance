@@ -45,9 +45,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import ph.jiln.attendance.data.AccentTheme
+import ph.jiln.attendance.data.ThemeMode
 import ph.jiln.attendance.data.TabLabelMode
 import ph.jiln.attendance.data.TextSizeOption
-import ph.jiln.attendance.data.ThemeMode
 import ph.jiln.attendance.data.UiSizeOption
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -107,7 +107,7 @@ fun AppearanceScreen(viewModel: AppViewModel, onBack: () -> Unit) {
                             selected = settings.themeMode == mode,
                             onClick = { viewModel.setThemeMode(mode) },
                             label = { Text(mode.label) },
-                            shape = RoundedCornerShape(12.dp)
+                            shape = RoundedCornerShape(JilnTokens.PillPercent)
                         )
                     }
                 }
@@ -129,7 +129,7 @@ fun AppearanceScreen(viewModel: AppViewModel, onBack: () -> Unit) {
                             selected = settings.textSize == option,
                             onClick = { viewModel.setTextSize(option) },
                             label = { Text(option.label) },
-                            shape = RoundedCornerShape(12.dp)
+                            shape = RoundedCornerShape(JilnTokens.PillPercent)
                         )
                     }
                 }
@@ -151,7 +151,7 @@ fun AppearanceScreen(viewModel: AppViewModel, onBack: () -> Unit) {
                             selected = settings.uiSize == option,
                             onClick = { viewModel.setUiSize(option) },
                             label = { Text(option.label) },
-                            shape = RoundedCornerShape(12.dp)
+                            shape = RoundedCornerShape(JilnTokens.PillPercent)
                         )
                     }
                 }
@@ -173,7 +173,15 @@ fun AppearanceScreen(viewModel: AppViewModel, onBack: () -> Unit) {
                             selected = settings.accent == accent,
                             onClick = { viewModel.setAccent(accent) },
                             label = { Text(accent.label) },
-                            shape = RoundedCornerShape(12.dp)
+                            leadingIcon = {
+                                Box(
+                                    Modifier
+                                        .size(14.dp)
+                                        .clip(CircleShape)
+                                        .background(accentSwatch(accent))
+                                )
+                            },
+                            shape = RoundedCornerShape(JilnTokens.PillPercent)
                         )
                     }
                 }
@@ -195,7 +203,7 @@ fun AppearanceScreen(viewModel: AppViewModel, onBack: () -> Unit) {
                             selected = settings.tabLabelMode == mode,
                             onClick = { viewModel.setTabLabelMode(mode) },
                             label = { Text(mode.label) },
-                            shape = RoundedCornerShape(12.dp)
+                            shape = RoundedCornerShape(JilnTokens.PillPercent)
                         )
                     }
                 }
@@ -349,4 +357,12 @@ private fun MiniTab(
             )
         }
     }
+}
+
+
+private fun accentSwatch(accent: AccentTheme): Color = when (accent) {
+    AccentTheme.NAVY_GOLD -> JilnColors.Navy
+    AccentTheme.ROYAL_BLUE -> Color(0xFF1E40AF)
+    AccentTheme.FOREST -> Color(0xFF166534)
+    AccentTheme.BURGUNDY -> Color(0xFF991B1B)
 }

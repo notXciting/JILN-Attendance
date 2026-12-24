@@ -52,6 +52,10 @@ import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -131,7 +135,7 @@ data class ExportSelection(
     val weeklyGatheringUuid: String? = null
 )
 
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
 fun ExportScreen(
     viewModel: AppViewModel,
@@ -222,37 +226,28 @@ fun ExportScreen(
             )
         }
 
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            for (option in ExportSection.entries) {
-                val selected = option == selection.section
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface)
-                        .border(
-                            1.dp,
-                            if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline.copy(alpha = 0.6f),
-                            RoundedCornerShape(14.dp)
+        SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+            ExportSection.entries.forEachIndexed { index, option ->
+                SegmentedButton(
+                    selected = option == selection.section,
+                    onClick = { onSelectionChange(selection.copy(section = option)) },
+                    shape = SegmentedButtonDefaults.itemShape(index = index, count = ExportSection.entries.size),
+                    colors = SegmentedButtonDefaults.colors(
+                        activeContainerColor = MaterialTheme.colorScheme.primary,
+                        activeContentColor = MaterialTheme.colorScheme.onPrimary,
+                        inactiveContainerColor = MaterialTheme.colorScheme.surface,
+                        inactiveContentColor = MaterialTheme.colorScheme.primary
+                    ),
+                    icon = {},
+                    label = {
+                        Text(
+                            option.label,
+                            style = MaterialTheme.typography.labelLarge,
+                            maxLines = 1,
+                            softWrap = false
                         )
-                        .clickable { onSelectionChange(selection.copy(section = option)) }
-                        .padding(vertical = 12.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        option.label,
-                        // Three segments share the width; step down a size so
-                        // labels stay on one line even at large text scales.
-                        style = MaterialTheme.typography.labelMedium,
-                        color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.primary,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                        softWrap = false
-                    )
-                }
+                    }
+                )
             }
         }
 
@@ -271,33 +266,21 @@ fun ExportScreen(
             }
             else -> {
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                for (option in ExportMode.entries) {
-                    val selected = option == mode
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface)
-                            .border(
-                                1.dp,
-                                if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline.copy(alpha = 0.6f),
-                                RoundedCornerShape(14.dp)
-                            )
-                            .clickable { onSelectionChange(selection.copy(mode = option)) }
-                            .padding(vertical = 12.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            option.label,
-                            style = MaterialTheme.typography.labelLarge,
-                            color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.primary,
-                            fontWeight = FontWeight.Bold
-                        )
-                    }
+            SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                ExportMode.entries.forEachIndexed { index, option ->
+                    SegmentedButton(
+                        selected = option == mode,
+                        onClick = { onSelectionChange(selection.copy(mode = option)) },
+                        shape = SegmentedButtonDefaults.itemShape(index = index, count = ExportMode.entries.size),
+                        colors = SegmentedButtonDefaults.colors(
+                            activeContainerColor = MaterialTheme.colorScheme.primary,
+                            activeContentColor = MaterialTheme.colorScheme.onPrimary,
+                            inactiveContainerColor = MaterialTheme.colorScheme.surface,
+                            inactiveContentColor = MaterialTheme.colorScheme.primary
+                        ),
+                        icon = {},
+                        label = { Text(option.label, style = MaterialTheme.typography.labelLarge) }
+                    )
                 }
             }
 
@@ -366,121 +349,94 @@ fun ExportScreen(
                         }
                     }
                 }
-                FlowRow(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text("${rows.size} members", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold)
-                    Text("$pages page${if (pages == 1) "" else "s"}", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold)
-                    Text(
-                        if (mode == ExportMode.WEEKLY) "$checkCount present" else "$checkCount Sunday marks",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    StatTile(
+                        value = rows.size.toString(),
+                        label = if (rows.size == 1) "member" else "members",
+                        modifier = Modifier.weight(1f)
+                    )
+                    StatTile(
+                        value = pages.toString(),
+                        label = if (pages == 1) "page" else "pages",
+                        modifier = Modifier.weight(1f)
+                    )
+                    StatTile(
+                        value = checkCount.toString(),
+                        label = if (mode == ExportMode.WEEKLY) "present" else "Sunday marks",
+                        modifier = Modifier.weight(1f)
                     )
                 }
                 if (groupCounts.isNotEmpty()) {
-                    Spacer(Modifier.height(2.dp))
-                    Text("By profile", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                    SectionLabel("By profile")
                     FlowRow(
                         Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         for ((profile, count) in groupCounts) {
-                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                                 ProfileBadge(profile)
-                                Spacer(Modifier.height(3.dp))
-                                Text(count.toString(), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text(count.toString(), style = MaterialTheme.typography.labelMedium.tabular(), color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                         }
                     }
                 }
                 Text(
-                    if (mode == ExportMode.WEEKLY) {
-                        "Only members present on the selected Sunday are listed. Order on the sheet: M, W, YA, KKB, KIDS, FT, VISIT, then alphabetical. 24 members per page; extra members continue on page 2 with the same logo and notes."
-                    } else {
-                        "Only members with at least one Sunday mark in the month are listed. Order on the sheet: M, W, YA, KKB, KIDS, FT, VISIT, then alphabetical. 24 members per page; extra members continue on page 2 with the same logo and notes."
-                    },
+                    if (mode == ExportMode.WEEKLY) "Lists members present on the selected Sunday."
+                    else "Lists members with at least one Sunday mark this month.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
 
             if (!settings.hasFolder) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(20.dp))
-                        .background(MaterialTheme.colorScheme.tertiaryContainer)
-                        .border(1.dp, MaterialTheme.colorScheme.tertiary, RoundedCornerShape(20.dp))
-                        .padding(16.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Icon(Icons.Filled.FolderOpen, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(28.dp))
-                    Spacer(Modifier.width(12.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text("No export folder selected", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
-                        Text(
-                            "Choose the folder where Backups and Exports subfolders will be created.",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
+                StatusBanner(
+                    tone = BannerTone.WARNING,
+                    title = "No export folder selected",
+                    message = "Choose the folder where Backups and Exports subfolders will be created.",
+                    icon = Icons.Filled.FolderOpen,
+                    action = {
+                        TextButton(onClick = onChooseFolder) {
+                            Text("Choose", style = MaterialTheme.typography.labelLarge)
+                        }
                     }
-                    Button(
-                        onClick = onChooseFolder,
-                        shape = RoundedCornerShape(12.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
-                    ) {
-                        Text("Choose", fontWeight = FontWeight.Bold)
-                    }
-                }
+                )
             } else {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(20.dp))
-                        .background(MaterialTheme.colorScheme.surface)
-                        .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.55f), RoundedCornerShape(20.dp))
-                        .padding(16.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Icon(Icons.Filled.FolderOpen, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(28.dp))
-                    Spacer(Modifier.width(12.dp))
-                    Column {
-                        Text("Saving to", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Text(
-                            "${settings.folderName ?: "Selected folder"}/Exports",
-                            style = MaterialTheme.typography.titleMedium,
-                            color = MaterialTheme.colorScheme.onSurface
+                JilnCard {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        IconTile(
+                            icon = Icons.Filled.FolderOpen,
+                            size = 40.dp,
+                            container = MaterialTheme.colorScheme.surfaceVariant,
+                            tint = MaterialTheme.colorScheme.primary
                         )
+                        Spacer(Modifier.width(12.dp))
+                        Column {
+                            Text("Saving to", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(
+                                "${settings.folderName ?: "Selected folder"}/Exports",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                        }
                     }
                 }
             }
 
-            OutlinedButton(
+            JilnSecondaryButton(
+                text = "Preview sheet",
+                icon = Icons.Filled.Visibility,
                 onClick = { onPreview(period) },
-                modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
-                shape = RoundedCornerShape(18.dp)
-            ) {
-                Icon(Icons.Filled.Visibility, contentDescription = null)
-                Spacer(Modifier.width(8.dp))
-                Text("Preview sheet", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
-            }
+                modifier = Modifier.fillMaxWidth()
+            )
 
-            Button(
-                onClick = { viewModel.export(period) { fileName -> lastExported = fileName } },
+            JilnPrimaryButton(
+                text = if (busy) "Exporting…" else "Export DOCX",
+                icon = if (busy) null else Icons.Filled.Description,
                 enabled = !busy,
-                modifier = Modifier.fillMaxWidth().heightIn(min = 58.dp),
-                shape = RoundedCornerShape(18.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
-            ) {
-                if (busy) {
-                    CircularProgressIndicator(Modifier.size(22.dp), color = MaterialTheme.colorScheme.onPrimary, strokeWidth = 2.dp)
-                    Spacer(Modifier.width(10.dp))
-                    Text("Exporting…", fontWeight = FontWeight.Bold)
-                } else {
-                    Icon(Icons.Filled.Share, contentDescription = null)
-                    Spacer(Modifier.width(8.dp))
-                    Text("Export DOCX", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
-                }
-            }
+                onClick = { viewModel.export(period) { fileName -> lastExported = fileName } },
+                modifier = Modifier.fillMaxWidth()
+            )
 
             if (lastExported != null) {
                 Row(
@@ -533,7 +489,6 @@ fun ExportPreviewScreen(
     }
     val pages = remember(rows) { AttendanceSheetBuilder.chunkPages(rows) }
     val pagerState = rememberPagerState(pageCount = { pages.size })
-    val scope = rememberCoroutineScope()
 
     val logoBitmap = remember {
         runCatching {
@@ -543,243 +498,25 @@ fun ExportPreviewScreen(
         }.getOrNull()
     }
 
-    var zoom by remember { mutableFloatStateOf(1f) }
-    var panOffset by remember { mutableStateOf(Offset.Zero) }
-    // Size of the pager viewport in pixels; the paper is fitted inside it.
-    var viewportSize by remember { mutableStateOf(Size.Zero) }
-
-    fun applyZoom(targetZoom: Float, focal: Offset, viewport: Size) {
-        val (newZoom, newPan) = PreviewZoomMath.zoomAround(
-            zoom, panOffset, targetZoom, focal, viewport,
-            PreviewZoomMath.SHEET_PAGE_WIDTH, PreviewZoomMath.SHEET_PAGE_HEIGHT
+    DocumentPreviewScaffold(
+        title = period.fileName,
+        onBack = onBack,
+        pageCount = pages.size,
+        pagerState = pagerState,
+        pageWidth = 936f,
+        pageHeight = 612f
+    ) { page ->
+        val pageRows = pages.getOrElse(page) { emptyList() }
+        val startNumber = page * AttendanceSheetBuilder.ROWS_PER_PAGE + 1
+        SheetCanvas(
+            rows = pageRows,
+            period = period,
+            startNumber = startNumber,
+            logoBitmap = logoBitmap,
+            modifier = Modifier.fillMaxSize()
         )
-        zoom = newZoom
-        panOffset = newPan
-    }
-
-    fun resetZoom() {
-        zoom = 1f
-        panOffset = Offset.Zero
-    }
-
-    LaunchedEffect(pagerState.currentPage) {
-        resetZoom()
-    }
-
-    Column(
-        Modifier
-            .fillMaxSize()
-            .background(Color(0xFF22304D))
-            .windowInsetsPadding(WindowInsets.safeDrawing)
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .background(Color(0xFF22304D))
-                .zIndex(1f)
-                .padding(horizontal = 8.dp, vertical = 4.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            IconButton(onClick = onBack) {
-                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = Color.White)
-            }
-            Text(
-                period.fileName,
-                style = MaterialTheme.typography.titleMedium,
-                color = Color.White,
-                modifier = Modifier.weight(1f),
-                maxLines = 1,
-                softWrap = false,
-                overflow = TextOverflow.Ellipsis
-            )
-            IconButton(
-                onClick = {
-                    val centre = Offset(viewportSize.width / 2f, viewportSize.height / 2f)
-                    applyZoom(zoom / 1.3f, centre, viewportSize)
-                },
-                enabled = zoom > 1.01f
-            ) {
-                Icon(
-                    Icons.Filled.Remove, contentDescription = "Zoom out",
-                    tint = if (zoom > 1.01f) Color.White else Color.Gray
-                )
-            }
-            TextButton(onClick = { resetZoom() }) {
-                Text(
-                    "${(zoom * 100).roundToInt()}%",
-                    color = Color.White,
-                    style = MaterialTheme.typography.bodyMedium
-                )
-            }
-            IconButton(
-                onClick = {
-                    val centre = Offset(viewportSize.width / 2f, viewportSize.height / 2f)
-                    applyZoom(zoom * 1.3f, centre, viewportSize)
-                },
-                enabled = zoom < PreviewZoomMath.MAX_ZOOM - 0.01f
-            ) {
-                Icon(
-                    Icons.Filled.Add, contentDescription = "Zoom in",
-                    tint = if (zoom < PreviewZoomMath.MAX_ZOOM - 0.01f) Color.White else Color.Gray
-                )
-            }
-        }
-
-        // Gestures live on this full-viewport wrapper (not on the paper, whose
-        // touch bounds stay at the unzoomed size): pinch works anywhere on
-        // screen at any zoom, the wrapper clips the scaled paper so it can
-        // never cover the header/footer, and events are only consumed when
-        // zooming/panning so the pager still receives swipes at 100%.
-        Box(
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxWidth()
-                .clipToBounds()
-                .onSizeChanged { viewportSize = Size(it.width.toFloat(), it.height.toFloat()) }
-                .pointerInput(Unit) {
-                    awaitEachGesture {
-                        awaitFirstDown(pass = PointerEventPass.Initial)
-                        var event = awaitPointerEvent(PointerEventPass.Initial)
-                        while (event.changes.any { it.pressed }) {
-                            val viewport = Size(size.width.toFloat(), size.height.toFloat())
-                            val pressedCount = event.changes.count { it.pressed }
-                            val pageW = PreviewZoomMath.SHEET_PAGE_WIDTH
-                            val pageH = PreviewZoomMath.SHEET_PAGE_HEIGHT
-                            if (pressedCount >= 2) {
-                                val zoomChange = event.calculateZoom()
-                                val panChange = event.calculatePan()
-                                if (zoomChange.isFinite() && (zoomChange != 1f || panChange != Offset.Zero)) {
-                                    val centroid = event.calculateCentroid()
-                                    val (newZoom, zoomPan) = PreviewZoomMath.zoomAround(
-                                        zoom, panOffset, zoom * zoomChange, centroid, viewport, pageW, pageH
-                                    )
-                                    zoom = newZoom
-                                    panOffset = PreviewZoomMath.panBy(zoomPan, zoom, panChange, viewport, pageW, pageH)
-                                    event.changes.forEach { it.consume() }
-                                }
-                            } else {
-                                val panChange = event.calculatePan()
-                                if (panChange != Offset.Zero) {
-                                    val newPan = PreviewZoomMath.panBy(panOffset, zoom, panChange, viewport, pageW, pageH)
-                                    if (newPan != panOffset) {
-                                        panOffset = newPan
-                                        event.changes.forEach { it.consume() }
-                                    }
-                                }
-                            }
-                            // At 100% with one finger nothing can move, so we
-                            // consume nothing and HorizontalPager can swipe.
-                            event = awaitPointerEvent(PointerEventPass.Initial)
-                        }
-                    }
-                }
-                .pointerInput(Unit) {
-                    detectTapGestures(
-                        onDoubleTap = { tapOffset ->
-                            val viewport = Size(size.width.toFloat(), size.height.toFloat())
-                            if (zoom > 1.01f) {
-                                resetZoom()
-                            } else {
-                                applyZoom(PreviewZoomMath.DOUBLE_TAP_ZOOM, tapOffset, viewport)
-                            }
-                        }
-                    )
-                }
-        ) {
-            HorizontalPager(
-                state = pagerState,
-                modifier = Modifier.fillMaxSize(),
-                userScrollEnabled = zoom <= 1.01f
-            ) { page ->
-                val pageRows = pages.getOrElse(page) { emptyList() }
-                val startNumber = page * AttendanceSheetBuilder.ROWS_PER_PAGE + 1
-                BoxWithConstraints(
-                    modifier = Modifier.fillMaxSize(),
-                    contentAlignment = Alignment.Center
-                ) {
-                    val availW = maxWidth.value
-                    val availH = maxHeight.value
-                    val fit = minOf(availW / 936f, availH / 612f)
-                    val wDp = (936f * fit).dp
-                    val hDp = (612f * fit).dp
-                    Box(
-                        Modifier
-                            .size(wDp, hDp)
-                            .graphicsLayer {
-                                scaleX = zoom
-                                scaleY = zoom
-                                translationX = panOffset.x
-                                translationY = panOffset.y
-                            }
-                            .background(Color.White, RoundedCornerShape(6.dp))
-                    ) {
-                        SheetCanvas(
-                            rows = pageRows,
-                            period = period,
-                            startNumber = startNumber,
-                            logoBitmap = logoBitmap,
-                            modifier = Modifier.fillMaxSize()
-                        )
-                    }
-                }
-            }
-        }
-
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .background(Color(0xFF22304D))
-                .zIndex(1f)
-                .padding(horizontal = 16.dp, vertical = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            IconButton(
-                onClick = {
-                    scope.launch {
-                        pagerState.animateScrollToPage((pagerState.currentPage - 1).coerceAtLeast(0))
-                    }
-                },
-                enabled = pagerState.currentPage > 0
-            ) {
-                Icon(Icons.Filled.ChevronLeft, contentDescription = "Previous page", tint = if (pagerState.currentPage > 0) Color.White else Color.Gray)
-            }
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    for (i in pages.indices) {
-                        Box(
-                            Modifier
-                                .size(if (i == pagerState.currentPage) 10.dp else 7.dp)
-                                .clip(CircleShape)
-                                .background(if (i == pagerState.currentPage) JilnColors.GoldLight else Color(0xFF8FA3C8))
-                        )
-                    }
-                }
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    "Page ${pagerState.currentPage + 1} of ${pages.size} · " +
-                        if (zoom > 1.01f) "Drag to pan · Double-tap to fit · Page swipe paused"
-                        else "Swipe to change page · Pinch or double-tap to zoom",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = Color(0xFFB8C4D6),
-                    textAlign = TextAlign.Center,
-                    maxLines = 3
-                )
-            }
-            IconButton(
-                onClick = {
-                    scope.launch {
-                        pagerState.animateScrollToPage((pagerState.currentPage + 1).coerceAtMost(pages.lastIndex))
-                    }
-                },
-                enabled = pagerState.currentPage < pages.lastIndex
-            ) {
-                Icon(Icons.Filled.ChevronRight, contentDescription = "Next page", tint = if (pagerState.currentPage < pages.lastIndex) Color.White else Color.Gray)
-            }
-        }
     }
 }
-
 
 
 // ---------------------------------------------------------------------------

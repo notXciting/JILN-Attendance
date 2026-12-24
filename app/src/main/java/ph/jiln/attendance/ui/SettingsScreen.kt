@@ -33,6 +33,7 @@ import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.People
+import androidx.compose.material.icons.filled.Place
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Restore
 import androidx.compose.material3.Button
@@ -145,234 +146,122 @@ fun SettingsScreen(
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
             .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
+        verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         Column {
-            Text("Settings", style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.primary)
+            Text("Settings", style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.onSurface)
             Text(
-                "Backup folder, restore, and app information.",
+                "Appearance, this phone's data, and backups.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
 
-        // Appearance card
-        SettingsCard {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                CardIcon(Icons.Filled.Palette)
-                Spacer(Modifier.width(12.dp))
-                Column(Modifier.weight(1f)) {
-                    Text("Appearance", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
-                    Text(
-                        settings.appearanceSummary,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            }
-            Spacer(Modifier.height(10.dp))
-            Text(
-                "Theme, text size, UI size and accent color. Changes apply right away.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+        // ---- Appearance -----------------------------------------------------
+        SectionLabel("Appearance", Modifier.padding(start = 4.dp, top = 6.dp))
+        JilnCard(padding = 0.dp) {
+            SettingsRow(
+                icon = Icons.Filled.Palette,
+                title = "Theme & text size",
+                subtitle = settings.appearanceSummary,
+                onClick = onOpenAppearance
             )
-            Spacer(Modifier.height(12.dp))
-            OutlinedButton(
-                onClick = onOpenAppearance,
-                modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp),
-                shape = RoundedCornerShape(14.dp)
-            ) {
-                Text("Customize appearance", fontWeight = FontWeight.Bold)
-            }
         }
 
-        // This phone's location (exactly one per phone)
-        SettingsCard {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                CardIcon(Icons.Filled.FolderOpen)
-                Spacer(Modifier.width(12.dp))
-                Column(Modifier.weight(1f)) {
-                    Text("This phone's location", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
-                    Text(
-                        locations.firstOrNull()?.name ?: "Not set up yet",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            }
-            Spacer(Modifier.height(10.dp))
-            Text(
-                "All members, gatherings, sheets and reports on this phone belong to this location.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            Spacer(Modifier.height(12.dp))
-            OutlinedButton(
+        // ---- This phone -----------------------------------------------------
+        SectionLabel("This phone", Modifier.padding(start = 4.dp, top = 6.dp))
+        JilnCard(padding = 0.dp) {
+            SettingsRow(
+                icon = Icons.Filled.Place,
+                title = "Location",
+                subtitle = locations.firstOrNull()?.name ?: "Not set up yet",
                 onClick = {
                     renameText = locations.firstOrNull()?.name.orEmpty()
                     renameError = null
                     showRename = true
-                },
-                modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp),
-                shape = RoundedCornerShape(14.dp)
-            ) { Text("Rename location", fontWeight = FontWeight.Bold) }
-        }
-
-        // Gathering types + gatherings cards
-        SettingsCard {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                CardIcon(Icons.Filled.CalendarMonth)
-                Spacer(Modifier.width(12.dp))
-                Column(Modifier.weight(1f)) {
-                    Text("Gatherings & types", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
-                    Text(
-                        "${gatheringTypes.size} types · ${gatherings.size} gatherings",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
                 }
-            }
-            Spacer(Modifier.height(10.dp))
-            Text(
-                "Sunday services, prayer meetings, tithers night, anniversary, Christmas party and other events. Several gatherings can share one day.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
             )
-            Spacer(Modifier.height(12.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                OutlinedButton(
-                    onClick = onOpenGatheringTypes,
-                    modifier = Modifier.weight(1f).heightIn(min = 50.dp),
-                    shape = RoundedCornerShape(14.dp)
-                ) { Text("Gathering types", fontWeight = FontWeight.Bold) }
-                OutlinedButton(
-                    onClick = onOpenGatherings,
-                    modifier = Modifier.weight(1f).heightIn(min = 50.dp),
-                    shape = RoundedCornerShape(14.dp)
-                ) { Text("Gatherings", fontWeight = FontWeight.Bold) }
-            }
+            SettingsRowDivider()
+            SettingsRow(
+                icon = Icons.Filled.CalendarMonth,
+                title = "Gathering types",
+                subtitle = "${gatheringTypes.size} type${if (gatheringTypes.size == 1) "" else "s"} · Sunday services, events",
+                onClick = onOpenGatheringTypes
+            )
+            SettingsRowDivider()
+            SettingsRow(
+                icon = Icons.Filled.CalendarMonth,
+                title = "Gatherings",
+                subtitle = "${gatherings.size} gathering${if (gatherings.size == 1) "" else "s"}",
+                onClick = onOpenGatherings
+            )
+            SettingsRowDivider()
+            SettingsRow(
+                icon = Icons.Filled.People,
+                title = "Possible duplicates",
+                subtitle = "Combine people with the same name or phone",
+                onClick = { loadDuplicates() }
+            )
         }
 
-        // Duplicate review (kept when phone-to-phone sync was removed)
-        SettingsCard {
+        // ---- Backup folder --------------------------------------------------
+        SectionLabel("Backup", Modifier.padding(start = 4.dp, top = 6.dp))
+        JilnCard {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                CardIcon(Icons.Filled.People)
-                Spacer(Modifier.width(12.dp))
-                Column(Modifier.weight(1f)) {
-                    Text("Possible duplicates", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
-                    Text(
-                        "People with the same name or phone can be combined into one record.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            }
-            Spacer(Modifier.height(12.dp))
-            OutlinedButton(
-                onClick = { loadDuplicates() },
-                modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp),
-                shape = RoundedCornerShape(14.dp)
-            ) { Text("Review possible duplicate people", fontWeight = FontWeight.Bold) }
-        }
-
-        // Backup folder card
-        SettingsCard {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                CardIcon(Icons.Filled.FolderOpen)
+                IconTile(
+                    icon = Icons.Filled.FolderOpen,
+                    container = MaterialTheme.colorScheme.surfaceVariant,
+                    tint = MaterialTheme.colorScheme.primary
+                )
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
                     Text("Backup & export folder", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
                     Text(
                         settings.folderName ?: "No folder selected",
                         style = MaterialTheme.typography.bodyMedium,
-                        color = if (settings.folderName == null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
+                        color = if (settings.folderName == null) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.primary
                     )
                 }
             }
-            Spacer(Modifier.height(8.dp))
-            if (settings.folderName != null) {
-                Text(
-                    "Backups: ${settings.folderName}/Backups",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Text(
-                    "Exports: ${settings.folderName}/Exports",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                if (folderAccess == FolderAccessState.LOST) {
-                    Spacer(Modifier.height(10.dp))
-                    Row(
-                        modifier = Modifier.fillMaxWidth()
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(MaterialTheme.colorScheme.errorContainer)
-                            .padding(12.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(
-                            Icons.Filled.FolderOpen, contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onErrorContainer,
-                            modifier = Modifier.size(20.dp)
-                        )
-                        Spacer(Modifier.width(8.dp))
-                        Column {
-                            Text(
-                                "Folder access lost",
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onErrorContainer
-                            )
-                            Text(
-                                "Backups can't be written until you choose the folder again.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onErrorContainer
-                            )
-                        }
-                    }
-                }
-            } else {
-                Text(
-                    "Backups and exports are kept in separate Backups and Exports subfolders inside the folder you choose.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+            if (settings.folderName != null && folderAccess == FolderAccessState.LOST) {
+                Spacer(Modifier.height(10.dp))
+                StatusBanner(
+                    tone = BannerTone.ERROR,
+                    title = "Folder access lost",
+                    message = "Backups can't be written until you choose the folder again."
                 )
             }
-            Spacer(Modifier.height(6.dp))
+            Spacer(Modifier.height(10.dp))
             Text(
-                backupStatusText(
-                    settings.lastBackupAt, settings.lastBackupFileName, settings.hasFolder,
-                    settings.autoBackupFrequency.label, settings.autoBackup
-                ),
+                "Backups go to ${settings.folderName ?: "the folder you choose"}/Backups; exports go to ${settings.folderName ?: "it"}/Exports.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
-            Spacer(Modifier.height(14.dp))
-            Button(
+            Spacer(Modifier.height(12.dp))
+            JilnPrimaryButton(
+                text = if (settings.hasFolder) "Change folder" else "Choose folder",
+                icon = Icons.Filled.FolderOpen,
                 onClick = onChooseFolder,
-                modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp),
-                shape = RoundedCornerShape(14.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
-            ) {
-                Icon(Icons.Filled.FolderOpen, contentDescription = null)
-                Spacer(Modifier.width(8.dp))
-                Text(if (settings.hasFolder) "Change folder" else "Choose folder", fontWeight = FontWeight.Bold)
-            }
+                modifier = Modifier.fillMaxWidth()
+            )
             if (settings.hasFolder) {
                 Spacer(Modifier.height(8.dp))
-                OutlinedButton(
+                JilnSecondaryButton(
+                    text = "Check folder access",
                     onClick = { refreshTick++; viewModel.checkFolderAccess() },
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
-                    shape = RoundedCornerShape(14.dp)
-                ) { Text("Check folder", fontWeight = FontWeight.Bold) }
+                    modifier = Modifier.fillMaxWidth()
+                )
             }
-            Spacer(Modifier.height(10.dp))
+        }
+
+        // ---- Automatic backup ------------------------------------------------
+        JilnCard {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text("Auto-backup", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
                     Text(
                         if (settings.autoBackup) frequencyHelpText(settings.autoBackupFrequency)
-                        else "Automatic backups are off. You can still tap Back up now any time.",
+                        else "Automatic backups are off. You can still back up any time.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -381,13 +270,13 @@ fun SettingsScreen(
                     checked = settings.autoBackup,
                     onCheckedChange = { viewModel.setAutoBackup(it) },
                     colors = SwitchDefaults.colors(
-                        checkedThumbColor = Color.White,
+                        checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
                         checkedTrackColor = MaterialTheme.colorScheme.primary
                     )
                 )
             }
             Spacer(Modifier.height(12.dp))
-            Text("Frequency", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+            SectionLabel("Frequency")
             Spacer(Modifier.height(6.dp))
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 for (frequency in BackupFrequency.entries) {
@@ -396,12 +285,12 @@ fun SettingsScreen(
                         onClick = { viewModel.setAutoBackupFrequency(frequency) },
                         enabled = settings.autoBackup,
                         label = { Text(frequency.label) },
-                        shape = RoundedCornerShape(12.dp)
+                        shape = RoundedCornerShape(JilnTokens.PillPercent)
                     )
                 }
             }
-            Spacer(Modifier.height(14.dp))
-            Text("Keep recent backups", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+            Spacer(Modifier.height(12.dp))
+            SectionLabel("Keep recent backups")
             Spacer(Modifier.height(6.dp))
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 for (count in listOf(3, 5, 10, 20)) {
@@ -409,7 +298,7 @@ fun SettingsScreen(
                         selected = settings.keepBackups == count,
                         onClick = { if (settings.keepBackups != count) viewModel.setKeepBackups(count) },
                         label = { Text(count.toString()) },
-                        shape = RoundedCornerShape(12.dp)
+                        shape = RoundedCornerShape(JilnTokens.PillPercent)
                     )
                 }
             }
@@ -420,22 +309,13 @@ fun SettingsScreen(
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             Spacer(Modifier.height(12.dp))
-            OutlinedButton(
-                onClick = { viewModel.backupNow { refreshTick++ } },
+            JilnSecondaryButton(
+                text = if (busy) "Backing up…" else "Back up now",
+                icon = if (busy) null else Icons.Filled.Backup,
                 enabled = !busy && settings.hasFolder,
-                modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp),
-                shape = RoundedCornerShape(14.dp)
-            ) {
-                if (busy) {
-                    CircularProgressIndicator(Modifier.size(20.dp), color = MaterialTheme.colorScheme.primary, strokeWidth = 2.dp)
-                    Spacer(Modifier.width(8.dp))
-                    Text("Backing up…", fontWeight = FontWeight.Bold)
-                } else {
-                    Icon(Icons.Filled.Backup, contentDescription = null)
-                    Spacer(Modifier.width(8.dp))
-                    Text("Back up now", fontWeight = FontWeight.Bold)
-                }
-            }
+                onClick = { viewModel.backupNow { refreshTick++ } },
+                modifier = Modifier.fillMaxWidth()
+            )
             if (!settings.hasFolder) {
                 Spacer(Modifier.height(6.dp))
                 Text(
@@ -446,10 +326,14 @@ fun SettingsScreen(
             }
         }
 
-        // Restore card
-        SettingsCard {
+        // ---- Restore and recent backups ---------------------------------------
+        JilnCard {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                CardIcon(Icons.Filled.Restore)
+                IconTile(
+                    icon = Icons.Filled.Restore,
+                    container = MaterialTheme.colorScheme.surfaceVariant,
+                    tint = MaterialTheme.colorScheme.primary
+                )
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
                     Text("Restore", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
@@ -461,20 +345,15 @@ fun SettingsScreen(
                 }
             }
             Spacer(Modifier.height(12.dp))
-            OutlinedButton(
-                onClick = {
-                    restoreLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
-                },
-                modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp),
-                shape = RoundedCornerShape(14.dp)
-            ) {
-                Icon(Icons.Filled.Restore, contentDescription = null)
-                Spacer(Modifier.width(8.dp))
-                Text("Restore from a backup file", fontWeight = FontWeight.Bold)
-            }
+            JilnSecondaryButton(
+                text = "Restore from a backup file",
+                icon = Icons.Filled.Restore,
+                onClick = { restoreLauncher.launch(arrayOf("application/json", "text/plain", "*/*")) },
+                modifier = Modifier.fillMaxWidth()
+            )
             Spacer(Modifier.height(14.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Recent backups", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.weight(1f))
+                SectionLabel("Recent backups", modifier = Modifier.weight(1f))
                 IconButton(onClick = { refreshTick++ }) {
                     Icon(Icons.Filled.Refresh, contentDescription = "Refresh backup list", tint = MaterialTheme.colorScheme.primary)
                 }
@@ -500,7 +379,7 @@ fun SettingsScreen(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(12.dp))
+                            .clip(RoundedCornerShape(JilnTokens.Radius.md))
                             .clickable {
                                 pendingRestoreUri = backup.uri
                                 restoreName = backup.name
@@ -509,7 +388,7 @@ fun SettingsScreen(
                                     showRestoreConfirm = true
                                 }
                             }
-                            .padding(vertical = 8.dp, horizontal = 4.dp),
+                            .padding(vertical = 10.dp, horizontal = 4.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Icon(Icons.Filled.Backup, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
@@ -518,24 +397,29 @@ fun SettingsScreen(
                             Text(backup.name, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold, maxLines = 1)
                             Text(
                                 "${formatMillis(backup.lastModified)} · ${formatSize(backup.size)}",
-                                style = MaterialTheme.typography.bodySmall,
+                                style = MaterialTheme.typography.bodySmall.tabular(),
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
-                        Text("Restore", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
+                        Text("Restore", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
                     }
                 }
             }
         }
 
-        // Data summary
-        SettingsCard {
+        // ---- About -----------------------------------------------------------
+        SectionLabel("About", Modifier.padding(start = 4.dp, top = 6.dp))
+        JilnCard {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                CardIcon(Icons.Filled.Info)
+                IconTile(
+                    icon = Icons.Filled.Info,
+                    container = MaterialTheme.colorScheme.surfaceVariant,
+                    tint = MaterialTheme.colorScheme.primary
+                )
                 Spacer(Modifier.width(12.dp))
                 Text("Your data on this device", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
             }
-            Spacer(Modifier.height(10.dp))
+            Spacer(Modifier.height(6.dp))
             InfoRow("Members", "${members.size} total · $activeCount active · ${members.size - activeCount} archived")
             InfoRow("Attendance records", attendance.size.toString())
             InfoRow("Sundays covered", distinctSundays.toString())
@@ -547,34 +431,26 @@ fun SettingsScreen(
             }
             InfoRow("Next Sunday", DateUtils.formatDisplay(nextSunday))
         }
-
-        // Privacy
-        SettingsCard {
+        JilnCard {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                CardIcon(Icons.Filled.Lock)
+                IconTile(
+                    icon = Icons.Filled.Lock,
+                    container = MaterialTheme.colorScheme.surfaceVariant,
+                    tint = MaterialTheme.colorScheme.primary
+                )
                 Spacer(Modifier.width(12.dp))
                 Text("Private & offline", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
             }
-            Spacer(Modifier.height(10.dp))
+            Spacer(Modifier.height(8.dp))
             Text(
                 "JILN Attendance works completely offline. It has no internet permission, no accounts, no ads and no tracking. " +
                     "Member data is stored only on this device, plus the plain-text JSON backups and exported DOCX files in the folder you choose. " +
                     "Backup files are not encrypted — keep your chosen folder in a safe place.",
-                style = MaterialTheme.typography.bodyMedium,
+                style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
-
-        // About
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(22.dp))
-                .background(MaterialTheme.colorScheme.surface)
-                .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.55f), RoundedCornerShape(22.dp))
-                .padding(20.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
+        JilnCard(horizontalAlignment = Alignment.CenterHorizontally) {
             Image(
                 painter = painterResource(R.drawable.logo_header),
                 contentDescription = "Jesus Is Lord Church Nabua",
@@ -585,21 +461,20 @@ fun SettingsScreen(
                 contentScale = ContentScale.Fit
             )
             Spacer(Modifier.height(10.dp))
-            Text("JILN Attendance", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
-            Text("Version ${ph.jiln.attendance.BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("JILN Attendance", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
             Text(
-                "Developed by Jee",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                "Version ${ph.jiln.attendance.BuildConfig.VERSION_NAME}",
+                style = MaterialTheme.typography.bodySmall.tabular(),
+                color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             Text(
-                "Sunday service attendance, 100% offline.",
+                "Developed by Jee · Sunday attendance, 100% offline.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = androidx.compose.ui.text.style.TextAlign.Center
             )
         }
+        Spacer(Modifier.height(8.dp))
     }
 
     if (showRestoreConfirm) {

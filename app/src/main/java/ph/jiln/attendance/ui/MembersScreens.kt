@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -35,6 +36,7 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Archive
 import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
@@ -50,6 +52,9 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExtendedFloatingActionButton
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -158,25 +163,41 @@ fun MembersScreen(
             Spacer(Modifier.height(12.dp))
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 item {
-                    SelectableChip("Guests", selected = showGuests && !showArchived) {
-                        showGuests = true; showArchived = false
-                    }
-                }
-                item {
-                    SelectableChip("All", selected = profileFilter == null && !showArchived && !showGuests) {
-                        profileFilter = null; showArchived = false; showGuests = false
-                    }
+                    FilterChip(
+                        selected = profileFilter == null,
+                        onClick = { profileFilter = null },
+                        label = { Text("All") },
+                        shape = RoundedCornerShape(JilnTokens.PillPercent)
+                    )
                 }
                 items(Profile.entries.toList()) { profile ->
-                    SelectableChip(profile.code, selected = profileFilter == profile && !showArchived && !showGuests) {
-                        profileFilter = profile; showArchived = false; showGuests = false
+                    val scopeCount = members.count {
+                        (if (showArchived) it.isArchived else !it.isArchived) &&
+                            (if (showGuests) it.isGuest else !it.isGuest) &&
+                            it.hasProfile(profile)
                     }
+                    FilterChip(
+                        selected = profileFilter == profile,
+                        onClick = { profileFilter = if (profileFilter == profile) null else profile },
+                        label = { Text("${profile.code} · $scopeCount") },
+                        shape = RoundedCornerShape(JilnTokens.PillPercent)
+                    )
                 }
-                item {
-                    SelectableChip("Archived", selected = showArchived) {
-                        showArchived = true; profileFilter = null; showGuests = false
-                    }
-                }
+            }
+            Spacer(Modifier.height(8.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip(
+                    selected = showGuests,
+                    onClick = { showGuests = !showGuests },
+                    label = { Text("Guests ($guestCount)") },
+                    shape = RoundedCornerShape(JilnTokens.PillPercent)
+                )
+                FilterChip(
+                    selected = showArchived,
+                    onClick = { showArchived = !showArchived },
+                    label = { Text("Archived (${members.count { it.isArchived }})") },
+                    shape = RoundedCornerShape(JilnTokens.PillPercent)
+                )
             }
             Spacer(Modifier.height(14.dp))
 
@@ -220,21 +241,16 @@ fun MembersScreen(
             }
         }
 
-        FloatingActionButton(
+        ExtendedFloatingActionButton(
             onClick = onAddMember,
-            modifier = Modifier.align(Alignment.BottomEnd).padding(20.dp),
+            modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp),
             containerColor = MaterialTheme.colorScheme.primary,
             contentColor = MaterialTheme.colorScheme.onPrimary,
-            shape = RoundedCornerShape(50)
+            shape = RoundedCornerShape(JilnTokens.PillPercent)
         ) {
-            Row(
-                Modifier.padding(horizontal = 18.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Icon(Icons.Filled.Add, contentDescription = "Add member")
-                Spacer(Modifier.width(6.dp))
-                Text("Add member", fontWeight = FontWeight.Bold)
-            }
+            Icon(Icons.Filled.Add, contentDescription = null)
+            Spacer(Modifier.width(8.dp))
+            Text("Add member", style = MaterialTheme.typography.labelLarge)
         }
     }
 }
@@ -245,55 +261,40 @@ private fun MemberCard(member: Person, today: LocalDate, onClick: () -> Unit) {
     val subtitle = buildList {
         age?.let { add("Age $it") }
         if (member.phone.isNotBlank()) add(member.phone)
-        member.birthdateEpochDay?.let {
-            add("Born " + DateUtils.formatShort(DateUtils.fromEpochDay(it)))
-        }
     }.joinToString(" · ")
 
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(20.dp))
-            .background(MaterialTheme.colorScheme.surface)
-            .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.55f), RoundedCornerShape(20.dp))
-            .clickable(onClick = onClick)
-            .padding(16.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        MemberAvatar(member)
-        Spacer(Modifier.width(14.dp))
-        Column(Modifier.weight(1f)) {
-            Text(
-                text = member.name,
-                style = MaterialTheme.typography.titleMedium,
-                color = if (member.isArchived) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
-                textDecoration = if (member.isArchived) TextDecoration.LineThrough else null,
-                maxLines = 1
-            )
-            if (subtitle.isNotEmpty()) {
-                Spacer(Modifier.height(2.dp))
-                Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
-            }
-            Spacer(Modifier.height(6.dp))
-            Text(
-                member.secondaryProfileEnum?.let { secondary ->
-                    "${member.profileEnum.description} · + ${secondary.title}"
-                } ?: member.profileEnum.description,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1
-            )
-        }
-        Column(horizontalAlignment = Alignment.End) {
-            ProfileBadge(member.profileEnum)
-            member.secondaryProfileEnum?.let { secondary ->
-                Spacer(Modifier.height(4.dp))
-                ProfileBadge(secondary)
-            }
-            if (member.isArchived) {
+    JilnCard(onClick = onClick, padding = 14.dp) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            MemberAvatar(member)
+            Spacer(Modifier.width(14.dp))
+            Column(Modifier.weight(1f)) {
+                Text(
+                    text = member.name,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = if (member.isArchived) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
+                    textDecoration = if (member.isArchived) TextDecoration.LineThrough else null,
+                    maxLines = 1
+                )
+                if (subtitle.isNotEmpty()) {
+                    Spacer(Modifier.height(2.dp))
+                    Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                }
                 Spacer(Modifier.height(6.dp))
-                Text("Archived", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    ProfileBadge(member.profileEnum)
+                    member.secondaryProfileEnum?.let { secondary -> ProfileBadge(secondary) }
+                    if (member.isArchived) {
+                        Text("Archived", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    } else if (member.isGuest) {
+                        Text("Guest", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
             }
+            Icon(
+                Icons.Filled.ChevronRight,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant
+            )
         }
     }
 }
@@ -404,15 +405,7 @@ fun MemberDetailScreen(
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
             // Header card
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(24.dp))
-                    .background(MaterialTheme.colorScheme.surface)
-                    .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.55f), RoundedCornerShape(24.dp))
-                    .padding(22.dp),
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
+            JilnCard(padding = 20.dp, horizontalAlignment = Alignment.CenterHorizontally) {
                 MemberAvatar(member, sizeDp = 76)
                 Spacer(Modifier.height(12.dp))
                 Text(
@@ -446,14 +439,7 @@ fun MemberDetailScreen(
             }
 
             // Details card
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(22.dp))
-                    .background(MaterialTheme.colorScheme.surface)
-                    .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.55f), RoundedCornerShape(22.dp))
-                    .padding(18.dp)
-            ) {
+            JilnCard {
                 Text("Details", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
                 Spacer(Modifier.height(6.dp))
                 InfoRow(
@@ -497,14 +483,7 @@ fun MemberDetailScreen(
             }
 
             // Attendance summary
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(22.dp))
-                    .background(MaterialTheme.colorScheme.surface)
-                    .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.55f), RoundedCornerShape(22.dp))
-                    .padding(18.dp)
-            ) {
+            JilnCard {
                 Text("Attendance", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
                 Spacer(Modifier.height(6.dp))
                 InfoRow("Sundays attended", memberAttendance.size.toString())
@@ -516,14 +495,7 @@ fun MemberDetailScreen(
             }
 
             // QR check-in
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(22.dp))
-                    .background(MaterialTheme.colorScheme.surface)
-                    .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.55f), RoundedCornerShape(22.dp))
-                    .padding(18.dp)
-            ) {
+            JilnCard {
                 Text("QR check-in", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
                 Spacer(Modifier.height(6.dp))
                 Text(
@@ -1023,7 +995,7 @@ fun MemberFormScreen(
         }
     }
 
-    Column(Modifier.fillMaxSize()) {
+    Column(Modifier.fillMaxSize().imePadding()) {
         ScreenTopBar(
             title = if (isEditing) "Edit member" else "Add member",
             onBack = onCancel
@@ -1304,22 +1276,19 @@ fun MemberFormScreen(
         }
 
         // Sticky save bar
+        HorizontalDivider(thickness = 1.dp, color = MaterialTheme.colorScheme.outlineVariant)
         Box(
             Modifier
                 .fillMaxWidth()
                 .background(MaterialTheme.colorScheme.surface)
-                .padding(16.dp)
+                .padding(horizontal = 16.dp, vertical = 12.dp)
         ) {
-            Button(
+            JilnPrimaryButton(
+                text = if (isEditing) "Save changes" else "Save member",
+                icon = Icons.Filled.Check,
                 onClick = { attemptSave() },
-                modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
-                shape = RoundedCornerShape(18.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
-            ) {
-                Icon(Icons.Filled.Check, contentDescription = null)
-                Spacer(Modifier.width(8.dp))
-                Text(if (isEditing) "Save changes" else "Save member", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
-            }
+                modifier = Modifier.fillMaxWidth()
+            )
         }
     }
 
