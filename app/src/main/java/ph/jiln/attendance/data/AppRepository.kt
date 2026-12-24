@@ -934,11 +934,13 @@ class AppRepository(private val context: Context) {
     /**
      * Restores a backup during first-run setup and finishes setup. With an
      * encrypted backup [password] is required; a wrong password or an invalid
-     * file throws before any data is changed.
+     * file throws before any data is changed. Returns true when this phone
+     * had no backup password and the restored file's password was kept.
      */
-    suspend fun setupFromBackup(uri: Uri, password: String? = null) {
-        restoreFromUri(uri, password)
+    suspend fun setupFromBackup(uri: Uri, password: String? = null): Boolean {
+        val passwordKept = restoreFromUri(uri, password)
         settingsRepository.setOnboardingDone(true)
+        return passwordKept
     }
 
     /** Renames this phone's location (the only one), creating it if missing. */
@@ -1076,11 +1078,24 @@ class AppRepository(private val context: Context) {
      * Replaces all current data with the backup contents. A safety backup of
      * the current data is written first when a folder is available.
      * Device identity and settings that are not in the backup stay local.
+     *
+     * Password carry-over: after a successful restore of an encrypted backup,
+     * if this phone had no backup password yet, the password just entered is
+     * saved (Keystore-protected) and used for all new backups, including
+     * automatic ones. If this phone already has a password it is kept, even
+     * when the imported file used another one. An unencrypted backup never
+     * touches the saved password. A wrong password or a failed restore throws
+     * before anything — data or password — is changed.
+     *
+     * Returns true when the restored file's password was kept on this phone.
      */
-    suspend fun restoreFromUri(uri: Uri, password: String? = null) {
+    suspend fun restoreFromUri(uri: Uri, password: String? = null): Boolean {
         val current = settingsRepository.settings.first()
         val raw = backupManager.readBackupFile(uri)
-        val text = decryptBackupText(raw, password ?: current.backupPassword)
+        val wasEncrypted = BackupCrypto.isEncrypted(raw)
+        val effectivePassword = password ?: current.backupPassword
+        // A wrong password throws here, before any data or password change.
+        val text = decryptBackupText(raw, effectivePassword)
         val payload = backupManager.parseBackup(text)
         // One location per phone: refuse a multi-location backup before any change.
         SetupRules.backupLocationError(
@@ -1136,8 +1151,16 @@ class AppRepository(private val context: Context) {
             .filter { it.key == device }.maxOfOrNull { it.value } ?: 0L
         settingsRepository.raiseLocalCounter(maxOwn)
 
+        // Carry the backup's password over — only now, after the restore has
+        // fully succeeded, and only when this phone had none before.
+        var passwordKept = false
+        if (wasEncrypted && !effectivePassword.isNullOrEmpty() && current.backupPassword.isNullOrEmpty()) {
+            passwordKept = runCatching { settingsRepository.setBackupPassword(effectivePassword) }.isSuccess
+        }
+
         dirty.set(true)
         scheduleAutoBackup()
+        return passwordKept
     }
 
     // ---------- Export helpers (Phase 5: location/event scoping) ----------

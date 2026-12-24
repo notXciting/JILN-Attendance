@@ -27,6 +27,7 @@ import androidx.compose.material.icons.filled.FileDownload
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.People
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -38,6 +39,7 @@ import androidx.compose.material3.Snackbar
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
@@ -81,7 +83,8 @@ sealed interface Route {
     data class ExportPreview(val period: ExportPeriod) : Route
     data object Appearance : Route
     data object GatheringTypes : Route
-    data object Backups : Route
+    /** [openPasswordDialog] opens the change-password dialog straight away. */
+    data class Backups(val openPasswordDialog: Boolean = false) : Route
     data object Gatherings : Route
     data class AttendanceGathering(val gatheringUuid: String) : Route
     data class ReportSetup(
@@ -116,6 +119,7 @@ fun AppRoot(viewModel: AppViewModel) {
         return
     }
     val message by viewModel.message.collectAsState()
+    val passwordKept by viewModel.backupPasswordKept.collectAsState()
     val snackbarHostState = remember { SnackbarHostState() }
     val context = LocalContext.current
 
@@ -182,9 +186,23 @@ fun AppRoot(viewModel: AppViewModel) {
         }
     }
 
+    // "Change password" from the password-kept notice opens the Backups page
+    // with its change-password dialog already showing.
+    val openChangeBackupPassword: () -> Unit = {
+        viewModel.dismissBackupPasswordKept()
+        goTab(Tab.SETTINGS)
+        push(Route.Backups(openPasswordDialog = true))
+    }
+
     // First-run setup: one location per phone, from a typed name or a backup.
     if (!settings.onboardingDone) {
         SetupScreen(viewModel = viewModel, onChooseFolder = chooseFolder)
+        if (passwordKept) {
+            BackupPasswordKeptDialog(
+                onOk = { viewModel.dismissBackupPasswordKept() },
+                onChangePassword = openChangeBackupPassword
+            )
+        }
         return
     }
 
@@ -313,7 +331,7 @@ fun AppRoot(viewModel: AppViewModel) {
                                             onOpenAppearance = { push(Route.Appearance) },
                                             onOpenGatheringTypes = { push(Route.GatheringTypes) },
                                             onOpenGatherings = { push(Route.Gatherings) },
-                                            onOpenBackups = { push(Route.Backups) }
+                                            onOpenBackups = { push(Route.Backups()) }
                                         )
                                     }
                                 }
@@ -368,7 +386,8 @@ fun AppRoot(viewModel: AppViewModel) {
                         is Route.Backups -> BackupsScreen(
                             viewModel = viewModel,
                             onBack = { pop() },
-                            onChooseFolder = chooseFolder
+                            onChooseFolder = chooseFolder,
+                            openPasswordDialog = route.openPasswordDialog
                         )
                         is Route.GatheringTypes -> GatheringTypesScreen(viewModel = viewModel, onBack = { pop() })
                         is Route.Gatherings -> GatheringsScreen(
@@ -432,6 +451,55 @@ fun AppRoot(viewModel: AppViewModel) {
             }
         }
     }
+    // Shown over the main UI (and over Home right after a setup restore).
+    if (passwordKept) {
+        BackupPasswordKeptDialog(
+            onOk = { viewModel.dismissBackupPasswordKept() },
+            onChangePassword = openChangeBackupPassword
+        )
+    }
+}
+
+/**
+ * Dialog shown after restoring a password-protected backup on a phone that
+ * had no backup password: the entered password was kept for new backups.
+ */
+@Composable
+private fun BackupPasswordKeptDialog(
+    onOk: () -> Unit,
+    onChangePassword: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onOk,
+        title = {
+            Text(
+                "Backup password kept",
+                style = MaterialTheme.typography.titleLarge,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+        },
+        text = {
+            Text(
+                "New backups on this phone will use the same password.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        },
+        confirmButton = {
+            TextButton(onClick = onChangePassword) {
+                Text(
+                    "Change password",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.primary
+                )
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onOk) {
+                Text("OK", style = MaterialTheme.typography.labelLarge)
+            }
+        }
+    )
 }
 
 /** Bottom-bar icon: filled when the tab is selected, outlined otherwise. */

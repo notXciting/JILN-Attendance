@@ -4,6 +4,7 @@ import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -67,7 +68,8 @@ import ph.jiln.attendance.data.FolderAccessState
 fun BackupsScreen(
     viewModel: AppViewModel,
     onBack: () -> Unit,
-    onChooseFolder: () -> Unit
+    onChooseFolder: () -> Unit,
+    openPasswordDialog: Boolean = false
 ) {
     val settingsOrNull by viewModel.settings.collectAsState()
     val settings = settingsOrNull ?: ph.jiln.attendance.data.AppSettings()
@@ -91,7 +93,9 @@ fun BackupsScreen(
     var promptPassword by remember { mutableStateOf("") }
     var promptError by remember { mutableStateOf<String?>(null) }
 
-    var showSetPassword by remember { mutableStateOf(false) }
+    // Opened straight away when arriving from "Change password" on the
+    // "Backup password kept" notice.
+    var showSetPassword by remember { mutableStateOf(openPasswordDialog) }
     var newPassword by remember { mutableStateOf("") }
     var confirmPassword by remember { mutableStateOf("") }
     var passwordDialogError by remember { mutableStateOf<String?>(null) }
@@ -300,12 +304,24 @@ fun BackupsScreen(
                         Text("Password protection", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
                         Text(
                             if (settings.backupPassword != null) {
-                                "On — new backups are encrypted with your password. Old plain backups still restore."
+                                "Password is set. New backups — including automatic ones — are encrypted with it and stored securely on this phone. Older backups still need the password they were made with."
                             } else {
-                                "Off — backups are saved as plain JSON. Set a password to encrypt new backups."
+                                "No password is set. Backups are saved as plain JSON. Set a password to encrypt new backups."
                             },
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    if (settings.backupPassword != null) {
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            "Set",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(JilnTokens.PillPercent))
+                                .background(MaterialTheme.colorScheme.primaryContainer)
+                                .padding(horizontal = 10.dp, vertical = 4.dp)
                         )
                     }
                 }
@@ -415,13 +431,23 @@ fun BackupsScreen(
     if (showSetPassword) {
         AlertDialog(
             onDismissRequest = { showSetPassword = false },
-            title = { Text("Backup password", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurface) },
+            title = {
+                Text(
+                    if (settings.backupPassword != null) "Change backup password" else "Set backup password",
+                    style = MaterialTheme.typography.titleLarge,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+            },
             text = {
                 Column {
                     StatusBanner(
                         tone = BannerTone.WARNING,
                         title = "A forgotten password cannot be recovered",
-                        message = "New backups will be encrypted with this password. Without it, encrypted backups cannot be restored — keep it somewhere safe. Backups created before this stay plain and still restore."
+                        message = if (settings.backupPassword != null) {
+                            "New backups will be encrypted with the new password. Backups created before the change still need the old password to restore — keep both somewhere safe."
+                        } else {
+                            "New backups will be encrypted with this password. Without it, encrypted backups cannot be restored — keep it somewhere safe. Backups created before this stay plain and still restore."
+                        }
                     )
                     Spacer(Modifier.height(10.dp))
                     JilnTextField(

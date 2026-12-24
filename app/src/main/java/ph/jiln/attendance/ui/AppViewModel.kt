@@ -64,6 +64,12 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     private val _busy = MutableStateFlow(false)
     val busy: StateFlow<Boolean> = _busy
 
+    // One-shot notice: a restored encrypted backup's password was kept on this
+    // phone (there was none before). AppRoot shows the dialog with OK /
+    // Change password and clears it.
+    private val _backupPasswordKept = MutableStateFlow(false)
+    val backupPasswordKept: StateFlow<Boolean> = _backupPasswordKept
+
     // Last-used filters per report page (non-Overall). Dates are never kept:
     // a page reopens on the current period. Backed by DataStore so they
     // survive a restart.
@@ -75,6 +81,9 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         // Startup normalization (QR tokens + birthdate profiles after a
         // migration/restore) runs first so that backup already carries it.
         viewModelScope.launch(Dispatchers.IO) {
+            // A backup password saved as plain text by an older build is
+            // upgraded to a Keystore-protected value before anything reads it.
+            runCatching { repository.settingsRepository.migrateLegacyBackupPassword() }
             runCatching { repository.awaitStartupNormalization() }
             runCatching { repository.checkScheduledBackup() }
         }
@@ -203,12 +212,20 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             _busy.value = true
             runCatching { withContext(Dispatchers.IO) { repository.setupFromBackup(uri, password) } }
-                .onSuccess { _busy.value = false }
+                .onSuccess { passwordKept ->
+                    _busy.value = false
+                    if (passwordKept) _backupPasswordKept.value = true
+                }
                 .onFailure {
                     _busy.value = false
                     onError(it.message ?: "Could not restore this backup.")
                 }
         }
+    }
+
+    /** Clears the "backup password kept" dialog once it has been seen. */
+    fun dismissBackupPasswordKept() {
+        _backupPasswordKept.value = false
     }
 
     fun renameLocation(name: String, onError: (String) -> Unit = {}) {
@@ -330,9 +347,9 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             _busy.value = true
             runCatching { repository.restoreFromUri(uri, password) }
-                .onSuccess {
+                .onSuccess { passwordKept ->
                     _busy.value = false
-                    showMessage("Backup restored.")
+                    if (passwordKept) _backupPasswordKept.value = true else showMessage("Backup restored.")
                     onDone?.invoke()
                 }
                 .onFailure { error ->
