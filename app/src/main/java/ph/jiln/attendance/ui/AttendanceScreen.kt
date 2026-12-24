@@ -103,7 +103,9 @@ fun AttendanceScreen(
     onSelectionChange: (AttendanceSelection) -> Unit,
     onQuickAddGathering: (profileCode: String, gatheringUuid: String) -> Unit = { _, _ -> },
     onScanQr: (gatheringUuid: String) -> Unit = {},
-    onNewGathering: () -> Unit = {}
+    onNewGathering: () -> Unit = {},
+    /** When opened as its own page (not the Attendance tab), shows a back bar. */
+    onBack: (() -> Unit)? = null
 ) {
     val members by viewModel.members.collectAsState()
     val attendance by viewModel.attendance.collectAsState()
@@ -189,7 +191,7 @@ fun AttendanceScreen(
         }
     }
     val haptics = LocalHapticFeedback.current
-    val listState = rememberLazyListState()
+    val listState = rememberScreenLazyListState("attendance.list")
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
     val calendarCollapsed by remember {
@@ -198,7 +200,11 @@ fun AttendanceScreen(
         }
     }
 
-    Box(Modifier.fillMaxSize().imePadding()) {
+    Column(Modifier.fillMaxSize()) {
+    if (onBack != null) {
+        ScreenTopBar(title = "Attendance", onBack = onBack)
+    }
+    Box(Modifier.weight(1f).fillMaxWidth().imePadding()) {
         LazyColumn(
             state = listState,
             modifier = Modifier.fillMaxSize(),
@@ -564,7 +570,7 @@ fun AttendanceScreen(
 
         // Collapsed calendar summary: once the list scrolls past the month card
         // it shrinks into this compact bar; tap it to jump back to the calendar.
-        AnimatedVisibility(
+        androidx.compose.animation.AnimatedVisibility(
             visible = calendarCollapsed,
             enter = fadeIn() + expandVertically(),
             exit = fadeOut() + shrinkVertically(),
@@ -604,6 +610,7 @@ fun AttendanceScreen(
             hostState = snackbarHostState,
             modifier = Modifier.align(Alignment.BottomCenter).padding(12.dp)
         )
+    }
     }
 
     if (showClearConfirm && selectedGatheringUuid != null) {

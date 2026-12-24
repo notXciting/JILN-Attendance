@@ -162,6 +162,7 @@ fun GatheringTypesScreen(viewModel: AppViewModel, onBack: () -> Unit) {
     Column(Modifier.fillMaxSize().imePadding()) {
         ScreenTopBar(title = "Gathering types", onBack = onBack)
         LazyColumn(
+            state = rememberScreenLazyListState("gatheringTypes"),
             modifier = Modifier.weight(1f).padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
@@ -315,7 +316,9 @@ fun GatheringsScreen(
     Column(Modifier.fillMaxSize().imePadding()) {
         ScreenTopBar(title = "Gatherings", onBack = onBack)
         Column(
-            modifier = Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(16.dp),
+            modifier = Modifier.weight(1f)
+                .verticalScroll(rememberScreenScrollState("gatherings"))
+                .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             ManageHeader("Gatherings", "Services and events by location and date. Several gatherings can share one day.")

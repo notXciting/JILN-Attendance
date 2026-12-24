@@ -41,6 +41,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
@@ -154,6 +155,10 @@ fun AppRoot(viewModel: AppViewModel) {
     // positions) while it is off-screen behind another route or tab, so
     // going back to a page returns to the same place instead of the top.
     val screenState = rememberSaveableStateHolder()
+    // Scroll positions of top-level screens, kept outside the screen
+    // composables so Back from a preview (or switching tabs) lands in the
+    // same place instead of jumping to the top.
+    val scrollMemory = remember { ScrollMemory() }
     val current = backStack.last()
     val currentRoute = current.route
 
@@ -256,6 +261,7 @@ fun AppRoot(viewModel: AppViewModel) {
                         .consumeWindowInsets(padding)
                 )
         ) {
+            CompositionLocalProvider(LocalScrollMemory provides scrollMemory) {
             AnimatedContent(
                 targetState = current,
                 contentKey = { it.id },
@@ -294,8 +300,10 @@ fun AppRoot(viewModel: AppViewModel) {
                                             viewModel = viewModel,
                                             onTakeAttendance = { goTab(Tab.ATTENDANCE) },
                                             onTakeAttendanceForGathering = { target ->
+                                                // Open the Attendance tab on that Sunday, with the
+                                                // bottom navigation bar still visible.
                                                 attendanceSelection = AttendancePreset.selectionFor(target)
-                                                push(Route.AttendanceGathering(target.gatheringUuid))
+                                                goTab(Tab.ATTENDANCE)
                                             },
                                             onAddMember = { push(Route.AddMember()) },
                                             onExport = { goTab(Tab.EXPORT) },
@@ -412,6 +420,7 @@ fun AppRoot(viewModel: AppViewModel) {
                             viewModel = viewModel,
                             selection = attendanceSelection,
                             onSelectionChange = { attendanceSelection = it },
+                            onBack = { pop() },
                             onQuickAddGathering = { profileCode, gatheringUuid ->
                                 push(
                                     Route.AddMember(
@@ -459,6 +468,7 @@ fun AppRoot(viewModel: AppViewModel) {
                     }
                 }
                 }
+            }
             }
         }
     }
