@@ -309,11 +309,11 @@ private fun AppearancePreview(tabLabelMode: TabLabelMode) {
                 .padding(vertical = 8.dp),
             horizontalArrangement = Arrangement.SpaceEvenly
         ) {
-            MiniTab(Modifier.weight(1f), Icons.Filled.Home, "Home", selected = false, tabLabelMode = tabLabelMode)
-            MiniTab(Modifier.weight(1f), Icons.Filled.People, "Members", selected = false, tabLabelMode = tabLabelMode)
-            MiniTab(Modifier.weight(1f), Icons.Filled.CalendarMonth, "Attendance", selected = true, tabLabelMode = tabLabelMode)
-            MiniTab(Modifier.weight(1f), Icons.Filled.Share, "Export", selected = false, tabLabelMode = tabLabelMode)
-            MiniTab(Modifier.weight(1f), Icons.Filled.Folder, "Settings", selected = false, tabLabelMode = tabLabelMode)
+            MiniTab(Modifier.weight(1f), tabIcon(Tab.HOME, false), "Home", selected = false, tabLabelMode = tabLabelMode)
+            MiniTab(Modifier.weight(1f), tabIcon(Tab.MEMBERS, false), "Members", selected = false, tabLabelMode = tabLabelMode)
+            MiniTab(Modifier.weight(1f), tabIcon(Tab.ATTENDANCE, true), "Attendance", selected = true, tabLabelMode = tabLabelMode)
+            MiniTab(Modifier.weight(1f), tabIcon(Tab.EXPORT, false), "Export", selected = false, tabLabelMode = tabLabelMode)
+            MiniTab(Modifier.weight(1f), tabIcon(Tab.SETTINGS, false), "Settings", selected = false, tabLabelMode = tabLabelMode)
         }
     }
 }
