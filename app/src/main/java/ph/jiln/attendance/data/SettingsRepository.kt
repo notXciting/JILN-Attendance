@@ -60,6 +60,7 @@ class SettingsRepository(private val context: Context) {
         val TAB_LABELS = stringPreferencesKey("tab_labels")
         val DEVICE_ID = stringPreferencesKey("device_id")
         val LOCAL_COUNTER = longPreferencesKey("local_counter")
+        val REPORT_LAST_FILTERS = stringPreferencesKey("report_last_filters")
     }
 
     val settings: Flow<AppSettings> = context.dataStore.data.map { prefs ->
@@ -124,6 +125,14 @@ class SettingsRepository(private val context: Context) {
 
     suspend fun setOnboardingDone(done: Boolean) {
         context.dataStore.edit { it[Keys.ONBOARDING_DONE] = done }
+    }
+
+    /** Last-used filters per report page (JSON map), so pages reopen with them. */
+    suspend fun reportLastFiltersJson(): String? =
+        context.dataStore.data.first()[Keys.REPORT_LAST_FILTERS]
+
+    suspend fun setReportLastFiltersJson(json: String) {
+        context.dataStore.edit { it[Keys.REPORT_LAST_FILTERS] = json }
     }
 
     suspend fun setThemeMode(mode: ThemeMode) {

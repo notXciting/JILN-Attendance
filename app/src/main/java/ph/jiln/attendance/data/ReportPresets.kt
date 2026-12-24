@@ -3,6 +3,7 @@ package ph.jiln.attendance.data
 import org.json.JSONObject
 import ph.jiln.attendance.report.OverallPeriod
 import ph.jiln.attendance.report.ReportFormat
+import ph.jiln.attendance.report.ReportKind
 import ph.jiln.attendance.report.ReportSetupState
 import java.time.LocalDate
 import java.time.YearMonth
@@ -37,8 +38,13 @@ object ReportPresetCodec {
             val raw = o.optString(key).trim()
             return if (raw.isEmpty()) null else raw.split(',').toSet()
         }
+        val period = runCatching { OverallPeriod.valueOf(o.optString("overallPeriod")) }
+            .getOrDefault(OverallPeriod.MONTHLY)
         return ReportSetupState(
-            month = runCatching { YearMonth.parse(o.optString("month")) }.getOrDefault(YearMonth.now()),
+            // A relative period ("This month") always resolves against today,
+            // so the month the preset was saved in is not carried over.
+            month = if (period.isRelative) YearMonth.now()
+            else runCatching { YearMonth.parse(o.optString("month")) }.getOrDefault(YearMonth.now()),
             sunday = date("sunday"),
             monthsBack = o.optInt("monthsBack", 6),
             absentThreshold = o.optInt("absentThreshold", 3),
@@ -46,13 +52,52 @@ object ReportPresetCodec {
             profileFilter = if (o.isNull("profileFilter")) null
             else Profile.entries.firstOrNull { it.code == o.optString("profileFilter") },
             format = runCatching { ReportFormat.valueOf(o.optString("format")) }.getOrDefault(ReportFormat.PDF),
-            overallPeriod = runCatching { OverallPeriod.valueOf(o.optString("overallPeriod")) }
-                .getOrDefault(OverallPeriod.MONTHLY),
+            overallPeriod = period,
             startDate = date("startDate"),
             endDate = date("endDate"),
             gatheringTypeUuids = set("gatheringTypeUuids"),
             includeGuests = o.optBoolean("includeGuests", false),
             includeGlossary = o.optBoolean("includeGlossary", false)
         )
+    }
+}
+
+/**
+ * Remembers each report page's last filters between visits. Only filters are
+ * kept — dates always open on the current period, so a page that was last
+ * used in an older month still starts on this month.
+ */
+object ReportFilterMemory {
+
+    /** Keeps the filters but resets every date field to the current period. */
+    fun withCurrentPeriod(
+        state: ReportSetupState,
+        today: LocalDate = LocalDate.now()
+    ): ReportSetupState {
+        val month = YearMonth.from(today)
+        return state.copy(
+            month = month,
+            sunday = DateUtils.defaultSunday(month, today),
+            startDate = null,
+            endDate = null,
+            presetName = null
+        )
+    }
+
+    fun encodeMap(states: Map<ReportKind, ReportSetupState>): String {
+        val o = JSONObject()
+        for ((kind, state) in states) o.put(kind.name, ReportPresetCodec.encode(state))
+        return o.toString()
+    }
+
+    fun decodeMap(json: String?): Map<ReportKind, ReportSetupState> {
+        if (json.isNullOrBlank()) return emptyMap()
+        val o = runCatching { JSONObject(json) }.getOrNull() ?: return emptyMap()
+        val out = linkedMapOf<ReportKind, ReportSetupState>()
+        for (kind in ReportKind.entries) {
+            val raw = o.optString(kind.name, "")
+            if (raw.isNotEmpty()) out[kind] = ReportPresetCodec.decode(raw)
+        }
+        return out
     }
 }

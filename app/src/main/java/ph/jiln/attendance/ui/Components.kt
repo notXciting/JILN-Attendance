@@ -442,11 +442,20 @@ fun ProfileBadge(profile: Profile, modifier: Modifier = Modifier) {
     }
 }
 
+private val NAME_SUFFIXES = setOf("jr", "sr", "ii", "iii", "iv")
+
+/**
+ * One or two initials for an avatar. Generational suffixes (Jr., Sr., II,
+ * III, IV) are ignored so "Juan Dela Cruz Jr." gives "JC", not "JJ".
+ */
 fun initialsOf(name: String): String {
-    val parts = name.trim().split(Regex("\\s+")).filter { it.isNotEmpty() }
+    val parts = name.trim().split(Regex("\\s+"))
+        .map { it.trim('.', ',', ' ').trim() }
+        .filter { it.isNotEmpty() }
     if (parts.isEmpty()) return "?"
-    return if (parts.size == 1) parts[0].take(1).uppercase()
-    else (parts[0].take(1) + parts.last().take(1)).uppercase()
+    val meaningful = parts.dropLastWhile { it.lowercase() in NAME_SUFFIXES }.ifEmpty { parts }
+    return if (meaningful.size == 1) meaningful[0].take(1).uppercase()
+    else (meaningful.first().take(1) + meaningful.last().take(1)).uppercase()
 }
 
 @Composable

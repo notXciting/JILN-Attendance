@@ -120,6 +120,8 @@ import kotlinx.coroutines.launch
 import ph.jiln.attendance.data.AppSettings
 import ph.jiln.attendance.data.DateUtils
 import ph.jiln.attendance.data.Profile
+import ph.jiln.attendance.report.OverallPeriod
+import ph.jiln.attendance.report.OverallReportBuilder
 import ph.jiln.attendance.report.PdfWriter
 import ph.jiln.attendance.report.ReportDocument
 import ph.jiln.attendance.report.ReportFormat
@@ -129,6 +131,7 @@ import ph.jiln.attendance.report.ReportPainter
 import ph.jiln.attendance.report.ReportSetupState
 import ph.jiln.attendance.report.ReportSpec
 import java.io.FileOutputStream
+import java.time.LocalDate
 import java.time.YearMonth
 import kotlin.math.roundToInt
 
@@ -380,43 +383,71 @@ fun ReportSetupScreen(
                     Text("Period", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
                     Spacer(Modifier.height(6.dp))
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        for (option in ph.jiln.attendance.report.OverallPeriod.entries) {
+                        for (option in OverallPeriod.entries) {
                             FilterChip(
                                 selected = state.overallPeriod == option,
-                                onClick = { update { it.copy(overallPeriod = option) } },
+                                onClick = {
+                                    val today = LocalDate.now()
+                                    update { current ->
+                                        current.copy(
+                                            overallPeriod = option,
+                                            // Relative periods point at the current
+                                            // month, so a saved preset stays current.
+                                            month = when (option) {
+                                                OverallPeriod.THIS_MONTH -> YearMonth.from(today)
+                                                OverallPeriod.LAST_MONTH -> YearMonth.from(today).minusMonths(1)
+                                                else -> current.month
+                                            },
+                                            startDate = if (option == OverallPeriod.CUSTOM) current.startDate else null,
+                                            endDate = if (option == OverallPeriod.CUSTOM) current.endDate else null
+                                        )
+                                    }
+                                },
                                 label = { Text(option.label) },
                                 shape = RoundedCornerShape(12.dp)
                             )
                         }
                     }
-                    if (state.overallPeriod != ph.jiln.attendance.report.OverallPeriod.CUSTOM) {
-                        Spacer(Modifier.height(10.dp))
-                        MonthSelector(
-                            label = DateUtils.formatMonthYear(month),
-                            onPrevious = {
-                                val newMonth = month.minusMonths(1)
-                                update { it.copy(month = newMonth, sunday = DateUtils.defaultSunday(newMonth)) }
-                            },
-                            onNext = {
-                                val newMonth = month.plusMonths(1)
-                                update { it.copy(month = newMonth, sunday = DateUtils.defaultSunday(newMonth)) }
+                    when {
+                        state.overallPeriod.isRelative -> {
+                            Spacer(Modifier.height(10.dp))
+                            val (from, to) = OverallReportBuilder.effectiveRange(baseSpec)
+                            Text(
+                                "Covers ${DateUtils.formatShort(from)} – ${DateUtils.formatShort(to)}. Follows today's date, so a saved preset stays current.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        state.overallPeriod == OverallPeriod.CUSTOM -> {
+                            Spacer(Modifier.height(10.dp))
+                            val start = state.startDate ?: month.atDay(1)
+                            val end = state.endDate ?: month.atEndOfMonth()
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                OutlinedButton(
+                                    onClick = { showStartPicker = true },
+                                    modifier = Modifier.weight(1f),
+                                    shape = RoundedCornerShape(12.dp)
+                                ) { Text("From ${DateUtils.formatShort(start)}") }
+                                OutlinedButton(
+                                    onClick = { showEndPicker = true },
+                                    modifier = Modifier.weight(1f),
+                                    shape = RoundedCornerShape(12.dp)
+                                ) { Text("To ${DateUtils.formatShort(end)}") }
                             }
-                        )
-                    } else {
-                        Spacer(Modifier.height(10.dp))
-                        val start = state.startDate ?: month.atDay(1)
-                        val end = state.endDate ?: month.atEndOfMonth()
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            OutlinedButton(
-                                onClick = { showStartPicker = true },
-                                modifier = Modifier.weight(1f),
-                                shape = RoundedCornerShape(12.dp)
-                            ) { Text("From ${DateUtils.formatShort(start)}") }
-                            OutlinedButton(
-                                onClick = { showEndPicker = true },
-                                modifier = Modifier.weight(1f),
-                                shape = RoundedCornerShape(12.dp)
-                            ) { Text("To ${DateUtils.formatShort(end)}") }
+                        }
+                        else -> {
+                            Spacer(Modifier.height(10.dp))
+                            MonthSelector(
+                                label = DateUtils.formatMonthYear(month),
+                                onPrevious = {
+                                    val newMonth = month.minusMonths(1)
+                                    update { it.copy(month = newMonth, sunday = DateUtils.defaultSunday(newMonth)) }
+                                },
+                                onNext = {
+                                    val newMonth = month.plusMonths(1)
+                                    update { it.copy(month = newMonth, sunday = DateUtils.defaultSunday(newMonth)) }
+                                }
+                            )
                         }
                     }
                 }
@@ -467,8 +498,10 @@ fun ReportSetupScreen(
                     }
                 }
             }
-            // Saved presets (load with one tap) + a compact "Save preset" link
-            JilnCard {
+            // Saved presets (load with one tap) + a compact "Save preset" link.
+            // Overall report only; the other report pages remember their last
+            // filters themselves and always open on the current period.
+            if (kind == ReportKind.OVERALL) JilnCard {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     SectionLabel("Presets", modifier = Modifier.weight(1f))
                     TextButton(onClick = { presetName = ""; showSavePreset = true }) {
@@ -477,7 +510,7 @@ fun ReportSetupScreen(
                 }
                 if (presets.isEmpty()) {
                     Text(
-                        "Save your period and filters as a named preset to reuse later.",
+                        "Save your period and filters as a named preset to reuse later. Relative periods like “This month” always follow today's date.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -542,12 +575,6 @@ fun ReportSetupScreen(
                     } else {
                         "CSV contains the report's main table for Excel or Google Sheets."
                     },
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Spacer(Modifier.height(6.dp))
-                Text(
-                    "File name: ${spec.fileName(state.format)}",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -662,7 +689,7 @@ fun ReportSetupScreen(
         }
     }
 
-    if (showSavePreset) {
+    if (kind == ReportKind.OVERALL && showSavePreset) {
         androidx.compose.material3.AlertDialog(
             onDismissRequest = { showSavePreset = false },
             title = { Text("Save report preset", color = MaterialTheme.colorScheme.primary) },
