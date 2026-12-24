@@ -523,7 +523,12 @@ fun QrCardsPreviewScreen(
             context.assets.open("logo_embedded.png").use { BitmapFactory.decodeStream(it) }
         }.getOrNull()
     }
-    val painter = remember(members, spec, logoBitmap) { QrCardPainter(members, spec.layout, logoBitmap) }
+    val locations by viewModel.locations.collectAsState()
+    val cardLocationName = (locations.firstOrNull { it.deletedAt == null }
+        ?: locations.firstOrNull())?.name ?: ""
+    val painter = remember(members, spec, logoBitmap, cardLocationName) {
+        QrCardPainter(members, spec.layout, logoBitmap, cardLocationName)
+    }
     val pageCount = painter.pageCount()
     val pagerState = rememberPagerState(pageCount = { pageCount })
 
@@ -578,7 +583,7 @@ fun QrCardsPreviewScreen(
                     val manager = context.getSystemService(Context.PRINT_SERVICE) as? PrintManager
                     manager?.print(
                         spec.fileName,
-                        QrPrintAdapter(members, spec, logoBitmap),
+                        QrPrintAdapter(members, spec, logoBitmap, cardLocationName),
                         PrintAttributes.Builder()
                             .setMediaSize(PrintAttributes.MediaSize.NA_LETTER)
                             .setColorMode(PrintAttributes.COLOR_MODE_COLOR)
@@ -827,7 +832,8 @@ fun QrCardsPreviewScreen(
 private class QrPrintAdapter(
     private val cards: List<Pair<Person, String>>,
     private val spec: QrExportSpec,
-    private val logo: Bitmap?
+    private val logo: Bitmap?,
+    private val locationName: String = ""
 ) : PrintDocumentAdapter() {
 
     private var pdfBytes: ByteArray? = null
@@ -839,7 +845,7 @@ private class QrPrintAdapter(
         callback: LayoutResultCallback,
         extras: Bundle?
     ) {
-        val painter = QrCardPainter(cards, spec.layout, logo)
+        val painter = QrCardPainter(cards, spec.layout, logo, locationName)
         val info = PrintDocumentInfo.Builder(spec.fileName)
             .setContentType(PrintDocumentInfo.CONTENT_TYPE_DOCUMENT)
             .setPageCount(painter.pageCount())
@@ -853,7 +859,7 @@ private class QrPrintAdapter(
         cancellationSignal: CancellationSignal?,
         callback: WriteResultCallback
     ) {
-        val bytes = pdfBytes ?: QrCardPdfWriter.write(cards, spec.layout, logo).also { pdfBytes = it }
+        val bytes = pdfBytes ?: QrCardPdfWriter.write(cards, spec.layout, logo, locationName).also { pdfBytes = it }
         try {
             FileOutputStream(destination!!.fileDescriptor).use { out -> out.write(bytes) }
             callback.onWriteFinished(arrayOf(PageRange.ALL_PAGES))

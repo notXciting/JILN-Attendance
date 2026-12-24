@@ -40,7 +40,20 @@ data class BackupPayload(
     val gatherings: List<Gathering>,
     val attendance: List<AttendanceRecord>,
     val settings: BackupSettings? = null
-)
+) {
+    /**
+     * True when this snapshot carries actual church data (members,
+     * gatherings, attendance or their QR tokens). Locations and gathering
+     * types alone do not count: they exist from setup/seeding before any
+     * real data. Automatic backups skip empty snapshots so a folder-choice
+     * or safety backup taken right after setup/clear-data cannot later be
+     * mistaken for a real backup (restoring it shows the location but
+     * zero members).
+     */
+    fun hasAnyData(): Boolean =
+        people.isNotEmpty() || gatherings.isNotEmpty() ||
+            attendance.isNotEmpty() || qrTokens.isNotEmpty()
+}
 
 class BackupException(message: String) : Exception(message)
 

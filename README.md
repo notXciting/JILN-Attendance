@@ -391,8 +391,9 @@ roles, guests and promotion, duplicate detection and ID combining, backup v2
 restore, database safety copy, event name lists, overall report builder and
 presets, report headers and file names, report glossary and KPI grid sizing,
 glossary dialog sizing, the preview zoom/pan maths, the backup JSON codec,
-setup and restore rules (one location per phone), ID-card member selection
-and the QR check-in decision logic — 170 tests in total.
+setup and restore rules (one location per phone, empty backups skipped),
+ID-card member selection, the ID card's location label and the QR check-in
+decision logic — 172 tests in total.
 
 Run them with `./gradlew testDebugUnitTest` (Windows: `.\gradlew.bat testDebugUnitTest`).
 

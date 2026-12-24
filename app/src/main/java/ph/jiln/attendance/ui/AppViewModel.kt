@@ -88,8 +88,13 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     fun setFolder(uriString: String, name: String?) {
         viewModelScope.launch {
             repository.settingsRepository.setFolder(uriString, name)
-            runCatching { repository.writeBackupNow() }
-                .onSuccess { showMessage("Folder set. Backup saved: $it") }
+            runCatching { repository.writeBackupNow(requireData = true) }
+                .onSuccess { fileName ->
+                    showMessage(
+                        if (fileName != null) "Folder set. Backup saved: $fileName"
+                        else "Folder set."
+                    )
+                }
                 .onFailure { error -> showMessage(error.message ?: "Folder saved.") }
         }
     }
@@ -243,11 +248,15 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     fun backupNow(onDone: ((String) -> Unit)? = null) {
         viewModelScope.launch {
             _busy.value = true
-            runCatching { repository.writeBackupNow() }
+            runCatching { repository.writeBackupNow(requireData = true) }
                 .onSuccess { fileName ->
                     _busy.value = false
-                    showMessage("Backup saved: $fileName")
-                    onDone?.invoke(fileName)
+                    if (fileName == null) {
+                        showMessage("No data to back up yet — add a member or mark attendance first.")
+                    } else {
+                        showMessage("Backup saved: $fileName")
+                        onDone?.invoke(fileName)
+                    }
                 }
                 .onFailure { error ->
                     _busy.value = false

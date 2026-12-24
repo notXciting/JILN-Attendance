@@ -221,6 +221,34 @@ class BackupJsonTest {
     }
 
     @Test
+    fun emptySnapshotHasNoDataWorthBackingUp() {
+        // Location + seeded gathering types only (fresh setup / cleared data):
+        // automatic backups must skip this so no empty file masquerades as a
+        // real backup (restoring one shows the location but zero members).
+        val empty = payload(emptyList())
+        assertTrue(empty.hasAnyData().not())
+    }
+
+    @Test
+    fun snapshotWithAnyChurchDataCountsAsData() {
+        val ana = person("p-1", "Ana Reyes")
+        assertTrue(payload(listOf(ana)).hasAnyData())
+
+        val gathering = Gathering(
+            uuid = "g-1", typeUuid = SyncIds.sundayServiceTypeUuid,
+            locationUuid = SyncIds.mainChurchUuid, dateEpochDay = 20_000L,
+            title = "Sunday Service", createdAt = 1L, updatedAt = 2L
+        )
+        assertTrue(payload(emptyList(), gatherings = listOf(gathering)).hasAnyData())
+
+        val mark = AttendanceRecord(
+            uuid = SyncIds.attendanceUuid("p-1", "g-1"), personUuid = "p-1",
+            gatheringUuid = "g-1", createdAt = 1L, updatedAt = 2L
+        )
+        assertTrue(payload(emptyList(), attendance = listOf(mark)).hasAnyData())
+    }
+
+    @Test
     fun missingOptionalSectionsParseAsEmpty() {
         val parsed = BackupJson.parse("""{"app":"JILNAttendance","version":2}""")
         assertTrue(parsed.people.isEmpty())

@@ -847,7 +847,7 @@ class AppRepository(private val context: Context) {
             System.currentTimeMillis(), dirty.get()
         )
         if (!due) return
-        runCatching { writeBackupNow() }
+        runCatching { writeBackupNow(requireData = true) }
     }
 
     suspend fun checkScheduledBackup() {
@@ -874,12 +874,19 @@ class AppRepository(private val context: Context) {
         )
     }
 
-    suspend fun writeBackupNow(): String {
+    /**
+     * Writes a backup of the current snapshot. With [requireData], an empty
+     * snapshot (no members/gatherings/attendance yet) writes nothing and
+     * returns null instead of creating an indistinguishable empty file.
+     */
+    suspend fun writeBackupNow(requireData: Boolean = false): String? {
+        val payload = snapshotPayload()
+        if (requireData && !payload.hasAnyData()) return null
         val current = settingsRepository.settings.first()
         val folderUri = current.folderUriString
             ?: throw BackupException("No backup folder selected yet. Choose a folder in Settings.")
         val fileName = backupManager.writeBackupToTree(
-            folderUri, snapshotPayload(), keep = current.keepBackups, settings = current
+            folderUri, payload, keep = current.keepBackups, settings = current
         )
         dirty.set(false)
         settingsRepository.recordBackup(System.currentTimeMillis(), fileName)
@@ -933,9 +940,12 @@ class AppRepository(private val context: Context) {
             payload.locations.filter { it.deletedAt == null }.map { it.name }
         )?.let { throw BackupException(it) }
         val hasFolder = settingsRepository.settings.first().hasFolder
-        if (hasFolder) {
-            // Safety backup is mandatory here: fail restore if it cannot be
-            // written, rather than silently proceeding without one.
+        if (hasFolder && snapshotPayload().hasAnyData()) {
+            // Safety backup is mandatory here when there is data to protect:
+            // fail restore if it cannot be written, rather than silently
+            // proceeding without one. An empty current database (fresh
+            // setup restore) needs no safety copy — writing one only
+            // creates an empty file that looks like a real backup.
             writeBackupNow()
         }
 
@@ -1284,12 +1294,18 @@ class AppRepository(private val context: Context) {
         database.personQrTokenDao().getPrimaryForPerson(personUuid)?.token
             ?: database.personQrTokenDao().getActiveForPerson(personUuid).firstOrNull()?.token
 
+    /** This phone's location name, printed above the member name on ID cards. */
+    private suspend fun cardLocationName(): String {
+        val all = database.locationDao().getAllOnce()
+        return (all.firstOrNull { it.deletedAt == null } ?: all.firstOrNull())?.name ?: ""
+    }
+
     suspend fun qrCardBytes(spec: QrExportSpec): ByteArray {
         val members = loadQrMembers(spec)
         val cards = members.mapNotNull { person ->
             primaryTokenFor(person.uuid)?.let { person to it }
         }
-        return QrCardPdfWriter.write(cards, spec.layout, loadLogoBitmap())
+        return QrCardPdfWriter.write(cards, spec.layout, loadLogoBitmap(), cardLocationName())
     }
 
     suspend fun exportQrCards(spec: QrExportSpec): String {
@@ -1323,7 +1339,7 @@ class AppRepository(private val context: Context) {
             primaryTokenFor(person.uuid)?.let { person to it }
         }
         cards.forEachIndexed { index, (person, token) ->
-            val bytes = QrCardImageWriter.writeCard(person, token, spec.layout, logo)
+            val bytes = QrCardImageWriter.writeCard(person, token, spec.layout, logo, cardLocationName())
             val fileName = QrCardImageFiles.imageName(index, person)
             val uri = FolderAccess.createOrReplaceFile(context, baseDir, "image/png", fileName)
             FolderAccess.writeBytes(context, uri, bytes)
