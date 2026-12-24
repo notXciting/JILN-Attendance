@@ -43,7 +43,11 @@ phones.
   - **Or load a backup** — pick a backup file; a confirmation shows the
     backup's location, saved date and member count with **Cancel** and
     **Load backup**. A password-protected file asks for its password first;
-    a wrong password or an invalid file changes nothing. A backup carrying
+    a wrong password or an invalid file changes nothing. After a successful
+    restore of a protected backup on a phone that had no backup password,
+    the password just entered is kept for all new backups and a notice says
+    so ("Backup password kept. New backups on this phone will use the same
+    password.") with **OK** and **Change password**. A backup carrying
     more than one location is refused with a clear explanation (this app
     serves one location per phone).
 - If no folder has been chosen, **Home** shows the reminder **"Backups are
@@ -340,6 +344,23 @@ phones.
     (PBKDF2-HMAC-SHA256 key derivation, AES-256-GCM). There is a warning that
     a forgotten password cannot be recovered. Older plain-text backups still
     restore, and encrypted backups prompt for the password when restoring.
+    The card shows when a password is set ("Password is set", with a **Set**
+    badge). When changing the password the dialog explains that backups
+    created before the change still need the old password to restore.
+  - **Password carry-over on restore** — after a successful restore of a
+    password-protected backup, if this phone had no backup password yet, the
+    password just entered is saved and used for all new backups, including
+    automatic ones, and a notice says "Backup password kept. New backups on
+    this phone will use the same password." with **OK** and **Change
+    password**. If this phone already has a password it is kept, even when the
+    restored file used a different one. Restoring an unencrypted backup never
+    removes a saved password. A wrong password, a cancelled restore or a
+    failed restore changes neither the saved password nor any data.
+  - The saved password is protected with the **Android Keystore**
+    (AES-256-GCM key that never leaves it); it is never stored or logged as
+    plain text and is never written into any backup file. A plain-text
+    password left by an older version is upgraded to the protected form
+    automatically on the next launch.
 - Each backup also stores your **appearance and backup settings** (theme,
   accent, text size, UI size, tab labels, auto-backup on/off and frequency,
   keep-count) in an optional `settings` block; restoring applies them. The
@@ -360,7 +381,10 @@ phones.
 - Backup files are JSON. Without a password they are plain text — keep the
   chosen backup folder somewhere safe (for example, copy it to a computer or
   your own cloud drive). With **Password protection** on, new backups are
-  encrypted with AES-256-GCM and can only be opened with that password.
+  encrypted with AES-256-GCM and can only be opened with that password. The
+  password saved on the phone itself is kept in a Keystore-protected
+  (Android Keystore, AES-256-GCM) envelope, never as plain text, and is
+  never included in a backup file.
 
 ## Build from source
 

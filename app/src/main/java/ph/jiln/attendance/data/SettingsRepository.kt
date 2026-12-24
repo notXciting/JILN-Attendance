@@ -1,6 +1,7 @@
 package ph.jiln.attendance.data
 
 import android.content.Context
+import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
@@ -51,7 +52,10 @@ class SettingsRepository(private val context: Context) {
         val KEEP_BACKUPS = intPreferencesKey("keep_backups")
         val LAST_BACKUP_AT = longPreferencesKey("last_backup_at")
         val LAST_BACKUP_FILE = stringPreferencesKey("last_backup_file")
+        /** Legacy plain-text password key (older builds); migrated to [BACKUP_PASSWORD_PROTECTED]. */
         val BACKUP_PASSWORD = stringPreferencesKey("backup_password")
+        /** Keystore-protected envelope of the backup password (never plain text). */
+        val BACKUP_PASSWORD_PROTECTED = stringPreferencesKey("backup_password_protected")
         val ONBOARDING_DONE = booleanPreferencesKey("onboarding_done")
         val THEME_MODE = stringPreferencesKey("theme_mode")
         val ACCENT = stringPreferencesKey("accent")
@@ -72,7 +76,7 @@ class SettingsRepository(private val context: Context) {
             keepBackups = prefs[Keys.KEEP_BACKUPS] ?: 5,
             lastBackupAt = prefs[Keys.LAST_BACKUP_AT] ?: 0L,
             lastBackupFileName = prefs[Keys.LAST_BACKUP_FILE],
-            backupPassword = prefs[Keys.BACKUP_PASSWORD]?.takeIf { it.isNotEmpty() },
+            backupPassword = readBackupPassword(prefs),
             onboardingDone = prefs[Keys.ONBOARDING_DONE] ?: false,
             themeMode = ThemeMode.fromName(prefs[Keys.THEME_MODE]),
             accent = AccentTheme.fromName(prefs[Keys.ACCENT]),
@@ -116,10 +120,55 @@ class SettingsRepository(private val context: Context) {
         context.dataStore.edit { it[Keys.KEEP_BACKUPS] = count }
     }
 
-    /** Sets (or clears with null/blank) the password used to encrypt new backups. */
+    /**
+     * Reads the saved backup password. Only the Keystore-protected envelope
+     * is written by current builds; a legacy plain value is still honoured
+     * until [migrateLegacyBackupPassword] upgrades it.
+     */
+    private fun readBackupPassword(prefs: Preferences): String? {
+        prefs[Keys.BACKUP_PASSWORD_PROTECTED]?.takeIf { it.isNotEmpty() }?.let { envelope ->
+            return SecretStore.open(envelope)
+        }
+        return prefs[Keys.BACKUP_PASSWORD]?.takeIf { it.isNotEmpty() }
+    }
+
+    /**
+     * Sets (or clears with null/blank) the password used to encrypt new
+     * backups. The password is protected by the Android Keystore before it is
+     * written — never stored as plain text.
+     */
     suspend fun setBackupPassword(password: String?) {
+        if (password.isNullOrEmpty()) {
+            context.dataStore.edit {
+                it.remove(Keys.BACKUP_PASSWORD)
+                it.remove(Keys.BACKUP_PASSWORD_PROTECTED)
+            }
+            return
+        }
+        val envelope = SecretStore.protect(password)
         context.dataStore.edit {
-            if (password.isNullOrEmpty()) it.remove(Keys.BACKUP_PASSWORD) else it[Keys.BACKUP_PASSWORD] = password
+            it[Keys.BACKUP_PASSWORD_PROTECTED] = envelope
+            it.remove(Keys.BACKUP_PASSWORD)
+        }
+    }
+
+    /**
+     * One-time upgrade: a password saved as plain text by an older build is
+     * encrypted with the Android Keystore and the plain value removed. Safe
+     * to call on every launch.
+     */
+    suspend fun migrateLegacyBackupPassword() {
+        val prefs = context.dataStore.data.first()
+        // Reading the current value warms the in-memory decrypted cache off
+        // the main thread, so later settings emissions never touch the
+        // Keystore on it.
+        readBackupPassword(prefs)
+        val legacy = prefs[Keys.BACKUP_PASSWORD]
+        if (legacy.isNullOrEmpty()) return
+        val envelope = SecretStore.protect(legacy)
+        context.dataStore.edit {
+            it[Keys.BACKUP_PASSWORD_PROTECTED] = envelope
+            it.remove(Keys.BACKUP_PASSWORD)
         }
     }
 
