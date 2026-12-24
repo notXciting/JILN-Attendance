@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.width
@@ -93,7 +92,6 @@ fun SetupScreen(
             .fillMaxSize()
             .background(JilnColors.Navy)
             .windowInsetsPadding(WindowInsets.safeDrawing)
-            .imePadding()
     ) {
         Column(
             modifier = Modifier

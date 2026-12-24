@@ -6,6 +6,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -145,7 +146,30 @@ fun HomeScreen(
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        // Greeting + compact brand mark (the logo used to occupy a full card).
+        // Brand logo shown directly (no card): full width at its own 4.6:1
+        // aspect so it is large and readable. Only in dark theme does it keep
+        // a white rounded backdrop, because the navy artwork needs it.
+        val darkLogoBackdrop = LocalIsDark.current
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .then(
+                    if (darkLogoBackdrop) {
+                        Modifier
+                            .clip(RoundedCornerShape(JilnTokens.Radius.lg))
+                            .background(Color.White)
+                            .padding(horizontal = 12.dp, vertical = 8.dp)
+                    } else Modifier
+                ),
+            contentAlignment = Alignment.Center
+        ) {
+            Image(
+                painter = painterResource(R.drawable.logo_header),
+                contentDescription = "Jesus Is Lord Church Nabua",
+                modifier = Modifier.fillMaxWidth().aspectRatio(1400f / 303f),
+                contentScale = ContentScale.Fit
+            )
+        }
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically
@@ -160,22 +184,6 @@ fun HomeScreen(
                     text = DateUtils.formatDisplay(today),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-            Spacer(Modifier.width(12.dp))
-            Box(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(JilnTokens.Radius.md))
-                    .background(Color.White)
-                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(JilnTokens.Radius.md))
-                    .padding(horizontal = 10.dp, vertical = 6.dp)
-            ) {
-                Image(
-                    painter = painterResource(R.drawable.logo_header),
-                    contentDescription = "Jesus Is Lord Church Nabua",
-                    // The navy logo needs its white backdrop in dark theme too.
-                    modifier = Modifier.width(96.dp).height(28.dp),
-                    contentScale = ContentScale.Fit
                 )
             }
         }

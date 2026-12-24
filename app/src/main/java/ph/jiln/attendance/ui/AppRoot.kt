@@ -16,6 +16,7 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -221,10 +222,14 @@ fun AppRoot(viewModel: AppViewModel) {
                 .fillMaxSize()
                 .then(
                     if (isFullscreenRoute) Modifier
-                    else Modifier.padding(
-                        top = padding.calculateTopPadding(),
-                        bottom = padding.calculateBottomPadding()
-                    )
+                    else Modifier
+                        .padding(
+                            top = padding.calculateTopPadding(),
+                            bottom = padding.calculateBottomPadding()
+                        )
+                        // Screens that call imePadding()/safeDrawing() below then subtract the
+                        // insets already applied here, so nothing is padded twice above the keyboard.
+                        .consumeWindowInsets(padding)
                 )
         ) {
             AnimatedContent(
