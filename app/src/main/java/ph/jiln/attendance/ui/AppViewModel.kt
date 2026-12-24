@@ -24,6 +24,8 @@ import ph.jiln.attendance.export.QrExportSpec
 import ph.jiln.attendance.export.SheetRow
 import ph.jiln.attendance.report.ReportDocument
 import ph.jiln.attendance.report.ReportFormat
+import ph.jiln.attendance.report.ReportKind
+import ph.jiln.attendance.report.ReportSetupState
 import ph.jiln.attendance.report.ReportSpec
 import java.io.File
 
@@ -62,6 +64,11 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     private val _busy = MutableStateFlow(false)
     val busy: StateFlow<Boolean> = _busy
 
+    // Last-used filters per report page (non-Overall). Dates are never kept:
+    // a page reopens on the current period. Backed by DataStore so they
+    // survive a restart.
+    private val reportFilters = mutableMapOf<ph.jiln.attendance.report.ReportKind, ph.jiln.attendance.report.ReportSetupState>()
+
     init {
         // Daily/weekly auto-backup: take the scheduled backup when the app
         // is opened and one is due. Runs in the background, silently.
@@ -70,6 +77,16 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch(Dispatchers.IO) {
             runCatching { repository.awaitStartupNormalization() }
             runCatching { repository.checkScheduledBackup() }
+        }
+        viewModelScope.launch(Dispatchers.IO) {
+            val loaded = runCatching {
+                ph.jiln.attendance.data.ReportFilterMemory.decodeMap(
+                    repository.settingsRepository.reportLastFiltersJson()
+                )
+            }.getOrDefault(emptyMap())
+            synchronized(reportFilters) {
+                for ((kind, state) in loaded) if (!reportFilters.containsKey(kind)) reportFilters[kind] = state
+            }
         }
     }
 
@@ -584,6 +601,29 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     // ---------- Reports ----------
+
+    /**
+     * The state a report page opens with: the filters it was last left with,
+     * and dates set to the current period. The Overall report starts fresh
+     * (it keeps its own named presets instead).
+     */
+    fun initialReportState(kind: ReportKind): ReportSetupState {
+        if (kind == ReportKind.OVERALL) return ReportSetupState()
+        val remembered = synchronized(reportFilters) { reportFilters[kind] } ?: return ReportSetupState()
+        return ph.jiln.attendance.data.ReportFilterMemory.withCurrentPeriod(remembered)
+    }
+
+    /** Remembers a report page's filters; its dates are ignored and reopened on the current period. */
+    fun rememberReportFilters(kind: ReportKind, state: ReportSetupState) {
+        if (kind == ReportKind.OVERALL) return
+        val json = synchronized(reportFilters) {
+            reportFilters[kind] = ph.jiln.attendance.data.ReportFilterMemory.withCurrentPeriod(state)
+            ph.jiln.attendance.data.ReportFilterMemory.encodeMap(reportFilters)
+        }
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching { repository.settingsRepository.setReportLastFiltersJson(json) }
+        }
+    }
 
     suspend fun loadReport(spec: ReportSpec): ReportDocument =
         withContext(Dispatchers.IO) { repository.buildReport(spec) }

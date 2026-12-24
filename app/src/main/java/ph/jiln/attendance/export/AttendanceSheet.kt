@@ -436,7 +436,7 @@ object DocxWriter {
                     2, CHECK_MARK, center = true,
                     halfPoints = 24, fontFamily = CHECK_FONT
                 )
-                setCell(3, row.phone)
+                setCell(3, row.phone, center = row.phone.isNotEmpty())
                 setCell(4, row.birthdateText, center = row.birthdateText.isNotEmpty())
                 setCell(5, row.age?.toString() ?: "", center = row.age != null)
                 // PROFILE -> cells 6..12 in enum order M W YA KKB KIDS FT VISIT
@@ -463,7 +463,7 @@ object DocxWriter {
                         )
                     }
                 }
-                setCell(7, row.phone)
+                setCell(7, row.phone, center = row.phone.isNotEmpty())
                 setCell(8, row.birthdateText, center = row.birthdateText.isNotEmpty())
                 setCell(9, row.age?.toString() ?: "", center = row.age != null)
                 // PROFILE -> cells 10..16 in enum order M W YA KKB KIDS FT VISIT

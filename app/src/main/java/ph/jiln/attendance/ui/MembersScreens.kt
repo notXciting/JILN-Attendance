@@ -288,7 +288,7 @@ private fun MemberCard(member: Person, today: LocalDate, onClick: () -> Unit) {
                         style = MaterialTheme.typography.titleMedium,
                         color = if (member.isArchived) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
                         textDecoration = if (member.isArchived) TextDecoration.LineThrough else null,
-                        maxLines = 1,
+                        maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f, fill = false)
                     )
@@ -299,29 +299,30 @@ private fun MemberCard(member: Person, today: LocalDate, onClick: () -> Unit) {
                     }
                 }
                 Spacer(Modifier.height(4.dp))
-                // Age / phone and the profile badge share one row.
+                // Second line: profile badge(s) first, then "Age · phone".
+                // The text wraps instead of being cut off, so large text sizes
+                // stay readable.
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
+                    ProfileBadge(member.profileEnum)
+                    member.secondaryProfileEnum?.let { secondary -> ProfileBadge(secondary) }
                     Text(
                         text = subtitle.ifEmpty { "—" },
                         style = MaterialTheme.typography.bodyMedium.tabular(),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f)
                     )
-                    ProfileBadge(member.profileEnum)
-                    member.secondaryProfileEnum?.let { secondary -> ProfileBadge(secondary) }
                 }
             }
             Spacer(Modifier.width(4.dp))
             Icon(
                 Icons.Filled.ChevronRight,
                 contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.align(Alignment.CenterVertically)
             )
         }
     }

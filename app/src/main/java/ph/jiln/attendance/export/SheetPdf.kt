@@ -105,6 +105,25 @@ object SheetRenderer {
                 canvas.drawText(line, x, startTop + fitted.size * 0.86f + i * fitted.lineHeight, p)
             }
         }
+
+        /** Same fitting as [drawFittedLeft], but every line is centred on [cx] (phone column). */
+        fun drawFittedCentered(
+            text: String,
+            cx: Float,
+            cellTop: Float,
+            cellHeight: Float,
+            width: Float,
+            sizes: List<Float>,
+            maxLines: Int,
+            color: Int
+        ) {
+            val fitted = SheetTextFit.fit(text, width, cellHeight, sizes, maxLines, false, fitMeasure)
+            val p = paint(fitted.size, false, color, Paint.Align.CENTER)
+            val startTop = cellTop + (cellHeight - fitted.height) / 2f
+            fitted.lines.forEachIndexed { i, line ->
+                canvas.drawText(line, cx, startTop + fitted.size * 0.86f + i * fitted.lineHeight, p)
+            }
+        }
         // Page
         fillRect(0f, 0f, PAGE_WIDTH_PT, PAGE_HEIGHT_PT, WHITE)
 
@@ -235,10 +254,11 @@ object SheetRenderer {
                     }
                 }
             }
+            // Phone number is centred in its column, matching birthdate and age.
             if (row.phone.isNotEmpty()) {
-                drawFittedLeft(
+                drawFittedCentered(
                     text = row.phone,
-                    x = colX[7] + 5f,
+                    cx = colCenter(7),
                     cellTop = top,
                     cellHeight = dataRowH,
                     width = SHEET_COLUMN_TWIPS[7] / 20f - 8f,

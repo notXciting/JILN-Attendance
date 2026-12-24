@@ -302,7 +302,9 @@ fun AppRoot(viewModel: AppViewModel) {
                                             onSelectionChange = { exportSelection = it },
                                             onPreview = { push(Route.ExportPreview(it)) },
                                             onChooseFolder = chooseFolder,
-                                            onOpenReport = { kind -> push(Route.ReportSetup(kind)) },
+                                            onOpenReport = { kind ->
+                                                push(Route.ReportSetup(kind, viewModel.initialReportState(kind)))
+                                            },
                                             onOpenQrPreview = { spec -> push(Route.QrCardsPreview(spec)) }
                                         )
                                         Tab.SETTINGS -> SettingsScreen(
@@ -398,6 +400,9 @@ fun AppRoot(viewModel: AppViewModel) {
                             kind = route.kind,
                             state = route.state,
                             onStateChange = { newState ->
+                                // Non-Overall pages remember their filters; dates
+                                // reopen on the current period next time.
+                                viewModel.rememberReportFilters(route.kind, newState)
                                 val index = backStack.indexOfLast { it.id == entry.id }
                                 if (index >= 0) {
                                     backStack[index] = backStack[index].copy(route = route.copy(state = newState))

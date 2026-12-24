@@ -58,13 +58,15 @@ object OverallReportBuilder {
         data class Bucket(val label: String, val start: LocalDate)
 
         fun bucketKey(date: LocalDate): Bucket = when (spec.overallPeriod) {
-            OverallPeriod.WEEKLY -> {
+            OverallPeriod.WEEKLY, OverallPeriod.THIS_MONTH, OverallPeriod.LAST_MONTH -> {
                 val weekStart = date.minusDays(((date.dayOfWeek.value + 6) % 7).toLong())
                 Bucket("Week of ${DateUtils.formatShort(weekStart)}", weekStart)
             }
-            OverallPeriod.MONTHLY, OverallPeriod.YEARLY -> {
+            OverallPeriod.MONTHLY, OverallPeriod.YEARLY, OverallPeriod.THIS_YEAR -> {
                 val ym = YearMonth.from(date)
-                val label = if (spec.overallPeriod == OverallPeriod.YEARLY) {
+                val monthlyNames = spec.overallPeriod == OverallPeriod.YEARLY ||
+                    spec.overallPeriod == OverallPeriod.THIS_YEAR
+                val label = if (monthlyNames) {
                     ym.format(DateTimeFormatter.ofPattern("MMM yyyy"))
                 } else {
                     DateUtils.formatMonthYear(ym)
@@ -191,8 +193,8 @@ object OverallReportBuilder {
 
     /** Bucket noun for table and chart titles: "By month", "By week", "By year", "By date". */
     private fun periodNoun(period: OverallPeriod): String = when (period) {
-        OverallPeriod.WEEKLY -> "week"
-        OverallPeriod.MONTHLY -> "month"
+        OverallPeriod.WEEKLY, OverallPeriod.THIS_MONTH, OverallPeriod.LAST_MONTH -> "week"
+        OverallPeriod.MONTHLY, OverallPeriod.THIS_YEAR -> "month"
         OverallPeriod.YEARLY -> "year"
         OverallPeriod.CUSTOM -> "date"
     }
@@ -204,18 +206,31 @@ object OverallReportBuilder {
     )
 
     fun effectiveRange(spec: ReportSpec): Pair<LocalDate, LocalDate> {
-        spec.startDate?.let { start ->
-            spec.endDate?.let { end -> if (!end.isBefore(start)) return start to end }
-        }
+        val today = spec.asOf
         return when (spec.overallPeriod) {
             OverallPeriod.WEEKLY -> {
-                val base = spec.sunday ?: spec.asOf
+                val base = spec.sunday ?: today
                 val start = base.minusDays((base.dayOfWeek.value % 7).toLong())
                 start to start.plusDays(6)
             }
             OverallPeriod.MONTHLY -> spec.month.atDay(1) to spec.month.atEndOfMonth()
             OverallPeriod.YEARLY -> LocalDate.of(spec.month.year, 1, 1) to LocalDate.of(spec.month.year, 12, 31)
-            OverallPeriod.CUSTOM -> spec.month.atDay(1) to spec.month.atEndOfMonth()
+            OverallPeriod.THIS_MONTH -> {
+                val ym = YearMonth.from(today)
+                ym.atDay(1) to ym.atEndOfMonth()
+            }
+            OverallPeriod.LAST_MONTH -> {
+                val ym = YearMonth.from(today).minusMonths(1)
+                ym.atDay(1) to ym.atEndOfMonth()
+            }
+            OverallPeriod.THIS_YEAR -> LocalDate.of(today.year, 1, 1) to LocalDate.of(today.year, 12, 31)
+            OverallPeriod.CUSTOM -> {
+                // Only a custom range uses the picked start/end dates.
+                val start = spec.startDate
+                val end = spec.endDate
+                if (start != null && end != null && !end.isBefore(start)) start to end
+                else spec.month.atDay(1) to spec.month.atEndOfMonth()
+            }
         }
     }
 

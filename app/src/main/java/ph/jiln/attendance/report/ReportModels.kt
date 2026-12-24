@@ -45,10 +45,17 @@ enum class ReportKind(
 }
 
 enum class OverallPeriod(val label: String) {
+    /** Relative periods follow today's date, so presets that use them stay current. */
+    THIS_MONTH("This month"),
+    LAST_MONTH("Last month"),
+    THIS_YEAR("This year"),
     WEEKLY("Weekly"),
     MONTHLY("Monthly"),
     YEARLY("Yearly"),
-    CUSTOM("Custom range")
+    CUSTOM("Custom range");
+
+    val isRelative: Boolean
+        get() = this == THIS_MONTH || this == LAST_MONTH || this == THIS_YEAR
 }
 
 enum class ReportFormat(val label: String, val extension: String, val mimeType: String) {
@@ -98,8 +105,9 @@ data class ReportSpec(
             ReportKind.FOLLOW_UP ->
                 (sunday ?: asOf).toString()
             ReportKind.OVERALL -> {
-                val start = startDate ?: month.atDay(1)
-                val end = endDate ?: month.atEndOfMonth()
+                // The resolved range, so relative periods ("This month") and
+                // custom ranges both name the dates the report actually covers.
+                val (start, end) = OverallReportBuilder.effectiveRange(this)
                 "${start}_to_${end}"
             }
         }
