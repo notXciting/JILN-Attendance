@@ -43,6 +43,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -256,47 +257,19 @@ fun ReportSetupScreen(
                     )
                     if (kind == ReportKind.SUNDAY_SERVICE) {
                         Spacer(Modifier.height(10.dp))
-                        Text(
-                            "Sunday",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = MaterialTheme.colorScheme.primary
-                        )
+                        SectionLabel("Sunday")
                         Spacer(Modifier.height(6.dp))
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
                             for (d in sundays) {
-                                val selected = d == sunday
-                                Column(
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(14.dp))
-                                        .background(
-                                            if (selected) MaterialTheme.colorScheme.primary
-                                            else MaterialTheme.colorScheme.surface
-                                        )
-                                        .border(
-                                            1.dp,
-                                            if (selected) MaterialTheme.colorScheme.primary
-                                            else MaterialTheme.colorScheme.outline,
-                                            RoundedCornerShape(14.dp)
-                                        )
-                                        .clickable { update { it.copy(sunday = d) } }
-                                        .padding(horizontal = 12.dp, vertical = 8.dp),
-                                    horizontalAlignment = Alignment.CenterHorizontally
-                                ) {
-                                    Text(
-                                        "Week ${DateUtils.weekColumn(d)}",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = if (selected) MaterialTheme.colorScheme.onPrimary
-                                        else MaterialTheme.colorScheme.secondary,
-                                        fontWeight = FontWeight.Bold
-                                    )
-                                    Text(
-                                        DateUtils.formatSheetWeekShort(d),
-                                        style = MaterialTheme.typography.titleSmall,
-                                        color = if (selected) MaterialTheme.colorScheme.onPrimary
-                                        else MaterialTheme.colorScheme.onSurface,
-                                        fontWeight = FontWeight.SemiBold
-                                    )
-                                }
+                                WeekPill(
+                                    caption = "Week ${DateUtils.weekColumn(d)}",
+                                    main = DateUtils.formatSheetWeekShort(d),
+                                    selected = d == sunday,
+                                    onClick = { update { it.copy(sunday = d) } }
+                                )
                             }
                         }
                     }
@@ -330,7 +303,7 @@ fun ReportSetupScreen(
                         color = MaterialTheme.colorScheme.primary
                     )
                     Spacer(Modifier.height(6.dp))
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         FilterChip(
                             selected = state.profileFilter == null,
                             onClick = { update { it.copy(profileFilter = null) } },
@@ -443,7 +416,7 @@ fun ReportSetupScreen(
                 SettingsCard {
                     Text("Gathering types", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
                     Spacer(Modifier.height(6.dp))
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         FilterChip(
                             selected = state.gatheringTypeUuids == null || state.gatheringTypeUuids.isEmpty(),
                             onClick = { update { it.copy(gatheringTypeUuids = null) } },

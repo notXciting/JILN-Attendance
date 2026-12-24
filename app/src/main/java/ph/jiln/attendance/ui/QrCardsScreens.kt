@@ -23,6 +23,7 @@ import androidx.compose.foundation.gestures.calculateCentroid
 import androidx.compose.foundation.gestures.calculatePan
 import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -45,6 +46,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -187,22 +189,22 @@ fun QrCardsExportPanel(
                 color = MaterialTheme.colorScheme.primary
             )
             Spacer(Modifier.height(6.dp))
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+            Row(
+                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 FilterChip(
                     selected = selection.qrProfileFilter == null,
                     onClick = { onSelectionChange(selection.copy(qrProfileFilter = null)) },
                     label = { Text("All profiles") },
-                    shape = RoundedCornerShape(12.dp)
+                    shape = RoundedCornerShape(JilnTokens.PillPercent)
                 )
                 for (profile in Profile.entries) {
                     FilterChip(
                         selected = selection.qrProfileFilter == profile,
                         onClick = { onSelectionChange(selection.copy(qrProfileFilter = profile)) },
                         label = { Text("${profile.code} — ${profile.title}") },
-                        shape = RoundedCornerShape(12.dp)
+                        shape = RoundedCornerShape(JilnTokens.PillPercent)
                     )
                 }
             }

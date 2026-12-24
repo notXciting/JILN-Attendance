@@ -7,6 +7,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -35,6 +36,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Archive
 import androidx.compose.material.icons.filled.Call
+import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Close
@@ -51,6 +53,9 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExposedDropdownMenuBox
+import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.FilterChip
@@ -59,11 +64,15 @@ import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.MenuAnchorType
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.SelectableDates
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -82,11 +91,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import ph.jiln.attendance.data.DateUtils
 import ph.jiln.attendance.data.Gender
 import ph.jiln.attendance.data.Person
 import ph.jiln.attendance.data.Profile
+import ph.jiln.attendance.data.PersonStatus
 import ph.jiln.attendance.data.QrImportCheck
 import java.time.Instant
 import java.time.LocalDate
@@ -183,21 +194,24 @@ fun MembersScreen(
                         shape = RoundedCornerShape(JilnTokens.PillPercent)
                     )
                 }
-            }
-            Spacer(Modifier.height(8.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilterChip(
-                    selected = showGuests,
-                    onClick = { showGuests = !showGuests },
-                    label = { Text("Guests ($guestCount)") },
-                    shape = RoundedCornerShape(JilnTokens.PillPercent)
-                )
-                FilterChip(
-                    selected = showArchived,
-                    onClick = { showArchived = !showArchived },
-                    label = { Text("Archived (${members.count { it.isArchived }})") },
-                    shape = RoundedCornerShape(JilnTokens.PillPercent)
-                )
+                // Scope toggles live in the same strip so the filter area is
+                // always one horizontally scrollable row.
+                item {
+                    FilterChip(
+                        selected = showGuests,
+                        onClick = { showGuests = !showGuests },
+                        label = { Text("Guests · $guestCount") },
+                        shape = RoundedCornerShape(JilnTokens.PillPercent)
+                    )
+                }
+                item {
+                    FilterChip(
+                        selected = showArchived,
+                        onClick = { showArchived = !showArchived },
+                        label = { Text("Archived · ${members.count { it.isArchived }}") },
+                        shape = RoundedCornerShape(JilnTokens.PillPercent)
+                    )
+                }
             }
             Spacer(Modifier.height(14.dp))
 
@@ -268,28 +282,42 @@ private fun MemberCard(member: Person, today: LocalDate, onClick: () -> Unit) {
             MemberAvatar(member)
             Spacer(Modifier.width(14.dp))
             Column(Modifier.weight(1f)) {
-                Text(
-                    text = member.name,
-                    style = MaterialTheme.typography.titleMedium,
-                    color = if (member.isArchived) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
-                    textDecoration = if (member.isArchived) TextDecoration.LineThrough else null,
-                    maxLines = 1
-                )
-                if (subtitle.isNotEmpty()) {
-                    Spacer(Modifier.height(2.dp))
-                    Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
-                }
-                Spacer(Modifier.height(6.dp))
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    ProfileBadge(member.profileEnum)
-                    member.secondaryProfileEnum?.let { secondary -> ProfileBadge(secondary) }
+                    Text(
+                        text = member.name,
+                        style = MaterialTheme.typography.titleMedium,
+                        color = if (member.isArchived) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
+                        textDecoration = if (member.isArchived) TextDecoration.LineThrough else null,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false)
+                    )
                     if (member.isArchived) {
                         Text("Archived", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     } else if (member.isGuest) {
                         Text("Guest", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
+                Spacer(Modifier.height(4.dp))
+                // Age / phone and the profile badge share one row.
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        text = subtitle.ifEmpty { "—" },
+                        style = MaterialTheme.typography.bodyMedium.tabular(),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                    ProfileBadge(member.profileEnum)
+                    member.secondaryProfileEnum?.let { secondary -> ProfileBadge(secondary) }
+                }
             }
+            Spacer(Modifier.width(4.dp))
             Icon(
                 Icons.Filled.ChevronRight,
                 contentDescription = null,
@@ -1014,262 +1042,191 @@ fun MemberFormScreen(
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
 
-            // Name
-            OutlinedTextField(
+            // 1. Name
+            JilnTextField(
                 value = name,
                 onValueChange = { name = it; nameError = null },
-                modifier = Modifier.fillMaxWidth(),
-                label = { Text("Full name *") },
-                placeholder = { Text("e.g. Maria Clara Santos") },
+                label = "Full name *",
+                placeholder = "e.g. Maria Clara Santos",
                 isError = nameError != null,
-                supportingText = { nameError?.let { Text(it, color = MaterialTheme.colorScheme.error) } },
-                singleLine = true,
-                shape = RoundedCornerShape(16.dp),
-                colors = formFieldColors()
+                supportingText = nameError?.let { { Text(it, color = MaterialTheme.colorScheme.error) } }
             )
 
-            // Status: MEMBER or GUEST (separate from FT/VISIT profiles).
-            Text("Status", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                SelectableChip(
-                    "Member",
-                    selected = status == ph.jiln.attendance.data.PersonStatus.MEMBER
-                ) {
-                    status = ph.jiln.attendance.data.PersonStatus.MEMBER
-                    if (profile.isGuest) profile = Profile.YA
-                }
-                SelectableChip(
-                    "Guest",
-                    selected = status == ph.jiln.attendance.data.PersonStatus.GUEST
-                ) {
-                    status = ph.jiln.attendance.data.PersonStatus.GUEST
-                    if (!profile.isGuest) profile = Profile.FT
-                    secondaryProfile = null
+            // 2. Status: Member or Guest.
+            SectionLabel("Status")
+            val statusOptions = listOf(PersonStatus.MEMBER to "Member", PersonStatus.GUEST to "Guest")
+            SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                statusOptions.forEachIndexed { index, (option, label) ->
+                    SegmentedButton(
+                        selected = status == option,
+                        onClick = {
+                            status = option
+                            if (option == PersonStatus.GUEST) {
+                                if (!profile.isGuest) profile = Profile.FT
+                                secondaryProfile = null
+                            } else if (profile.isGuest) {
+                                profile = Profile.YA
+                            }
+                        },
+                        shape = SegmentedButtonDefaults.itemShape(index = index, count = statusOptions.size),
+                        colors = SegmentedButtonDefaults.colors(
+                            activeContainerColor = MaterialTheme.colorScheme.primary,
+                            activeContentColor = MaterialTheme.colorScheme.onPrimary,
+                            inactiveContainerColor = MaterialTheme.colorScheme.surface,
+                            inactiveContentColor = MaterialTheme.colorScheme.primary
+                        ),
+                        icon = {},
+                        label = { Text(label, style = MaterialTheme.typography.labelLarge) }
+                    )
                 }
             }
             Text(
-                "Guests are excluded from member lists, roster and absentee reports, but appear on Sunday sheets under First Timer / Visitor.",
+                if (status == PersonStatus.GUEST) {
+                    "Guests appear on Sunday sheets under First Timer / Visitor, but stay out of member lists, roster and absentee reports."
+                } else {
+                    "Guests are excluded from member lists, roster and absentee reports."
+                },
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
 
-            if (status == ph.jiln.attendance.data.PersonStatus.GUEST) {
-                Text("Guest profile *", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
+            if (status == PersonStatus.GUEST) {
+                // Guest: First Timer / Visitor, then contact details.
+                SectionLabel("Guest profile *")
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     SelectableChip("First Timer", selected = profile == Profile.FT) { profile = Profile.FT }
                     SelectableChip("Visitor", selected = profile == Profile.VISIT) { profile = Profile.VISIT }
                 }
-            } else {
-            // Profile selector: main profiles are the age bands; FT/VISIT
-            // are optional-only and ride beside any main profile.
-            Text("Main profile *", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
-            if (derivedProfile != null) {
-                val derived = derivedProfile!!
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(MaterialTheme.colorScheme.secondaryContainer)
-                        .padding(14.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(Modifier.weight(1f)) {
-                        Text(
-                            if (birthdate != null) "Profile from birthdate" else "Profile from age",
-                            style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold
-                        )
-                        Text("${derived.title} · ${derived.description}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        computedAge?.let { age ->
-                            Text(
-                                if (birthdate != null) {
-                                    "Age $age — this profile updates automatically from the birthdate."
-                                } else {
-                                    "Age $age — derived from the age entered below."
-                                },
-                                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary
-                            )
-                        }
-                    }
-                    Spacer(Modifier.width(8.dp))
-                    ProfileBadge(derived)
-                }
-                SecondaryProfilePicker(selected = secondaryProfile) { secondaryProfile = it }
-            } else if (needsAdultChoice) {
-                Text(
-                    "Age 36 and above: M or W follows gender. Choose Male or Female, or pick M/W directly.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+
+                JilnTextField(
+                    value = phone,
+                    onValueChange = { input ->
+                        phone = input.filter { it.isDigit() || it == '+' || it == ' ' || it == '-' }.take(20)
+                    },
+                    label = "Cellphone number (optional)",
+                    placeholder = "e.g. 0917 123 4567",
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone)
                 )
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            } else {
+                // 3. Age inputs first: age + gender decide the main profile.
+                SectionLabel("Gender")
+                Row(
+                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    SelectableChip("Not specified", selected = gender == null) { gender = null }
                     SelectableChip("Male", selected = gender == Gender.MALE) { gender = Gender.MALE; profileError = null }
                     SelectableChip("Female", selected = gender == Gender.FEMALE) { gender = Gender.FEMALE; profileError = null }
                 }
-                for (option in listOf(Profile.M, Profile.W)) {
-                    val selected = profile == option
-                    val colors = profileColors(option, dark = LocalIsDark.current)
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(18.dp))
-                            .background(if (selected) colors.container.copy(alpha = 0.45f) else MaterialTheme.colorScheme.surface)
-                            .border(
-                                if (selected) 2.dp else 1.dp,
-                                if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline.copy(alpha = 0.6f),
-                                RoundedCornerShape(18.dp)
-                            )
-                            .clickable { profile = option; profileError = null }
-                            .padding(14.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Box(
-                            Modifier.size(44.dp).clip(CircleShape).background(colors.container),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(option.code, color = colors.content, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelMedium)
-                        }
+
+                SectionLabel("Birthdate")
+                JilnCard(onClick = { showDatePicker = true }, padding = 14.dp) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        IconTile(
+                            icon = Icons.Filled.CalendarMonth,
+                            size = 40.dp,
+                            container = MaterialTheme.colorScheme.surfaceVariant,
+                            tint = MaterialTheme.colorScheme.primary
+                        )
                         Spacer(Modifier.width(12.dp))
                         Column(Modifier.weight(1f)) {
-                            Text(option.title, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
-                            Text(option.description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                        if (selected) {
-                            Box(
-                                Modifier.size(26.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(Icons.Filled.Check, contentDescription = "Selected", tint = MaterialTheme.colorScheme.onPrimary, modifier = Modifier.size(16.dp))
+                            Text(
+                                birthdate?.let { DateUtils.formatDisplay(it) } ?: "Select birthdate (optional)",
+                                style = MaterialTheme.typography.bodyLarge,
+                                color = if (birthdate == null) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface
+                            )
+                            computedAge?.let { age ->
+                                Text(
+                                    "Age: $age",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
                             }
-                        } else {
-                            Box(Modifier.size(26.dp).clip(CircleShape).border(1.5.dp, MaterialTheme.colorScheme.outline, CircleShape))
+                        }
+                        if (birthdate != null) {
+                            TextButton(onClick = { birthdate = null }) { Text("Clear") }
                         }
                     }
                 }
-                profileError?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
-                SecondaryProfilePicker(selected = secondaryProfile) { secondaryProfile = it }
-            } else {
-            for (option in Profile.mainProfiles) {
-                val selected = profile == option
-                val colors = profileColors(option, dark = LocalIsDark.current)
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(18.dp))
-                        .background(if (selected) colors.container.copy(alpha = 0.45f) else MaterialTheme.colorScheme.surface)
-                        .border(
-                            if (selected) 2.dp else 1.dp,
-                            if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline.copy(alpha = 0.6f),
-                            RoundedCornerShape(18.dp)
-                        )
-                        .clickable { profile = option; profileError = null }
-                        .padding(14.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Box(
-                        Modifier.size(44.dp).clip(CircleShape).background(colors.container),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(option.code, color = colors.content, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelMedium)
-                    }
-                    Spacer(Modifier.width(12.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text(option.title, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
-                        Text(option.description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                    Text(option.ageHint, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Spacer(Modifier.width(8.dp))
-                    if (selected) {
-                        Box(
-                            Modifier.size(26.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(Icons.Filled.Check, contentDescription = "Selected", tint = MaterialTheme.colorScheme.onPrimary, modifier = Modifier.size(16.dp))
-                        }
-                    } else {
-                        Box(
-                            Modifier.size(26.dp).clip(CircleShape).border(1.5.dp, MaterialTheme.colorScheme.outline, CircleShape)
-                        )
-                    }
-                }
-            }
-            SecondaryProfilePicker(selected = secondaryProfile) { secondaryProfile = it }
-            }
-            }
-
-            // Gender (used with age to derive the main profile)
-            Text("Gender", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                SelectableChip("Not specified", selected = gender == null) { gender = null }
-                SelectableChip("Male", selected = gender == Gender.MALE) { gender = Gender.MALE }
-                SelectableChip("Female", selected = gender == Gender.FEMALE) { gender = Gender.FEMALE }
-            }
-
-            // Birthdate
-            Text("Birthdate", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(MaterialTheme.colorScheme.surface)
-                    .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.6f), RoundedCornerShape(16.dp))
-                    .clickable { showDatePicker = true }
-                    .padding(16.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(Modifier.weight(1f)) {
-                    Text(
-                        birthdate?.let { DateUtils.formatDisplay(it) } ?: "Select birthdate (optional)",
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = if (birthdate == null) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface
+                if (birthdate == null) {
+                    JilnTextField(
+                        value = manualAgeText,
+                        onValueChange = { input ->
+                            manualAgeText = input.filter { it.isDigit() }.take(3)
+                        },
+                        label = "Age (if birthdate unknown)",
+                        placeholder = "e.g. 34",
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
                     )
-                    computedAge?.let { age ->
-                        Text("Age: $age", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
-                    }
                 }
-                if (birthdate != null) {
-                    TextButton(onClick = { birthdate = null }) { Text("Clear") }
-                }
-            }
 
-            if (birthdate == null) {
-                OutlinedTextField(
-                    value = manualAgeText,
+                // 4. Main profile: derived automatically; a compact drop-down
+                // is shown only when age/gender do not decide it.
+                SectionLabel("Main profile")
+                if (derivedProfile != null) {
+                    val derived = derivedProfile!!
+                    JilnCard(tonal = true, padding = 14.dp) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            ProfileBadge(derived)
+                            Spacer(Modifier.width(10.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text(
+                                    derived.title,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Text(
+                                    computedAge?.let { age ->
+                                        if (birthdate != null) "Age $age · set automatically from birthdate"
+                                        else "Age $age · set from the age above"
+                                    } ?: derived.description,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
+                } else {
+                    if (needsAdultChoice) {
+                        Text(
+                            "Age 36 and above: pick M or W below, or set Gender above and it fills in automatically.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    } else {
+                        Text(
+                            "Enter birthdate or age above and this fills in automatically, or pick one below.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    MainProfileDropdown(
+                        selected = profile,
+                        options = if (needsAdultChoice) listOf(Profile.M, Profile.W) else Profile.mainProfiles,
+                        onSelect = { profile = it; profileError = null },
+                        error = profileError
+                    )
+                }
+                SecondaryProfilePicker(selected = secondaryProfile) { secondaryProfile = it }
+
+                JilnTextField(
+                    value = phone,
                     onValueChange = { input ->
-                        manualAgeText = input.filter { it.isDigit() }.take(3)
+                        phone = input.filter { it.isDigit() || it == '+' || it == ' ' || it == '-' }.take(20)
                     },
-                    modifier = Modifier.fillMaxWidth(),
-                    label = { Text("Age (if birthdate unknown)") },
-                    placeholder = { Text("e.g. 34") },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    singleLine = true,
-                    shape = RoundedCornerShape(16.dp),
-                    colors = formFieldColors()
+                    label = "Cellphone number (optional)",
+                    placeholder = "e.g. 0917 123 4567",
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone)
                 )
             }
 
-            // Phone
-            OutlinedTextField(
-                value = phone,
-                onValueChange = { input ->
-                    phone = input.filter { it.isDigit() || it == '+' || it == ' ' || it == '-' }.take(20)
-                },
-                modifier = Modifier.fillMaxWidth(),
-                label = { Text("Cellphone number (optional)") },
-                placeholder = { Text("e.g. 0917 123 4567") },
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
-                singleLine = true,
-                shape = RoundedCornerShape(16.dp),
-                colors = formFieldColors()
-            )
-
             // Notes
-            OutlinedTextField(
+            JilnTextField(
                 value = notes,
                 onValueChange = { notes = it },
-                modifier = Modifier.fillMaxWidth(),
-                label = { Text("Notes (optional, not printed)") },
-                placeholder = { Text("Anything helpful to remember…") },
-                shape = RoundedCornerShape(16.dp),
-                colors = formFieldColors(),
+                label = "Notes (optional, not printed)",
+                placeholder = "Anything helpful to remember…",
+                singleLine = false,
                 minLines = 2,
                 maxLines = 4
             )
@@ -1337,6 +1294,74 @@ fun MemberFormScreen(
     }
 }
 
+/**
+ * Compact drop-down for the manual main-profile fallback (only shown when
+ * age + gender do not derive the band on their own, or for 36+ M/W).
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun MainProfileDropdown(
+    selected: Profile,
+    options: List<Profile>,
+    onSelect: (Profile) -> Unit,
+    error: String?
+) {
+    var expanded by remember { mutableStateOf(false) }
+    ExposedDropdownMenuBox(
+        expanded = expanded,
+        onExpandedChange = { expanded = !expanded }
+    ) {
+        OutlinedTextField(
+            value = "${selected.code} — ${selected.title}",
+            onValueChange = {},
+            readOnly = true,
+            modifier = Modifier.fillMaxWidth().menuAnchor(MenuAnchorType.PrimaryNotEditable),
+            label = { Text("Choose main profile") },
+            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) },
+            isError = error != null,
+            supportingText = error?.let { { Text(it, color = MaterialTheme.colorScheme.error) } },
+            singleLine = true,
+            shape = RoundedCornerShape(16.dp),
+            colors = formFieldColors()
+        )
+        ExposedDropdownMenu(
+            expanded = expanded,
+            onDismissRequest = { expanded = false }
+        ) {
+            for (option in options) {
+                DropdownMenuItem(
+                    text = {
+                        Column {
+                            Text(
+                                "${option.code} — ${option.title}",
+                                style = MaterialTheme.typography.titleSmall,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                "${option.description} · ${option.ageHint}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    },
+                    onClick = {
+                        onSelect(option)
+                        expanded = false
+                    },
+                    trailingIcon = {
+                        if (option == selected) {
+                            Icon(
+                                Icons.Filled.Check,
+                                contentDescription = "Selected",
+                                tint = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                    }
+                )
+            }
+        }
+    }
+}
 @Composable
 private fun formFieldColors() = OutlinedTextFieldDefaults.colors(
     focusedBorderColor = MaterialTheme.colorScheme.primary,
