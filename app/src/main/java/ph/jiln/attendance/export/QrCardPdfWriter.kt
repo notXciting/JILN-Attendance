@@ -29,7 +29,6 @@ class QrCardPainter(
     companion object {
         const val PAGE_WIDTH = 612f
         const val PAGE_HEIGHT = 792f
-        private const val QR_SIZE = 192
 
         private val NAVY = android.graphics.Color.rgb(0, 31, 91)
         private val NAVY_DARK = android.graphics.Color.rgb(11, 26, 58)
@@ -41,9 +40,9 @@ class QrCardPainter(
         private val BLACK = android.graphics.Color.BLACK
     }
 
-    // Small LRU-ish cache: pinch-zoom redraws a page many times, and
-    // re-encoding the same QR bitmaps on every frame would jank badly.
-    private val qrCache = linkedMapOf<String, Bitmap>()
+    // Small cache: pinch-zoom redraws a page many times, and re-encoding
+    // the same QR matrices on every frame would jank badly.
+    private val qrCache = linkedMapOf<String, com.google.zxing.common.BitMatrix>()
 
     fun pageCount(): Int = layout.pageCount(cards.size)
 
@@ -177,13 +176,32 @@ class QrCardPainter(
     }
 
     private fun drawQr(canvas: Canvas, token: String, x: Float, y: Float, size: Float) {
-        val bitmap = qrBitmapFor(token)
-        val dest = RectF(x, y, x + size, y + size)
-        val paint = Paint(Paint.FILTER_BITMAP_FLAG)
-        canvas.drawBitmap(bitmap, null, dest, paint)
+        // Draw modules as filled rectangles instead of a scaled bitmap:
+        // bitmap scaling bilinear-samples and gray-fringes module edges,
+        // which makes printed cards harder for a phone camera to read.
+        // Rectangles stay pure black/white at every output resolution
+        // (and are vector-sharp in the PDF).
+        val matrix = qrMatrixFor(token)
+        val moduleW = size / matrix.width
+        val moduleH = size / matrix.height
+        val paint = Paint().apply {
+            style = Paint.Style.FILL
+            color = BLACK
+            isAntiAlias = false
+            isDither = false
+        }
+        for (my in 0 until matrix.height) {
+            for (mx in 0 until matrix.width) {
+                if (matrix[mx, my]) {
+                    val left = x + mx * moduleW
+                    val top = y + my * moduleH
+                    canvas.drawRect(left, top, left + moduleW, top + moduleH, paint)
+                }
+            }
+        }
     }
 
-    private fun qrBitmapFor(rawToken: String): Bitmap {
+    private fun qrMatrixFor(rawToken: String): com.google.zxing.common.BitMatrix {
         val token = QrTokens.validTokenOrNull(rawToken) ?: QrTokens.generate()
         qrCache[token]?.let { return it }
 
@@ -193,20 +211,13 @@ class QrCardPainter(
             put(EncodeHintType.CHARACTER_SET, "UTF-8")
         }
         val matrix = QRCodeWriter().encode(
-            QrTokens.payloadFor(token), BarcodeFormat.QR_CODE, QR_SIZE, QR_SIZE, hints
+            QrTokens.payloadFor(token), BarcodeFormat.QR_CODE, 0, 0, hints
         )
-        val bitmap = Bitmap.createBitmap(QR_SIZE, QR_SIZE, Bitmap.Config.ARGB_8888)
-        for (py in 0 until QR_SIZE) {
-            for (px in 0 until QR_SIZE) {
-                bitmap.setPixel(px, py, if (matrix[px, py]) BLACK else WHITE)
-            }
-        }
-        qrCache[token] = bitmap
+        qrCache[token] = matrix
         while (qrCache.size > 90) {
-            val eldest = qrCache.keys.first()
-            qrCache.remove(eldest)?.recycle()
+            qrCache.remove(qrCache.keys.first())
         }
-        return bitmap
+        return matrix
     }
 
     // ---------------------------------------------------------------- helpers

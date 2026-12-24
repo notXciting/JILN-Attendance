@@ -193,10 +193,23 @@ fun AppRoot(viewModel: AppViewModel) {
         },
         containerColor = MaterialTheme.colorScheme.background
     ) { padding ->
+        // Full-screen dark pages draw behind the status/navigation bars and
+        // apply their own insets, so the status icons sit on the page's dark
+        // background instead of the scaffold's light container color.
+        val isFullscreenRoute = currentRoute is Route.ScanQr ||
+            currentRoute is Route.QrCardsPreview ||
+            currentRoute is Route.ExportPreview ||
+            currentRoute is Route.ReportPreview
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(padding)
+                .then(
+                    if (isFullscreenRoute) Modifier
+                    else Modifier.padding(
+                        top = padding.calculateTopPadding(),
+                        bottom = padding.calculateBottomPadding()
+                    )
+                )
         ) {
             when (val route = currentRoute) {
                 is Route.Main -> {

@@ -22,6 +22,9 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -210,11 +213,29 @@ fun ScanQrScreen(
     fun handlePayload(payload: String) {
         val token = QrTokens.tokenFromPayload(payload)
         if (token == null) {
-            showResult(QrScanResult(QrScanStatus.UNKNOWN))
+            // Distinguish a misread JILN code (looks like ours but the token
+            // was garbled/unreadable) from a genuinely foreign QR code, so
+            // ushers know to re-aim instead of treating it as a wrong card.
+            val looksLikeJiln = payload.trim().startsWith(QrTokens.PAYLOAD_PREFIX)
+            android.util.Log.i(
+                "JILN-QRSCAN",
+                "unreadable payload (jilnLike=$looksLikeJiln, length=${payload.length})"
+            )
+            if (looksLikeJiln) {
+                banner = ScanBanner(
+                    QrScanStatus.UNKNOWN,
+                    "Card could not be read clearly",
+                    "This looks like a JILN card but the code was garbled. Hold the card steady in the frame, closer and straight on, then try again."
+                )
+                feedbackFor(QrScanStatus.UNKNOWN)
+            } else {
+                showResult(QrScanResult(QrScanStatus.UNKNOWN))
+            }
             return
         }
         processing = true
         viewModel.scanQrInGathering(token, gatheringUuid) { result ->
+            android.util.Log.i("JILN-QRSCAN", "scan result: ${result.status}")
             processing = false
             showResult(result)
         }
@@ -255,6 +276,7 @@ fun ScanQrScreen(
                         it.setSurfaceProvider(view.surfaceProvider)
                     }
                     val analysis = ImageAnalysis.Builder()
+                        .setTargetResolution(android.util.Size(1280, 720))
                         .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
                         .build()
                         .also { it.setAnalyzer(analysisExecutor) { proxy -> analyze(proxy) } }
@@ -279,7 +301,12 @@ fun ScanQrScreen(
         }
     }
 
-    Box(Modifier.fillMaxSize().background(Color.Black)) {
+    Box(
+        Modifier
+            .fillMaxSize()
+            .background(Color.Black)
+            .windowInsetsPadding(WindowInsets.safeDrawing)
+    ) {
         if (hasPermission) {
             AndroidView(
                 factory = { ctx ->

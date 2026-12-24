@@ -141,9 +141,23 @@ class AppRepository(private val context: Context) {
         }
     }
 
+    /** Creates the parent location row for [locationUuid] if it is missing (FK guard). */
+    private suspend fun ensureLocationRow(locationUuid: String) {
+        if (database.locationDao().getByUuid(locationUuid) == null) {
+            database.locationDao().upsert(Location.mainChurch().copy(uuid = locationUuid))
+        }
+    }
+
     /** Creates the canonical Sunday gathering for a location/date if it does not exist yet. */
     suspend fun ensureSundayGathering(locationUuid: String, dateEpochDay: Long): Gathering {
         seedDefaultsIfNeeded()
+        // The gathering's location is a foreign key: on installs that reached
+        // the main UI with no location row (see setup), the fallback uuid has
+        // no parent row and the insert used to fail silently — which then
+        // made QR scans report "Card not recognized" (the attendance insert
+        // failed the gathering FK and the error mapped to UNKNOWN). Create
+        // the parent location (renamable in Settings) so this cannot happen.
+        ensureLocationRow(locationUuid)
         val canonicalUuid = SyncIds.sundayGatheringUuid(locationUuid, dateEpochDay)
         val existing = database.gatheringDao().getByUuid(canonicalUuid)
         if (existing != null && existing.deletedAt == null) return existing
@@ -217,6 +231,7 @@ class AppRepository(private val context: Context) {
      */
     suspend fun saveGathering(gathering: Gathering): String {
         seedDefaultsIfNeeded()
+        ensureLocationRow(gathering.locationUuid)
         val now = System.currentTimeMillis()
         val device = deviceId()
         val type = database.gatheringTypeDao().getByUuid(gathering.typeUuid)
@@ -742,10 +757,22 @@ class AppRepository(private val context: Context) {
      * setup. If a location already exists (e.g. old data), it is renamed.
      */
     suspend fun setupWithLocationName(rawName: String): String {
+        val stored = storeLocationName(rawName)
+        settingsRepository.setOnboardingDone(true)
+        return stored.uuid
+    }
+
+    /**
+     * Creates this phone's location with [rawName], or renames the existing
+     * active one. Creating when none exists makes Settings rename a working
+     * recovery path for installs that reached the main UI with no location.
+     */
+    private suspend fun storeLocationName(rawName: String): Location {
         val name = rawName.trim()
         val now = System.currentTimeMillis()
         val device = deviceId()
-        val existing = database.locationDao().getAllOnce().firstOrNull()
+        val all = database.locationDao().getAllOnce()
+        val existing = all.firstOrNull { it.deletedAt == null } ?: all.firstOrNull()
         val stored = if (existing == null) {
             Location(
                 uuid = SyncIds.mainChurchUuid,
@@ -762,14 +789,14 @@ class AppRepository(private val context: Context) {
             existing.copy(
                 name = name,
                 isMainChurch = true,
+                deletedAt = null,
                 updatedAt = now,
                 updatedByDevice = device,
                 versionVector = vector
             )
         }
         database.locationDao().upsert(stored)
-        settingsRepository.setOnboardingDone(true)
-        return stored.uuid
+        return stored
     }
 
     /** Reads a backup's summary and its active location names without changing anything. */
@@ -788,21 +815,10 @@ class AppRepository(private val context: Context) {
         settingsRepository.setOnboardingDone(true)
     }
 
-    /** Renames this phone's location (the only one). */
+    /** Renames this phone's location (the only one), creating it if missing. */
     suspend fun renameLocation(rawName: String) {
-        val name = rawName.trim()
-        val existing = database.locationDao().getAllOnce().firstOrNull() ?: return
-        val now = System.currentTimeMillis()
-        val device = deviceId()
-        val (vector, _) = bumpedVector(existing.versionMap)
-        database.locationDao().upsert(
-            existing.copy(
-                name = name,
-                updatedAt = now,
-                updatedByDevice = device,
-                versionVector = vector
-            )
-        )
+        storeLocationName(rawName)
+        settingsRepository.setOnboardingDone(true)
         markDirtyAndScheduleBackup()
     }
 

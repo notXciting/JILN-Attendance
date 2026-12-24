@@ -80,10 +80,13 @@ class SettingsRepository(private val context: Context) {
     }
 
     suspend fun setFolder(uriString: String, name: String?) {
+        // Choosing a folder is NOT setup completion: setup finishes only
+        // once this phone's location exists (typed name or loaded backup).
+        // Marking onboarding done here used to exit setup before any
+        // location was created, leaving Settings with "Not set up yet".
         context.dataStore.edit {
             it[Keys.FOLDER_URI] = uriString
             it[Keys.FOLDER_NAME] = name ?: uriString.substringAfterLast('/')
-            it[Keys.ONBOARDING_DONE] = true
         }
     }
 
