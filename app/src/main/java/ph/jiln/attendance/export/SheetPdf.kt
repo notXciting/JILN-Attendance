@@ -82,6 +82,29 @@ object SheetRenderer {
             canvas.drawText(text, x, baseline, paint(sizePt, bold, color, Paint.Align.LEFT))
         }
 
+        // Width measuring + fitted drawing for text that must not be cut off:
+        // the font shrinks first, then the text wraps inside its cell.
+        val fitMeasure = SheetTextFit.Measure { text, size, bold ->
+            paint(size, bold, BLACK, Paint.Align.LEFT).measureText(text)
+        }
+
+        fun drawFittedLeft(
+            text: String,
+            x: Float,
+            cellTop: Float,
+            cellHeight: Float,
+            width: Float,
+            sizes: List<Float>,
+            maxLines: Int,
+            color: Int
+        ) {
+            val fitted = SheetTextFit.fit(text, width, cellHeight, sizes, maxLines, false, fitMeasure)
+            val p = paint(fitted.size, false, color, Paint.Align.LEFT)
+            val startTop = cellTop + (cellHeight - fitted.height) / 2f
+            fitted.lines.forEachIndexed { i, line ->
+                canvas.drawText(line, x, startTop + fitted.size * 0.86f + i * fitted.lineHeight, p)
+            }
+        }
         // Page
         fillRect(0f, 0f, PAGE_WIDTH_PT, PAGE_HEIGHT_PT, WHITE)
 
@@ -94,9 +117,18 @@ object SheetRenderer {
         // Gold rule under logo
         fillRect(34.56f, 77.18f, 866.98f, 1.44f, GOLD_RULE)
 
-        // Period line
-        drawTextCentered(period.heading, 468f, 94f, 13f, true, NAVY_HEADER)
-
+        // Period line: shrinks, then wraps onto two lines, rather than running
+        // past the page edge when the location name is long.
+        val headingFit = SheetTextFit.fit(
+            text = period.heading, maxWidth = 890f, maxHeight = 21f,
+            sizes = listOf(13f, 12f, 11f, 10f, 9f, 8.5f, 8f), maxLines = 2, bold = true,
+            measure = fitMeasure
+        )
+        val headingPaint = paint(headingFit.size, true, NAVY_HEADER, Paint.Align.CENTER)
+        val headingTop = if (headingFit.lines.size == 1) 94f - headingFit.size * 0.86f else 80.5f
+        headingFit.lines.forEachIndexed { i, line ->
+            canvas.drawText(line, 468f, headingTop + headingFit.size * 0.86f + i * headingFit.lineHeight, headingPaint)
+        }
         // Column geometry
         val colX = mutableListOf<Float>()
         var acc = 36f
@@ -183,21 +215,17 @@ object SheetRenderer {
             drawTextCentered((globalIndex + 1).toString(), colCenter(0), baseline, 11f, true, NAVY)
 
             val row = rows.getOrNull(slot) ?: continue
-            // Name with shrink-to-fit
-            val namePaint = paint(11f, false, BLACK, Paint.Align.LEFT)
-            val maxNameW = SHEET_COLUMN_TWIPS[1] / 20f - 10f
-            var nameSize = 11f
-            while (namePaint.measureText(row.name) > maxNameW && nameSize > 6.5f) {
-                nameSize -= 0.5f
-                namePaint.textSize = nameSize
-            }
-            val displayName = if (namePaint.measureText(row.name) > maxNameW) {
-                var t = row.name
-                while (t.isNotEmpty() && namePaint.measureText("$t.") > maxNameW) t = t.dropLast(1)
-                "$t."
-            } else row.name
-            canvas.drawText(displayName, colX[1] + 5f, baseline, namePaint)
-
+            // Name: shrinks and wraps inside the NAME cell (never cut off).
+            drawFittedLeft(
+                text = row.name,
+                x = colX[1] + 5f,
+                cellTop = top,
+                cellHeight = dataRowH,
+                width = SHEET_COLUMN_TWIPS[1] / 20f - 10f,
+                sizes = listOf(11f, 10.5f, 10f, 9.5f, 9f, 8.5f, 8f, 7.5f, 7f, 6.5f),
+                maxLines = 2,
+                color = BLACK
+            )
             if (isWeekly) {
                 drawTextCentered("✓", spanCenter(2, 6), baseline, 12f, true, NAVY)
             } else {
@@ -208,7 +236,16 @@ object SheetRenderer {
                 }
             }
             if (row.phone.isNotEmpty()) {
-                drawTextLeft(row.phone, colX[7] + 5f, baseline, 10f, false, BLACK)
+                drawFittedLeft(
+                    text = row.phone,
+                    x = colX[7] + 5f,
+                    cellTop = top,
+                    cellHeight = dataRowH,
+                    width = SHEET_COLUMN_TWIPS[7] / 20f - 8f,
+                    sizes = listOf(10f, 9.5f, 9f, 8.5f, 8f, 7.5f, 7f),
+                    maxLines = 2,
+                    color = BLACK
+                )
             }
             if (row.birthdateText.isNotEmpty()) {
                 drawTextCentered(row.birthdateText, colCenter(8), baseline, 9.5f, false, BLACK)

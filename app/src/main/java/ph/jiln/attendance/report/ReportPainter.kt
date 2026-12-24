@@ -14,12 +14,14 @@ import java.time.format.DateTimeFormatter
 import java.util.Locale
 
 /**
- * Draws a [ReportDocument] onto A4 portrait pages (595 x 842 pt).
+ * Draws a [ReportDocument] onto A4 pages. Portrait (595 x 842 pt) is the
+ * default; a report with a table too wide for portrait is laid out on A4
+ * landscape (842 x 595 pt) instead of squeezing the text smaller.
  *
  * One deterministic layout walk drives both measuring ([pageCount]) and
  * drawing ([drawPage]): the same cursor logic runs in both modes, and in
- * draw mode only the target page receives ink. The PDF writer and the
- * on-screen preview therefore always paginate identically.
+ * draw mode only the target page receives ink. The PDF writer, the printer
+ * and the on-screen preview therefore always paginate identically.
  */
 class ReportPainter(
     private val document: ReportDocument,
@@ -27,12 +29,16 @@ class ReportPainter(
 ) {
 
     companion object {
+        /** Portrait A4 page size in points. */
         const val PAGE_WIDTH = 595f
         const val PAGE_HEIGHT = 842f
+
+        /** Landscape A4 page size in points (used for very wide tables). */
+        const val LANDSCAPE_WIDTH = 842f
+        const val LANDSCAPE_HEIGHT = 595f
+
         private const val MARGIN = 42f
-        private const val CONTENT_W = PAGE_WIDTH - MARGIN * 2
         private const val TOP = 36f
-        private const val BOTTOM = PAGE_HEIGHT - 48f
         private const val SECTION_GAP = 16f
 
         private val NAVY = 0xFF001F5B.toInt()
@@ -44,7 +50,28 @@ class ReportPainter(
         private val BORDER = 0xFFB8C4D6.toInt()
         private val MUTED = 0xFF5A6B8C.toInt()
         private val BODY = 0xFF1A1A1A.toInt()
+
+        /** Vertical padding above and below wrapped cell text. */
+        private const val CELL_V_PAD = 5f
     }
+
+    private val measure = ReportTextMeasure { text, size, bold ->
+        paint(size, BODY, bold).measureText(text)
+    }
+
+    /** True when a table needs more width than portrait A4 offers. */
+    val isLandscape: Boolean = ReportTableLayout.needsLandscape(
+        document.sections.filterIsInstance<TableSection>(),
+        PAGE_WIDTH - MARGIN * 2,
+        measure
+    )
+
+    /** Page size this document is laid out on. */
+    val pageWidth: Float = if (isLandscape) LANDSCAPE_WIDTH else PAGE_WIDTH
+    val pageHeight: Float = if (isLandscape) LANDSCAPE_HEIGHT else PAGE_HEIGHT
+
+    private val contentWidth: Float get() = pageWidth - MARGIN * 2
+    private val bottom: Float get() = pageHeight - 48f
 
     private val generatedText: String =
         "Generated ${formatGenerated(document.generatedAtMillis)} · JILN Attendance"
@@ -87,15 +114,12 @@ class ReportPainter(
             drawContinuationHeader(canvas?.takeIf { drawNow() }, cursor)
         }
         fun ensureSpace(height: Float) {
-            if (cursor.y + height > BOTTOM) newPage()
+            if (cursor.y + height > bottom) newPage()
         }
 
         // ---- first-page header ----
         if (cursor.page == 0) {
             cursor.y = drawFirstHeader(canvas?.takeIf { targetPage == 0 }, cursor.y)
-        }
-        if (drawNow() && cursor.page == 0 && targetPage == 0) {
-            // header already drawn above via canvas branch
         }
 
         for (section in document.sections) {
@@ -118,7 +142,7 @@ class ReportPainter(
                 }
 
                 is ParagraphSection -> {
-                    val layout = makeLayout(section.text, BODY, 10.5f)
+                    val layout = makeLayout(section.text, BODY, 10.5f, contentWidth.toInt())
                     val h = layout.height.toFloat() + 4f
                     ensureSpace(h)
                     if (drawNow()) {
@@ -145,7 +169,7 @@ class ReportPainter(
         }
 
         for (footnote in document.footnotes) {
-            val layout = makeLayout(footnote, MUTED, 9f)
+            val layout = makeLayout(footnote, MUTED, 9f, contentWidth.toInt())
             val h = layout.height.toFloat() + 2f
             ensureSpace(h)
             if (drawNow()) {
@@ -159,17 +183,23 @@ class ReportPainter(
 
         if (document.includeGlossary && document.glossary.isNotEmpty()) {
             cursor.y += 6f
-            ensureSpace(42f)
+            val headingLayout = makeLayout("What the numbers mean", NAVY_TEXT, 12.5f, contentWidth.toInt(), bold = true)
+            ensureSpace(headingLayout.height + 12f)
             if (drawNow()) {
-                canvas!!.drawText("What the numbers mean", MARGIN, cursor.y + 13f, paint(12.5f, NAVY_TEXT, bold = true))
+                canvas!!.save()
+                canvas.translate(MARGIN, cursor.y)
+                headingLayout.draw(canvas)
+                canvas.restore()
             }
-            cursor.y += 22f
+            cursor.y += headingLayout.height + 6f
             val termW = 150f
+            val meaningW = (contentWidth - termW - 10f).coerceAtLeast(60f)
             for (entry in document.glossary) {
                 val termLayout = makeLayout(entry.term, NAVY_TEXT, 9.5f, termW.toInt(), bold = true)
-                val meaningLayout = makeLayout(entry.meaning, BODY, 9.5f, (CONTENT_W - termW - 10f).toInt())
+                val meaningLayout = makeLayout(entry.meaning, BODY, 9.5f, meaningW.toInt())
                 val h = maxOf(termLayout.height, meaningLayout.height).toFloat() + 4f
-                ensureSpace(h)
+                // Keep the term next to at least the start of its meaning.
+                if (cursor.y + h > bottom) newPage()
                 if (drawNow()) {
                     canvas!!.save()
                     canvas.translate(MARGIN, cursor.y)
@@ -201,7 +231,7 @@ class ReportPainter(
             if (canvas != null) {
                 canvas.drawBitmap(
                     bmp, null,
-                    RectF((PAGE_WIDTH - w) / 2, y, (PAGE_WIDTH + w) / 2, y + h),
+                    RectF((pageWidth - w) / 2, y, (pageWidth + w) / 2, y + h),
                     paint(1f, NAVY)
                 )
             }
@@ -209,36 +239,28 @@ class ReportPainter(
         }
         if (canvas != null) drawRule(canvas, y, GOLD, 1.6f)
         y += 10f
-        if (canvas != null) {
-            drawCentered(canvas, document.title, PAGE_WIDTH / 2, y + 18f, paint(19f, NAVY_TEXT, bold = true))
-        }
-        y += 26f
-        // Subtitles wrap onto up to two centred lines (e.g. the long Follow-up
-        // subtitle) instead of being cut off at the page edge.
+        // A very long title wraps rather than running off the page.
+        val titleLayout = centeredLayout(document.title, NAVY_TEXT, 19f, bold = true)
+        if (canvas != null) drawLayoutAt(canvas, titleLayout, MARGIN, y)
+        y += titleLayout.height + 4f
+        // Long subtitles (e.g. Follow-up with a long location) wrap fully.
         val subPaint = paint(
-            fittedTextSize(document.subtitle, 11.5f, 9f, CONTENT_W, bold = false),
+            fittedTextSize(document.subtitle, 11.5f, 9f, contentWidth, bold = false),
             MUTED
         )
-        val subLayout = android.text.StaticLayout.Builder
+        val subLayout = StaticLayout.Builder
             .obtain(
                 document.subtitle, 0, document.subtitle.length,
-                android.text.TextPaint(subPaint), CONTENT_W.toInt()
+                TextPaint(subPaint), contentWidth.toInt()
             )
-            .setAlignment(android.text.Layout.Alignment.ALIGN_CENTER)
+            .setAlignment(Layout.Alignment.ALIGN_CENTER)
             .setIncludePad(false)
-            .setLineSpacing(0f, 1f)
-            .setMaxLines(2)
-            .setEllipsize(android.text.TextUtils.TruncateAt.END)
+            .setLineSpacing(1.5f, 1f)
             .build()
+        if (canvas != null) drawLayoutAt(canvas, subLayout, MARGIN, y + 2f)
+        y += subLayout.height + 6f
         if (canvas != null) {
-            canvas.save()
-            canvas.translate(MARGIN, y + 2f)
-            subLayout.draw(canvas)
-            canvas.restore()
-        }
-        y += subLayout.height + 4f
-        if (canvas != null) {
-            drawCentered(canvas, generatedText, PAGE_WIDTH / 2, y + 10f, paint(9f, MUTED))
+            drawCentered(canvas, generatedText, pageWidth / 2, y + 10f, paint(9f, MUTED))
         }
         y += 18f
         return y
@@ -250,7 +272,7 @@ class ReportPainter(
             canvas.drawText(document.title, MARGIN, cursor.y + 11f, left)
             val right = paint(9.5f, MUTED)
             val continued = "(continued)"
-            canvas.drawText(continued, PAGE_WIDTH - MARGIN - right.measureText(continued), cursor.y + 11f, right)
+            canvas.drawText(continued, pageWidth - MARGIN - right.measureText(continued), cursor.y + 11f, right)
         }
         cursor.y += 18f
         if (canvas != null) drawRule(canvas, cursor.y, GOLD, 1.2f)
@@ -258,15 +280,15 @@ class ReportPainter(
     }
 
     private fun drawFooter(canvas: Canvas, page: Int) {
-        val y = PAGE_HEIGHT - 36f
+        val y = pageHeight - 36f
         drawRule(canvas, y - 8f, BORDER, 0.8f)
         val p = paint(9f, MUTED)
         val leftText = document.locationLabel?.takeIf { it.isNotBlank() }
             ?.let { "JILN Attendance · $it" } ?: "JILN Attendance"
         val pageText = "Page ${page + 1} of ${pageCount()}"
-        val leftMax = (PAGE_WIDTH - 2 * MARGIN - p.measureText(pageText) - 12f).coerceAtLeast(0f)
+        val leftMax = (pageWidth - 2 * MARGIN - p.measureText(pageText) - 12f).coerceAtLeast(0f)
         canvas.drawText(ellipsize(leftText, p, leftMax), MARGIN, y + 4f, p)
-        canvas.drawText(pageText, PAGE_WIDTH - MARGIN - p.measureText(pageText), y + 4f, p)
+        canvas.drawText(pageText, pageWidth - MARGIN - p.measureText(pageText), y + 4f, p)
     }
 
     // ---------- blocks ----------
@@ -280,7 +302,7 @@ class ReportPainter(
     )
 
     private fun kpiPlans(section: KpiSection, originY: Float): List<KpiPlan> {
-        val probe = KpiGrid.layout(section.items.size, CONTENT_W, MARGIN, originY)
+        val probe = KpiGrid.layout(section.items.size, contentWidth, MARGIN, originY)
         val plans = section.items.mapIndexed { index, kpi ->
             val tile = probe[index]
             val innerW = (tile.width - 16f).coerceAtLeast(24f)
@@ -288,16 +310,13 @@ class ReportPainter(
             val labelSize = fittedTextSize(labelUpper, 7.5f, 6.2f, innerW, bold = true)
             val wraps = paint(6.2f, MUTED, bold = true).measureText(labelUpper) > innerW
             val lines = if (wraps) wrapLabel(labelUpper, 7f, innerW) else listOf(labelUpper)
-            val valueSize = fittedTextSize(kpi.value, 14f, 9f, innerW, bold = true)
-            val value = if (paint(9f, NAVY_TEXT, bold = true).measureText(kpi.value) > innerW) {
-                ellipsize(kpi.value, paint(9f, NAVY_TEXT, bold = true), innerW)
-            } else kpi.value
-            KpiPlan(tile, lines, if (wraps) 7f else labelSize, value, valueSize)
+            val valueSize = fittedTextSize(kpi.value, 14f, 8f, innerW, bold = true)
+            KpiPlan(tile, lines, if (wraps) 7f else labelSize, kpi.value, valueSize)
         }
         val tall = plans.any { it.labelLines.size > 1 }
         if (!tall) return plans
         val height = KpiGrid.TALL_TILE_HEIGHT
-        val relaid = KpiGrid.layout(section.items.size, CONTENT_W, MARGIN, plans.firstOrNull()?.tile?.y ?: 0f, height)
+        val relaid = KpiGrid.layout(section.items.size, contentWidth, MARGIN, plans.firstOrNull()?.tile?.y ?: 0f, height)
         return plans.mapIndexed { index, plan -> plan.copy(tile = relaid[index]) }
     }
 
@@ -308,6 +327,7 @@ class ReportPainter(
         return (maxSize * maxWidth / measured).coerceAtLeast(minSize)
     }
 
+    /** Wraps a KPI label into at most two lines without cutting words off. */
     private fun wrapLabel(text: String, size: Float, maxWidth: Float): List<String> {
         val p = paint(size, MUTED, bold = true)
         val lines = mutableListOf<String>()
@@ -319,13 +339,14 @@ class ReportPainter(
                 current = candidate
             } else {
                 if (current.isNotEmpty()) lines += current
-                current = if (p.measureText(word) > maxWidth) ellipsize(word, p, maxWidth) else word
+                current = word
             }
         }
         if (current.isNotEmpty()) lines += current
         if (lines.size <= 2) return lines
-        val merged = (lines.drop(1).joinToString(" "))
-        return listOf(lines.first(), ellipsize(merged, p, maxWidth))
+        // Three or more tokens only for very long labels: keep the first line
+        // and join the rest so nothing is dropped.
+        return listOf(lines.first(), lines.drop(1).joinToString(" "))
     }
 
     private fun drawKpiTile(canvas: Canvas, plan: KpiPlan, yOffset: Float = 0f) {
@@ -350,6 +371,11 @@ class ReportPainter(
         }
     }
 
+    /**
+     * Draws one table. Columns are sized so headers and values fit; any text
+     * that still does not fit wraps inside its column and the row grows (rows
+     * never split across pages). The header row is repeated on every page.
+     */
     private fun drawTable(
         table: TableSection,
         canvas: Canvas?,
@@ -357,75 +383,121 @@ class ReportPainter(
         cursor: Cursor,
         newPage: () -> Unit
     ): Float {
-        val colWidths = columnWidths(table)
+        val colWidths = ReportTableLayout.columnWidths(table, contentWidth, table.columnWeights, measure)
+        val cols = colWidths.size
+        if (cols == 0) return cursor.y
         var y = cursor.y
 
         fun drawNow() = canvas != null && cursor.page == targetPage
 
+        val innerWidths = colWidths.map { (it - ReportTableLayout.CELL_PADDING).coerceAtLeast(8f) }
+
+        fun tableCell(
+            text: String,
+            size: Float,
+            bold: Boolean,
+            width: Float,
+            align: CellAlign,
+            color: Int = if (bold) NAVY_TEXT else BODY
+        ): StaticLayout {
+            val tp = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+                textSize = size
+                this.color = color
+                typeface = if (bold) Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+                else Typeface.SANS_SERIF
+            }
+            val builder = StaticLayout.Builder.obtain(text, 0, text.length, tp, width.toInt().coerceAtLeast(8))
+                .setIncludePad(false)
+                .setLineSpacing(1.5f, 1f)
+                .setAlignment(
+                    when (align) {
+                        CellAlign.LEFT -> Layout.Alignment.ALIGN_NORMAL
+                        CellAlign.CENTER -> Layout.Alignment.ALIGN_CENTER
+                        CellAlign.RIGHT -> Layout.Alignment.ALIGN_OPPOSITE
+                    }
+                )
+            return builder.build()
+        }
+
+        val headerLayouts = (0 until cols).map { i ->
+            tableCell(
+                table.headers.getOrElse(i) { "" },
+                ReportTableLayout.HEADER_SIZE,
+                bold = true,
+                width = innerWidths[i],
+                align = alignOf(table, i)
+            )
+        }
+        val headerH = maxOf(ROW_H, headerLayouts.maxOf { it.height } + CELL_V_PAD * 2)
+
         fun drawHeaderRow(top: Float) {
             if (!drawNow()) return
             val c = canvas!!
-            val fill = paint(1f, HEADER_FILL)
-            c.drawRect(MARGIN, top, MARGIN + CONTENT_W, top + ROW_H, fill)
-            table.headers.forEachIndexed { i, header ->
-                val maxW = colWidths[i] - 12f
-                // Dense tables (8+ columns) shrink the header instead of
-                // ellipsizing it, so short headers like "Present" stay whole.
-                val size = fittedTextSize(header, 9.5f, 7f, maxW, bold = true)
-                val hp = paint(size, NAVY_TEXT, bold = true)
-                drawCell(c, ellipsize(header, hp, maxW), colX(colWidths, i) + 6f, top, maxW, hp, alignOf(table, i))
+            c.drawRect(MARGIN, top, MARGIN + contentWidth, top + headerH, paint(1f, HEADER_FILL))
+            headerLayouts.forEachIndexed { i, layout ->
+                drawLayoutAt(c, layout, colX(colWidths, i) + 6f, top + (headerH - layout.height) / 2f)
             }
-            strokeRow(c, top)
+            strokeRow(c, top, headerH)
         }
 
-        table.title?.let { title ->
-            if (y + 24f > BOTTOM) { newPage(); y = cursor.y }
-            if (drawNow()) {
-                canvas!!.drawText(title, MARGIN, y + 13f, paint(12.5f, NAVY_TEXT, bold = true))
-            }
-            y += 20f
+        val titleLayout: StaticLayout? = table.title?.let { title ->
+            tableCell(title, 12.5f, bold = true, width = contentWidth, align = CellAlign.LEFT)
         }
+        val titleH = if (titleLayout != null) titleLayout.height + 4f else 0f
 
-        if (y + ROW_H > BOTTOM) { newPage(); y = cursor.y }
+        // Keep the title, the header and the first row together when possible.
+        if (y + titleH + headerH + ROW_H > bottom) {
+            newPage()
+            y = cursor.y
+        }
+        if (titleLayout != null) {
+            if (drawNow()) drawLayoutAt(canvas!!, titleLayout, MARGIN, y)
+            y += titleLayout.height + 4f
+        }
         drawHeaderRow(y)
-        y += ROW_H
+        y += headerH
 
         table.rows.forEachIndexed { rowIndex, row ->
-            if (y + ROW_H > BOTTOM) {
+            val layouts = (0 until cols).map { i ->
+                tableCell(
+                    row.getOrElse(i) { "" },
+                    ReportTableLayout.BODY_SIZE,
+                    bold = false,
+                    width = innerWidths[i],
+                    align = alignOf(table, i)
+                )
+            }
+            val rowH = maxOf(ROW_H, layouts.maxOf { it.height } + CELL_V_PAD * 2)
+            // Never split a row across pages: move the whole row to the next page.
+            if (y + rowH > bottom) {
                 newPage()
                 y = cursor.y
                 drawHeaderRow(y)
-                y += ROW_H
+                y += headerH
             }
             if (drawNow()) {
                 val c = canvas!!
                 if (rowIndex % 2 == 1) {
-                    c.drawRect(MARGIN, y, MARGIN + CONTENT_W, y + ROW_H, paint(1f, ZEBRA))
+                    c.drawRect(MARGIN, y, MARGIN + contentWidth, y + rowH, paint(1f, ZEBRA))
                 }
-                row.forEachIndexed { i, cell ->
-                    val align = alignOf(table, i)
-                    val maxW = colWidths.getOrElse(i) { 80f } - 12f
-                    // Dense tables shrink long cells (names, full dates)
-                    // down to 8 pt instead of cutting them off.
-                    val size = fittedTextSize(cell, 10f, 8f, maxW, bold = false)
-                    val cellPaint = paint(size, BODY)
-                    drawCell(c, ellipsize(cell, cellPaint, maxW), colX(colWidths, i) + 6f, y, maxW, cellPaint, align)
+                layouts.forEachIndexed { i, layout ->
+                    drawLayoutAt(c, layout, colX(colWidths, i) + 6f, y + (rowH - layout.height) / 2f)
                 }
-                strokeRow(c, y)
+                strokeRow(c, y, rowH)
             }
-            y += ROW_H
+            y += rowH
         }
         // Bottom border of the table
         if (drawNow()) {
             val lp = paint(1f, BORDER).apply { style = Paint.Style.STROKE; strokeWidth = 0.8f }
-            canvas!!.drawLine(MARGIN, y, MARGIN + CONTENT_W, y, lp)
+            canvas!!.drawLine(MARGIN, y, MARGIN + contentWidth, y, lp)
         }
         return y
     }
 
-    private fun strokeRow(canvas: Canvas, top: Float) {
+    private fun strokeRow(canvas: Canvas, top: Float, height: Float = ROW_H) {
         val lp = paint(1f, BORDER).apply { style = Paint.Style.STROKE; strokeWidth = 0.6f }
-        canvas.drawRect(MARGIN, top, MARGIN + CONTENT_W, top + ROW_H, lp)
+        canvas.drawRect(MARGIN, top, MARGIN + contentWidth, top + height, lp)
     }
 
     private fun drawChart(canvas: Canvas, top: Float, chart: ChartSection) {
@@ -437,13 +509,13 @@ class ReportPainter(
         // label but no bar and no value text.
         val maxValue = chart.values.filter { it.isFinite() }.maxOrNull() ?: 0.0
         val n = chart.values.size.coerceAtLeast(1)
-        val slotW = CONTENT_W / n
+        val slotW = contentWidth / n
         val barW = minOf(slotW * 0.55f, 54f)
         val valuePaint = paint(9f, NAVY_TEXT, bold = true)
         val labelPaint = paint(8.5f, MUTED)
         // baseline
         val lp = paint(1f, BORDER).apply { style = Paint.Style.STROKE; strokeWidth = 0.8f }
-        canvas.drawLine(MARGIN, plotBottom, MARGIN + CONTENT_W, plotBottom, lp)
+        canvas.drawLine(MARGIN, plotBottom, MARGIN + contentWidth, plotBottom, lp)
         chart.values.forEachIndexed { i, value ->
             val cx = MARGIN + slotW * i + slotW / 2
             if (value.isFinite()) {
@@ -474,38 +546,31 @@ class ReportPainter(
     private fun alignOf(table: TableSection, i: Int): CellAlign =
         table.aligns?.getOrNull(i) ?: CellAlign.LEFT
 
-    private fun columnWidths(table: TableSection): List<Float> {
-        val weights = table.columnWeights
-        val count = table.headers.size
-        if (weights == null || weights.size != count || weights.sum() <= 0f) {
-            return List(count) { CONTENT_W / count }
-        }
-        val total = weights.sum()
-        return weights.map { CONTENT_W * it / total }
-    }
-
     private fun colX(widths: List<Float>, index: Int): Float {
         var x = MARGIN
         for (i in 0 until index) x += widths.getOrElse(i) { 0f }
         return x
     }
 
-    private fun drawCell(
-        canvas: Canvas,
-        text: String,
-        x: Float,
-        top: Float,
-        width: Float,
-        p: Paint,
-        align: CellAlign
-    ) {
-        val textW = p.measureText(text)
-        val tx = when (align) {
-            CellAlign.LEFT -> x
-            CellAlign.CENTER -> x + (width - textW) / 2
-            CellAlign.RIGHT -> x + width - textW
+    private fun drawLayoutAt(canvas: Canvas, layout: StaticLayout, x: Float, top: Float) {
+        canvas.save()
+        canvas.translate(x, top)
+        layout.draw(canvas)
+        canvas.restore()
+    }
+
+    /** Centred wrapped layout spanning the full content width. */
+    private fun centeredLayout(text: String, color: Int, size: Float, bold: Boolean): StaticLayout {
+        val tp = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+            textSize = size
+            this.color = color
+            typeface = if (bold) Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD) else Typeface.SANS_SERIF
         }
-        canvas.drawText(text, tx, top + ROW_H / 2 + p.textSize * 0.35f, p)
+        return StaticLayout.Builder.obtain(text, 0, text.length, tp, contentWidth.toInt())
+            .setAlignment(Layout.Alignment.ALIGN_CENTER)
+            .setIncludePad(false)
+            .setLineSpacing(1.5f, 1.05f)
+            .build()
     }
 
     private fun ellipsize(text: String, p: Paint, maxWidth: Float): String {
@@ -517,7 +582,13 @@ class ReportPainter(
         return if (t.isEmpty()) "…" else "$t…"
     }
 
-    private fun makeLayout(text: String, color: Int, sizeSp: Float, widthPx: Int = CONTENT_W.toInt(), bold: Boolean = false): StaticLayout {
+    private fun makeLayout(
+        text: String,
+        color: Int,
+        sizeSp: Float,
+        widthPx: Int = contentWidth.toInt(),
+        bold: Boolean = false
+    ): StaticLayout {
         val tp = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
             textSize = sizeSp
             this.color = color
@@ -534,6 +605,6 @@ class ReportPainter(
     }
 
     private fun drawRule(canvas: Canvas, y: Float, color: Int, thickness: Float) {
-        canvas.drawRect(MARGIN, y, MARGIN + CONTENT_W, y + thickness, paint(1f, color))
+        canvas.drawRect(MARGIN, y, MARGIN + contentWidth, y + thickness, paint(1f, color))
     }
 }
