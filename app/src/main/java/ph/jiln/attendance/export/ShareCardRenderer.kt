@@ -145,6 +145,24 @@ object ShareCardBuilder {
         )
     }
 
+    /**
+     * Which report previews offer a share card (5.2.4). The card is a picture
+     * for a group chat, so it is only offered on the reports that tell a
+     * trend story: Attendance Trends, Overall Attendance Report and Annual
+     * Yearbook. Operational and people-listing reports (Monthly Attendance
+     * Summary, Sunday Service Report, Roster, Follow-up, Member Attendance
+     * Summary, Care Status, Birthday Calendar, Data Quality, Gathering &
+     * Service Summary, First-Timer & Retention) no longer show the card
+     * icon; their preview keeps Print and Share for the actual report.
+     */
+    private val CARD_KINDS: Set<ReportKind> = setOf(
+        ReportKind.TRENDS,
+        ReportKind.OVERALL,
+        ReportKind.ANNUAL_YEARBOOK
+    )
+
+    fun supports(kind: ReportKind): Boolean = kind in CARD_KINDS
+
     private val PEOPLE_LISTING = setOf(
         ReportKind.ROSTER,
         ReportKind.FOLLOW_UP,

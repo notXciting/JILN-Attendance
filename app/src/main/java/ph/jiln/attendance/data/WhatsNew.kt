@@ -5,10 +5,11 @@ package ph.jiln.attendance.data
  * a newer version code than [AppSettings.lastSeenWhatsNew] (5.5).
  */
 object WhatsNew {
-    const val VERSION_CODE = 20
-    const val VERSION_NAME = "5.2.3"
+    const val VERSION_CODE = 21
+    const val VERSION_NAME = "5.2.4"
 
     val ITEMS: List<String> = listOf(
+        "Report previews only show the share-card button where a picture card makes sense: Attendance Trends, Overall Attendance Report and Annual Yearbook. Monthly Attendance Summary, Sunday Service Report and the rest keep Print and Share.",
         "Report presets only appear where they help: Overall, Roster, Follow-up, Member Attendance Summary and Gathering & Service Summary keep them; single-period reports like Monthly Attendance Summary no longer show a preset card.",
         "Every export previews first from one button: sheets, reports, ID cards and report packets open the preview, and the file is only saved from there.",
         "Report packets preview page by page: swipe, tap a page number, jump with the Cover / Contents / report chips, or pick from the all-pages grid.",

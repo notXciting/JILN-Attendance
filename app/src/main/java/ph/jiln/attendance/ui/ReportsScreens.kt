@@ -1171,6 +1171,9 @@ fun ReportPreviewScreen(
     val pagerState = rememberPagerState(pageCount = { pageCount })
     var showGlossary by remember { mutableStateOf(false) }
     var showCardDialog by remember { mutableStateOf(false) }
+    // Share cards are only offered on the trend reports (Trends, Overall,
+    // Annual Yearbook); other previews keep Print and Share only.
+    val cardOffered = ph.jiln.attendance.export.ShareCardBuilder.supports(spec.kind)
     var shareDraft by remember(spec) { mutableStateOf<ShareDraft?>(null) }
     var savedName by remember(spec, format) { mutableStateOf<String?>(null) }
     val settingsOrNull by viewModel.settings.collectAsState()
@@ -1207,12 +1210,14 @@ fun ReportPreviewScreen(
         showLoading = painter == null || currentDocument == null,
         caption = savedName?.let { "Saved: $it" },
         topActions = {
-            IconButton(onClick = { showCardDialog = true }, enabled = currentDocument != null) {
-                Icon(
-                    Icons.Filled.Image,
-                    contentDescription = "Share summary card",
-                    tint = if (currentDocument != null) Color.White else JilnColors.ChromeDisabled
-                )
+            if (cardOffered) {
+                IconButton(onClick = { showCardDialog = true }, enabled = currentDocument != null) {
+                    Icon(
+                        Icons.Filled.Image,
+                        contentDescription = "Share summary card",
+                        tint = if (currentDocument != null) Color.White else JilnColors.ChromeDisabled
+                    )
+                }
             }
             if (isPdf) {
                 IconButton(
@@ -1319,7 +1324,7 @@ fun ReportPreviewScreen(
     if (showGlossary && currentDocument != null) {
         ReportGlossaryDialog(document = currentDocument, onDismiss = { showGlossary = false })
     }
-    if (showCardDialog && currentDocument != null) {
+    if (showCardDialog && cardOffered && currentDocument != null) {
         ShareCardPreviewDialog(
             initialAllowNames = settings.shareCardAllowNames,
             onDismiss = { showCardDialog = false },
