@@ -1903,7 +1903,9 @@ class AppRepository(private val context: Context) {
                 extras = reportExtras()
             )
         }
-        return if (resolvedSpec.audience == ph.jiln.attendance.report.ReportAudience.PUBLIC) {
+        return if (resolvedSpec.audience == ph.jiln.attendance.report.ReportAudience.PUBLIC &&
+            ph.jiln.attendance.report.PublicCopy.hidesDetails(resolvedSpec.kind)
+        ) {
             ph.jiln.attendance.report.PublicCopy.redact(document)
         } else document
     }

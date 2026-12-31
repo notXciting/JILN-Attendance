@@ -163,4 +163,45 @@ class PublicCopyTest {
             reportSetupSummary(ReportKind.ROSTER, state.copy(audience = ReportAudience.INTERNAL))
         )
     }
+
+    @Test
+    fun `only reports with personal columns offer a public copy`() {
+        val withDetails = listOf(
+            ReportKind.SUNDAY_SERVICE, ReportKind.ROSTER, ReportKind.FOLLOW_UP,
+            ReportKind.FIRST_TIMER_RETENTION, ReportKind.CARE_STATUS,
+            ReportKind.BIRTHDAY_CALENDAR, ReportKind.GATHERING_SUMMARY
+        )
+        for (kind in withDetails) {
+            assertTrue("$kind should offer Public copy", PublicCopy.hidesDetails(kind))
+        }
+        val aggregatesOnly = listOf(
+            ReportKind.MONTHLY_SUMMARY, ReportKind.TRENDS, ReportKind.OVERALL,
+            ReportKind.MEMBER_ATTENDANCE_SUMMARY, ReportKind.DATA_QUALITY,
+            ReportKind.ANNUAL_YEARBOOK
+        )
+        for (kind in aggregatesOnly) {
+            assertFalse("$kind has nothing to hide", PublicCopy.hidesDetails(kind))
+        }
+        // A preset saved with Public copy on a numbers-only report is neither
+        // labelled nor renamed as a public copy.
+        val state = ReportSetupState(month = YearMonth.of(2026, 3), audience = ReportAudience.PUBLIC)
+        assertEquals(
+            "March 2026",
+            reportSetupSummary(ReportKind.MONTHLY_SUMMARY, state)
+        )
+        val spec = ReportSpec(
+            kind = ReportKind.TRENDS, month = YearMonth.of(2026, 3),
+            audience = ReportAudience.PUBLIC, locationLabel = "Sto. Domingo"
+        )
+        assertEquals(
+            "JILN_Report_Trends_Sto_Domingo_October_2025_to_March_2026.pdf",
+            spec.fileName(ReportFormat.PDF)
+        )
+        // A report that does show personal columns still gets the tag.
+        assertEquals(
+            "JILN_Report_Roster_Sto_Domingo_2026-03-23_Public.pdf",
+            ReportSpec(kind = ReportKind.ROSTER, asOf = today, audience = ReportAudience.PUBLIC, locationLabel = "Sto. Domingo")
+                .fileName(ReportFormat.PDF)
+        )
+    }
 }

@@ -195,7 +195,7 @@ data class ReportSpec(
         val location = ReportLocationLabel.fileSafe(
             locationLabel ?: "Location"
         )
-        val audienceTag = if (audience == ReportAudience.PUBLIC) "_Public" else ""
+        val audienceTag = if (audience == ReportAudience.PUBLIC && PublicCopy.hidesDetails(kind)) "_Public" else ""
         return "JILN_Report_${kind.fileLabel}_${location}_$suffix$audienceTag.${format.extension}"
     }
 }
@@ -371,5 +371,7 @@ fun reportSetupSummary(
         }
         ReportKind.ANNUAL_YEARBOOK -> "Year ${month.year}"
     }
-    return if (state.audience == ReportAudience.PUBLIC) "$base · Public copy" else base
+    return if (state.audience == ReportAudience.PUBLIC && PublicCopy.hidesDetails(kind)) {
+        "$base · Public copy"
+    } else base
 }

@@ -84,6 +84,7 @@ fun BackupsScreen(
     var refreshTick by remember { mutableIntStateOf(0) }
     var folderAccess by remember { mutableStateOf<FolderAccessState?>(null) }
     var shareMessage by remember { mutableStateOf<String?>(null) }
+var shareDraft by remember { mutableStateOf<ShareDraft?>(null) }
 
     var pendingUri by remember { mutableStateOf<Uri?>(null) }
     var pendingName by remember { mutableStateOf("") }
@@ -143,16 +144,12 @@ fun BackupsScreen(
             if (file == null) {
                 shareMessage = "No backup to share yet. Tap Back up now in Settings first."
             } else {
-                runCatching {
-                    val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
-                    val intent = Intent(Intent.ACTION_SEND).apply {
-                        type = "application/json"
-                        putExtra(Intent.EXTRA_STREAM, uri)
-                        putExtra(Intent.EXTRA_SUBJECT, file.name)
-                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                    }
-                    context.startActivity(Intent.createChooser(intent, "Share latest backup"))
-                }.onFailure { shareMessage = it.message ?: "Could not share the backup." }
+                shareDraft = ShareDraft.Document(
+                    file = file,
+                    mime = "application/json",
+                    subject = file.name,
+                    note = "This is the newest backup file. The preview shows its name and size; Share sends the whole file."
+                )
             }
         }
     }
@@ -516,6 +513,14 @@ fun BackupsScreen(
             dismissButton = {
                 TextButton(onClick = { showSetPassword = false }) { Text("Cancel") }
             }
+        )
+    }
+    shareDraft?.let { draft ->
+        SharePreviewDialog(
+            draft = draft,
+            title = "Share backup preview",
+            chooserTitle = "Share latest backup",
+            onDismiss = { shareDraft = null }
         )
     }
 }

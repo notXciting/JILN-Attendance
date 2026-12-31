@@ -483,6 +483,7 @@ fun MemberDetailScreen(
     val detailSettings by viewModel.settings.collectAsState()
     val privacy = detailSettings?.privacyMode == true
     var revealContact by remember(personUuid) { mutableStateOf(false) }
+    var shareReportText by remember(personUuid) { mutableStateOf<String?>(null) }
     val maskOn = privacy && !revealContact
 
     var showDelete by remember { mutableStateOf(false) }
@@ -795,13 +796,7 @@ fun MemberDetailScreen(
                 Spacer(Modifier.height(10.dp))
                 OutlinedButton(
                     onClick = {
-                        val text = MemberMetrics.shareText(member, attendanceSummary, today)
-                        val send = Intent(Intent.ACTION_SEND).apply {
-                            type = "text/plain"
-                            putExtra(Intent.EXTRA_SUBJECT, "Attendance report: ${member.name}")
-                            putExtra(Intent.EXTRA_TEXT, text)
-                        }
-                        runCatching { context.startActivity(Intent.createChooser(send, "Share report")) }
+                        shareReportText = MemberMetrics.shareText(member, attendanceSummary, today)
                     },
                     modifier = Modifier.fillMaxWidth().heightIn(min = 46.dp),
                     shape = RoundedCornerShape(14.dp)
@@ -1190,6 +1185,14 @@ fun MemberDetailScreen(
             )
         }
     }
+    shareReportText?.let { text ->
+        SharePreviewDialog(
+            draft = ShareDraft.Text(subject = "Attendance report: $memberName", body = text),
+            title = "Share attendance report",
+            chooserTitle = "Share report",
+            onDismiss = { shareReportText = null }
+        )
+    }
 }
 
 /** UI steps for importing an old member QR code on Member detail. */
@@ -1404,6 +1407,7 @@ fun MemberFormScreen(
             secondaryProfile = effectiveSecondary?.code,
             status = status.name,
             notes = notes.trim(),
+            homeLocationUuid = existing?.homeLocationUuid,
             isArchived = existing?.isArchived ?: false,
             createdAt = existing?.createdAt ?: now,
             updatedAt = now,

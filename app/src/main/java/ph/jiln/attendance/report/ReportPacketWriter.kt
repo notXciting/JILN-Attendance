@@ -165,13 +165,22 @@ class ReportPacketPainter(
             val boxH = 76f
             val boxTop = 37f
             val ratio = bmp.width / bmp.height.coerceAtLeast(1).toFloat()
-            val boxW = (boxH * ratio).coerceIn(80f, 190f)
+            // Keep the logo's true aspect ratio: fit the box height and let
+            // the width follow the logo, capped at a width that still leaves
+            // room for the title text. A very wide logo shrinks in height
+            // rather than being squeezed horizontally (T38).
+            val maxLogoW = 360f
+            var logoH = boxH - 10f
+            var logoW = logoH * ratio
+            if (logoW > maxLogoW) {
+                logoW = maxLogoW
+                logoH = logoW / ratio
+            }
+            val boxW = logoW + 16f
             val fill = paint(1f, 0xFFFFFFFF.toInt()).apply { style = Paint.Style.FILL }
-            val rect = RectF(bandX, boxTop, bandX + boxW + 16f, boxTop + boxH)
+            val rect = RectF(bandX, boxTop, bandX + boxW, boxTop + boxH)
             canvas.drawRoundRect(rect, 8f, 8f, fill)
-            val logoH = boxH - 10f
-            val logoW = minOf(logoH * ratio, boxW)
-            val dst = RectF(bandX + 8f, boxTop + 5f, bandX + 8f + logoW, boxTop + 5f + logoH)
+            val dst = RectF(bandX + 8f, boxTop + (boxH - logoH) / 2f, bandX + 8f + logoW, boxTop + (boxH + logoH) / 2f)
             canvas.drawBitmap(bmp, null, dst, paint(1f, 0xFFFFFFFF.toInt()).apply {
                 isFilterBitmap = true
             })

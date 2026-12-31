@@ -56,5 +56,23 @@ object PublicCopy {
         )
     }
 
+    /**
+     * Report kinds whose tables can hold personal-detail columns. Only these
+     * offer the "Public copy" switch: a report with no phone, age, birthday or
+     * note columns has nothing to hide.
+     */
+    private val KINDS_WITH_DETAILS = setOf(
+        ReportKind.SUNDAY_SERVICE,
+        ReportKind.ROSTER,
+        ReportKind.FOLLOW_UP,
+        ReportKind.FIRST_TIMER_RETENTION,
+        ReportKind.CARE_STATUS,
+        ReportKind.BIRTHDAY_CALENDAR,
+        ReportKind.GATHERING_SUMMARY
+    )
+
+    /** True when this report kind shows personal detail that a public copy hides. */
+    fun hidesDetails(kind: ReportKind): Boolean = kind in KINDS_WITH_DETAILS
+
     const val SUBTITLE_TAG = "Public copy"
 }

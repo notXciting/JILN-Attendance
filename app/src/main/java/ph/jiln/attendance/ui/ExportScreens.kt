@@ -1,5 +1,6 @@
 package ph.jiln.attendance.ui
 
+import java.io.File
 import java.io.FileOutputStream
 import android.content.Context
 import ph.jiln.attendance.export.SheetRenderer
@@ -509,6 +510,7 @@ fun ExportPreviewScreen(
     val scope = rememberCoroutineScope()
     val busy by viewModel.busy.collectAsState()
     var preparedPdf by remember(period) { mutableStateOf<ByteArray?>(null) }
+    var shareDraft by remember(period) { mutableStateOf<ShareDraft?>(null) }
 
     var rows by remember { mutableStateOf<List<SheetRow>>(emptyList()) }
     LaunchedEffect(period) {
@@ -544,17 +546,22 @@ fun ExportPreviewScreen(
 
     fun shareSheet() {
         scope.launch {
-            val file = viewModel.sheetShareFile(period) ?: return@launch
-            runCatching {
-                val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
-                val intent = Intent(Intent.ACTION_SEND).apply {
-                    type = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
-                    putExtra(Intent.EXTRA_STREAM, uri)
-                    putExtra(Intent.EXTRA_SUBJECT, file.name)
-                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            val docx = viewModel.sheetShareFile(period) ?: return@launch
+            // The print PDF shows the same sheet, so it stands in for the Word file in the preview.
+            val previewPdf = runCatching {
+                val bytes = preparedPdf ?: viewModel.sheetPdfBytes(period).also { preparedPdf = it }
+                File(docx.parentFile, docx.name.removeSuffix(".docx") + "_preview.pdf").apply {
+                    parentFile?.mkdirs()
+                    writeBytes(bytes)
                 }
-                context.startActivity(Intent.createChooser(intent, "Share attendance sheet"))
-            }
+            }.getOrNull()
+            shareDraft = ShareDraft.Document(
+                file = docx,
+                mime = "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+                subject = docx.name,
+                note = "Page 1 of the sheet is shown. The shared file is a Word document with the same table.",
+                previewFile = previewPdf
+            )
         }
     }
 
@@ -628,6 +635,14 @@ fun ExportPreviewScreen(
             startNumber = startNumber,
             logoBitmap = logoBitmap,
             modifier = Modifier.fillMaxSize()
+        )
+    }
+    shareDraft?.let { draft ->
+        SharePreviewDialog(
+            draft = draft,
+            title = "Share sheet preview",
+            chooserTitle = "Share attendance sheet",
+            onDismiss = { shareDraft = null }
         )
     }
 }

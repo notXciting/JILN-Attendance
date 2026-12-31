@@ -143,6 +143,7 @@ import ph.jiln.attendance.report.ReportSetupState
 import ph.jiln.attendance.report.ReportSpec
 import ph.jiln.attendance.report.reportKindDescription
 import ph.jiln.attendance.report.reportKindTitle
+import ph.jiln.attendance.report.PublicCopy
 import ph.jiln.attendance.report.ReportAudience
 import ph.jiln.attendance.report.reportSetupIssue
 import ph.jiln.attendance.report.reportSetupSummary
@@ -701,7 +702,10 @@ fun ReportSetupScreen(
                     }
                 }
             }
-            // Audience: internal report or a public copy with personal details hidden.
+            // Audience: only reports that can show personal detail columns
+            // (phone, age, birthday, notes) offer a public copy; the rest have
+            // nothing to hide, so the switch is not shown.
+            if (PublicCopy.hidesDetails(kind)) {
             SettingsCard {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
@@ -728,6 +732,7 @@ fun ReportSetupScreen(
                         )
                     )
                 }
+            }
             }
             // Format
             SettingsCard {
@@ -1168,6 +1173,7 @@ fun ReportPreviewScreen(
     val pagerState = rememberPagerState(pageCount = { pageCount })
     var showGlossary by remember { mutableStateOf(false) }
     var showCardDialog by remember { mutableStateOf(false) }
+    var shareDraft by remember(spec) { mutableStateOf<ShareDraft?>(null) }
     val settingsOrNull by viewModel.settings.collectAsState()
     val settings = settingsOrNull ?: AppSettings()
     val currentDocument = document
@@ -1221,18 +1227,12 @@ fun ReportPreviewScreen(
                 onClick = {
                     viewModel.prepareReportShare(spec, ReportFormat.PDF) { file, _ ->
                         if (file != null) {
-                            runCatching {
-                                val uri = FileProvider.getUriForFile(
-                                    context, "${context.packageName}.fileprovider", file
-                                )
-                                val intent = Intent(Intent.ACTION_SEND).apply {
-                                    type = ReportFormat.PDF.mimeType
-                                    putExtra(Intent.EXTRA_STREAM, uri)
-                                    putExtra(Intent.EXTRA_SUBJECT, spec.fileName(ReportFormat.PDF))
-                                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                                }
-                                context.startActivity(Intent.createChooser(intent, "Share report"))
-                            }
+                            shareDraft = ShareDraft.Document(
+                                file = file,
+                                mime = ReportFormat.PDF.mimeType,
+                                subject = spec.fileName(ReportFormat.PDF),
+                                note = "Page 1 of the report is shown. Share opens the phone's share menu."
+                            )
                         }
                     }
                 },
@@ -1295,22 +1295,20 @@ fun ReportPreviewScreen(
         ReportGlossaryDialog(document = currentDocument, onDismiss = { showGlossary = false })
     }
     if (showCardDialog && currentDocument != null) {
-        ShareCardPrivacyDialog(
+        ShareCardPreviewDialog(
             initialAllowNames = settings.shareCardAllowNames,
             onDismiss = { showCardDialog = false },
-            onShare = { allow ->
-                showCardDialog = false
-                viewModel.setShareCardAllowNames(allow)
-                viewModel.prepareReportCardShare(spec, allow) { file, error ->
-                    if (file != null) {
-                        shareCardImage(context, file, "Share report card")
-                    } else if (error != null) {
-                        runCatching {
-                            android.widget.Toast.makeText(context, error, android.widget.Toast.LENGTH_SHORT).show()
-                        }
-                    }
-                }
-            }
+            buildCard = { allow, callback -> viewModel.prepareReportCardShare(spec, allow, callback) },
+            onAllowNamesChange = { allow -> viewModel.setShareCardAllowNames(allow) },
+            chooserTitle = "Share report card"
+        )
+    }
+    shareDraft?.let { draft ->
+        SharePreviewDialog(
+            draft = draft,
+            title = "Share report preview",
+            chooserTitle = "Share report",
+            onDismiss = { shareDraft = null }
         )
     }
 }

@@ -84,6 +84,8 @@ fun InsightsScreen(
     var insights by remember { mutableStateOf<Insights?>(null) }
     var showGlossary by remember { mutableStateOf(false) }
     var showCardDialog by remember { mutableStateOf(false) }
+    var showShareChooser by remember { mutableStateOf(false) }
+    var shareTextPreview by remember { mutableStateOf<String?>(null) }
     var openSegment by remember { mutableStateOf<EngagementSegment?>(null) }
 
     LaunchedEffect(
@@ -95,16 +97,11 @@ fun InsightsScreen(
     }
 
     val nameByUuid = remember(people) { people.associate { it.uuid to it.name } }
-    val context = LocalContext.current
     val data = insights
 
+    // Always preview the text before the share sheet opens.
     fun shareSummary(current: Insights) {
-        val send = Intent(Intent.ACTION_SEND).apply {
-            type = "text/plain"
-            putExtra(Intent.EXTRA_SUBJECT, "Pulse — ${current.today}")
-            putExtra(Intent.EXTRA_TEXT, ph.jiln.attendance.data.InsightsEngine.shareText(current))
-        }
-        runCatching { context.startActivity(Intent.createChooser(send, "Share Pulse summary")) }
+        shareTextPreview = ph.jiln.attendance.data.InsightsEngine.shareText(current)
     }
 
     Column(Modifier.fillMaxSize()) {
@@ -112,8 +109,8 @@ fun InsightsScreen(
             title = "Pulse",
             onBack = onBack,
             actions = {
-                IconButton(onClick = { data?.let { shareSummary(it) } }, enabled = data != null) {
-                    Icon(Icons.Filled.Share, contentDescription = "Share summary")
+                IconButton(onClick = { if (data != null) showShareChooser = true }, enabled = data != null) {
+                    Icon(Icons.Filled.Share, contentDescription = "Share")
                 }
                 IconButton(onClick = { showGlossary = true }) {
                     Icon(Icons.AutoMirrored.Filled.Help, contentDescription = "How this is calculated")
@@ -169,22 +166,87 @@ fun InsightsScreen(
     if (showGlossary && data != null) {
         InsightsGlossaryDialog(data.glossary, onDismiss = { showGlossary = false })
     }
+    val pendingSummary = shareTextPreview
+    if (pendingSummary != null && data != null) {
+        SharePreviewDialog(
+            draft = ShareDraft.Text(
+                subject = "Pulse — ${data.today}",
+                body = pendingSummary
+            ),
+            title = "Share summary text",
+            chooserTitle = "Share Pulse summary",
+            onDismiss = { shareTextPreview = null }
+        )
+    }
     if (showCardDialog && data != null) {
-        ShareCardPrivacyDialog(
+        ShareCardPreviewDialog(
             initialAllowNames = settings.shareCardAllowNames,
             onDismiss = { showCardDialog = false },
-            onShare = { allow ->
-                showCardDialog = false
-                viewModel.setShareCardAllowNames(allow)
-                viewModel.prepareInsightsCardShare(allow) { file, error ->
-                    if (file != null) {
-                        shareCardImage(context, file, "Share Pulse card")
-                    } else if (error != null) {
-                        runCatching {
-                            android.widget.Toast.makeText(context, error, android.widget.Toast.LENGTH_SHORT).show()
+            buildCard = { allow, callback -> viewModel.prepareInsightsCardShare(allow, callback) },
+            onAllowNamesChange = { allow -> viewModel.setShareCardAllowNames(allow) },
+            chooserTitle = "Share Pulse card"
+        )
+    }
+    if (showShareChooser && data != null) {
+        AlertDialog(
+            onDismissRequest = { showShareChooser = false },
+            title = { Text("Share Pulse") },
+            text = {
+                Column {
+                    Text(
+                        "Both show a preview before anything is shared: a short text summary for a chat, or a picture card.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(Modifier.height(12.dp))
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .clickable {
+                                showShareChooser = false
+                                shareSummary(data)
+                            }
+                            .padding(vertical = 12.dp, horizontal = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(Icons.Filled.Share, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                        Spacer(Modifier.width(12.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text("Summary text", style = MaterialTheme.typography.bodyLarge)
+                            Text(
+                                "Preview the text first. Numbers only — no names or phone numbers.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .clickable {
+                                showShareChooser = false
+                                showCardDialog = true
+                            }
+                            .padding(vertical = 12.dp, horizontal = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(Icons.Filled.Image, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                        Spacer(Modifier.width(12.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text("Picture card (PNG)", style = MaterialTheme.typography.bodyLarge)
+                            Text(
+                                "Preview the image first; you can turn names on or off.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
                         }
                     }
                 }
+            },
+            confirmButton = {
+                TextButton(onClick = { showShareChooser = false }) { Text("Cancel") }
             }
         )
     }

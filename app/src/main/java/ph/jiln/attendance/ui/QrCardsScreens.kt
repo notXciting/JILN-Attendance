@@ -708,6 +708,7 @@ fun QrCardsPreviewScreen(
 
     var members by remember(spec) { mutableStateOf<List<Pair<Person, String>>>(emptyList()) }
     var loaded by remember(spec) { mutableStateOf(false) }
+    var shareDraft by remember(spec) { mutableStateOf<ShareDraft?>(null) }
     LaunchedEffect(spec) {
         members = viewModel.loadQrCards(spec)
         loaded = true
@@ -763,18 +764,12 @@ fun QrCardsPreviewScreen(
                 onClick = {
                     viewModel.prepareQrShare(spec) { file, _ ->
                         if (file != null) {
-                            runCatching {
-                                val uri = FileProvider.getUriForFile(
-                                    context, "${context.packageName}.fileprovider", file
-                                )
-                                val intent = Intent(Intent.ACTION_SEND).apply {
-                                    type = "application/pdf"
-                                    putExtra(Intent.EXTRA_STREAM, uri)
-                                    putExtra(Intent.EXTRA_SUBJECT, spec.fileName)
-                                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                                }
-                                context.startActivity(Intent.createChooser(intent, "Share cards"))
-                            }
+                            shareDraft = ShareDraft.Document(
+                                file = file,
+                                mime = "application/pdf",
+                                subject = spec.fileName,
+                                note = "Page 1 of the cards is shown. Share opens the phone's share menu."
+                            )
                         }
                     }
                 },
@@ -812,6 +807,14 @@ fun QrCardsPreviewScreen(
                 painter.drawPage(drawContext.canvas.nativeCanvas, page)
             }
         }
+    }
+    shareDraft?.let { draft ->
+        SharePreviewDialog(
+            draft = draft,
+            title = "Share cards preview",
+            chooserTitle = "Share cards",
+            onDismiss = { shareDraft = null }
+        )
     }
 }
 

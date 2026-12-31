@@ -74,6 +74,7 @@ fun PacketScreen(
     var notes by rememberSaveable { mutableStateOf("") }
     var includeGoals by rememberSaveable { mutableStateOf(true) }
     var savedName by remember { mutableStateOf<String?>(null) }
+    var shareDraft by remember { mutableStateOf<ShareDraft?>(null) }
 
     val spec = ReportPacketSpec(
         recipe = recipe,
@@ -97,7 +98,12 @@ fun PacketScreen(
                 IconButton(
                     onClick = {
                         viewModel.preparePacketShare(spec) { file, _, error ->
-                            if (file != null) sharePacketPdf(context, file)
+                            if (file != null) shareDraft = ShareDraft.Document(
+                                file = file,
+                                mime = "application/pdf",
+                                subject = file.name,
+                                note = "Page 1 of the packet is shown. Share opens the phone's share menu."
+                            )
                             else if (error != null) {
                                 runCatching { Toast.makeText(context, error, Toast.LENGTH_SHORT).show() }
                             }
@@ -262,7 +268,12 @@ fun PacketScreen(
                     enabled = !busy,
                     onClick = {
                         viewModel.preparePacketShare(spec) { file, _, error ->
-                            if (file != null) sharePacketPdf(context, file)
+                            if (file != null) shareDraft = ShareDraft.Document(
+                                file = file,
+                                mime = "application/pdf",
+                                subject = file.name,
+                                note = "Page 1 of the packet is shown. Share opens the phone's share menu."
+                            )
                             else if (error != null) {
                                 runCatching { Toast.makeText(context, error, Toast.LENGTH_SHORT).show() }
                             }
@@ -271,6 +282,15 @@ fun PacketScreen(
                 )
             }
         }
+    }
+
+    shareDraft?.let { draft ->
+        SharePreviewDialog(
+            draft = draft,
+            title = "Share packet preview",
+            chooserTitle = "Share packet",
+            onDismiss = { shareDraft = null }
+        )
     }
 }
 
@@ -309,20 +329,5 @@ private fun RecipeCard(
                 )
             }
         }
-    }
-}
-
-private fun sharePacketPdf(context: Context, file: File) {
-    runCatching {
-        val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
-        val intent = Intent(Intent.ACTION_SEND).apply {
-            type = "application/pdf"
-            putExtra(Intent.EXTRA_STREAM, uri)
-            putExtra(Intent.EXTRA_SUBJECT, file.name)
-            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        }
-        context.startActivity(Intent.createChooser(intent, "Share packet"))
-    }.onFailure {
-        runCatching { Toast.makeText(context, "No app can share this PDF.", Toast.LENGTH_SHORT).show() }
     }
 }
