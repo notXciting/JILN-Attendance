@@ -371,7 +371,8 @@ fun AppRoot(
                                                 )
                                             },
                                             onScanQr = { gatheringUuid -> push(Route.ScanQr(gatheringUuid)) },
-                                            onNewGathering = { push(Route.Gatherings) }
+                                            onNewGathering = { push(Route.Gatherings) },
+                                            onOpenCare = { push(Route.CareQueue) }
                                         )
                                         Tab.EXPORT -> ExportScreen(
                                             viewModel = viewModel,
@@ -475,7 +476,8 @@ fun AppRoot(
                                 )
                             },
                             onScanQr = { gatheringUuid -> push(Route.ScanQr(gatheringUuid)) },
-                            onNewGathering = { push(Route.Gatherings) }
+                            onNewGathering = { push(Route.Gatherings) },
+                            onOpenCare = { push(Route.CareQueue) }
                         )
                         is Route.ReportSetup -> ReportSetupScreen(
                             viewModel = viewModel,

@@ -119,7 +119,7 @@ fun HomeScreen(
         locationUuid, nextSunday.toEpochDay()
     )
     val presentNextSunday = attendance.count {
-        it.gatheringUuid == nextSundayGatheringUuid && it.deletedAt == null &&
+        it.isPresent && it.gatheringUuid == nextSundayGatheringUuid &&
             it.personUuid in activeIds
     }
     val progress = if (active.isEmpty()) 0f else presentNextSunday.toFloat() / active.size
@@ -496,7 +496,7 @@ fun HomeScreen(
                     locationUuid, sunday.toEpochDay()
                 )
                 val count = attendance.count {
-                    it.gatheringUuid == gatheringUuid && it.deletedAt == null
+                    it.gatheringUuid == gatheringUuid && it.isPresent
                 }
                 val week = DateUtils.weekColumn(sunday)
                 val isToday = sunday == today

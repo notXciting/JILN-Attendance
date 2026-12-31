@@ -15,8 +15,13 @@ Unit tests at audit time: `.\gradlew.bat testDebugUnitTest` → **BUILD SUCCESSF
 > checklist), Care Queue (CareRules + CareQueueScreen + persisted handled/snoozed/threshold), Member 360
 > attendance card (MemberMetrics), Global search (SearchEngine + GlobalSearchScreen), Help & guides
 > (HelpTopics), backup SHA-256 checksum (BackupChecksum, backward compatible), DataIntegrity checks,
-> and a manifest privacy regression test. Unit tests: 229 in 31 classes, 0 failures. Attendance 2.0
-> (schema v4), Scanner 2.0, App lock and Waves 2-5 remain open; see `docs/APP_STATE.md` section 0.
+> and a manifest privacy regression test. Also shipped: Attendance 2.0 (schema v4: PRESENT/EXCUSED,
+> checked-in time, method, note, walk-in headcount; long-press sheet, Select mode, multi-level undo,
+> Review & finish service; Overall report Excused/Walk-ins KPIs only when non-zero; MIGRATION_3_4)
+> and static launcher shortcuts (Take attendance, Scan QR, Add member). Unit tests: 244 in 32
+> classes, 0 failures. Scanner 2.0, Care Queue schema v5 tables, member list upgrades (nickname, sort,
+> smart filters, Trash, Merge 2.0), App lock and Waves 2-5 remain open; see `docs/APP_STATE.md`
+> section 0.
 
 ---
 

@@ -9,7 +9,9 @@ data class MemberAttendanceMark(
     val gatheringUuid: String,
     val dateEpochDay: Long,
     val title: String,
-    val present: Boolean
+    val present: Boolean,
+    /** Excused in advance: neither attended nor absent, skipped by streaks and rates. */
+    val excused: Boolean = false
 )
 
 /** A member's attendance picture over all recorded gatherings. Pure data. */
@@ -21,9 +23,9 @@ data class MemberAttendanceSummary(
     val possibleCount: Int,
     /** 0..100, or null when there was nothing to attend yet. */
     val ratePercent: Int?,
-    /** Consecutive recorded gatherings present, counting back from the latest. */
+    /** Consecutive recorded gatherings present, counting back from the latest (excused skipped). */
     val currentStreak: Int,
-    /** Consecutive recorded gatherings missed, counting back from the latest. */
+    /** Consecutive recorded gatherings missed, counting back from the latest (excused skipped). */
     val currentAbsentStreak: Int,
     val longestStreak: Int,
     val lastAttendedEpochDay: Long?,
@@ -47,7 +49,9 @@ object MemberMetrics {
     /** A recorded gathering: active gathering with at least one active mark. */
     data class RecordedGathering(
         val gathering: Gathering,
-        val presentPersonUuids: Set<String>
+        val presentPersonUuids: Set<String>,
+        /** Members who told us they could not come; never counted as present or absent. */
+        val excusedPersonUuids: Set<String> = emptySet()
     ) {
         val uuid: String get() = gathering.uuid
         val dateEpochDay: Long get() = gathering.dateEpochDay
@@ -68,9 +72,12 @@ object MemberMetrics {
             .groupBy { it.gatheringUuid }
         return marksByGathering.entries
             .map { (gatheringUuid, marks) ->
+                val present = marks.filter { it.statusEnum == AttendanceStatus.PRESENT }
+                val excused = marks.filter { it.statusEnum == AttendanceStatus.EXCUSED }
                 RecordedGathering(
                     gathering = activeGatheringByUuid.getValue(gatheringUuid),
-                    presentPersonUuids = marks.map { it.personUuid }.toSet()
+                    presentPersonUuids = present.map { it.personUuid }.toSet(),
+                    excusedPersonUuids = excused.map { it.personUuid }.toSet()
                 )
             }
             .sortedWith(compareBy({ it.dateEpochDay }, { it.gathering.uuid }))
@@ -93,30 +100,39 @@ object MemberMetrics {
         // A member can only be expected at gatherings on/after joining. If a
         // mark predates createdAt (restored import), it still counts as attended.
         val relevant = recorded.filter { g ->
-            joined == null || g.dateEpochDay >= joined || g.presentPersonUuids.contains(person.uuid)
+            joined == null || g.dateEpochDay >= joined ||
+                g.presentPersonUuids.contains(person.uuid) || g.excusedPersonUuids.contains(person.uuid)
         }
         val marks = relevant.map { g ->
+            val present = g.presentPersonUuids.contains(person.uuid)
             MemberAttendanceMark(
                 gatheringUuid = g.uuid,
                 dateEpochDay = g.dateEpochDay,
                 title = g.title,
-                present = g.presentPersonUuids.contains(person.uuid)
+                present = present,
+                excused = !present && g.excusedPersonUuids.contains(person.uuid)
             )
         }
         val attended = marks.count { it.present }
-        val possible = marks.size
+        // Excused Sundays are not expected, so they leave the rate base too.
+        val possible = marks.count { !it.excused }
 
         var current = 0
         for (i in marks.indices.reversed()) {
-            if (marks[i].present) current++ else break
+            val m = marks[i]
+            if (m.excused) continue
+            if (m.present) current++ else break
         }
         var currentAbsent = 0
         for (i in marks.indices.reversed()) {
-            if (!marks[i].present) currentAbsent++ else break
+            val m = marks[i]
+            if (m.excused) continue
+            if (!m.present) currentAbsent++ else break
         }
         var longest = 0
         var run = 0
         for (m in marks) {
+            if (m.excused) continue
             if (m.present) {
                 run++
                 if (run > longest) longest = run
@@ -139,7 +155,7 @@ object MemberMetrics {
             lastAttendedEpochDay = lastAttended,
             guestVisitCount = if (person.isGuest) attended else 0,
             recent = marks.reversed().take(RECENT_LIMIT),
-            absences = marks.filter { !it.present }.reversed()
+            absences = marks.filter { !it.present && !it.excused }.reversed()
         )
     }
 

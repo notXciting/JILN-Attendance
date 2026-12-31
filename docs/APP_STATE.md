@@ -12,7 +12,7 @@ Instrumented tests (`connectedDebugAndroidTest` on an emulator): **2 tests, 0 fa
 ## 0. What changed in 5.0.0 (revamp branch; Shepherd's Companion Waves 0-1)
 
 State at 5.0.0 (`versionCode 14`): `.\gradlew.bat testDebugUnitTest` -> **BUILD SUCCESSFUL,
-229 unit tests in 31 classes, 0 failures** (JDK 17 required). Sections 1-6 below describe the
+244 unit tests in 32 classes, 0 failures** (JDK 17 required). Sections 1-6 below describe the
 3.1.0 baseline and are kept as background; the 5.0.0 additions are:
 
 | Area | What the user can do | Main files | Tests |
@@ -25,11 +25,14 @@ State at 5.0.0 (`versionCode 14`): `.\gradlew.bat testDebugUnitTest` -> **BUILD 
 | Backup integrity | New backups carry a top-level `"checksum": "sha256:..."` over the canonical JSON; restore verifies it when present. Older backups without a checksum restore exactly as before; a mismatch is refused with a clear message | `data/BackupChecksum.kt`, `data/BackupJson.kt`, `data/BackupManager.kt` (`BackupPayload.checksum`) | `V5EnginesTest`, `BackupJsonTest` |
 | Data integrity checks | Pure helpers that report broken references (attendance to missing person/gathering, orphan tokens, duplicate primaries) | `data/DataIntegrity.kt` | `V5EnginesTest` |
 | Privacy guard | JVM test reads `AndroidManifest.xml` and fails if `INTERNET`, `ACCESS_NETWORK_STATE` or any unexpected permission is declared (only `CAMERA` remains) | `app/src/test/.../ManifestPrivacyTest.kt` | `ManifestPrivacyTest` (2 tests) |
+| Attendance 2.0 (schema v4) | Status PRESENT/EXCUSED, checked-in time, method, note on every mark; walk-in headcount and notes on a gathering. Long-press sheet (Present / Excused / Not marked / Note), Select mode with bulk present/excused/unmark, multi-level session undo, Review & finish service sheet with walk-in stepper and Back up now. Excused rows are never present and never absent (excluded from rates and streaks). Legacy rows default to PRESENT/MANUAL, walk-ins 0, so old data and backups read unchanged | `data/Entities.kt` (`MIGRATION_3_4`, DB version 4, `app/schemas/.../4.json`), `data/AttendanceSession.kt`, `data/AppRepository.kt`, `ui/AttendanceSheets.kt`, `ui/AttendanceScreen.kt`, `ui/AppViewModel.kt`, `report/OverallReportBuilder.kt` (Excused and Walk-ins KPIs only when non-zero) | `V5AttendanceTest` (11), `V5EnginesTest` |
+| Launcher shortcuts | Long-press app icon: Take attendance, Scan QR, Add member. Handled in `MainActivity` (`onNewIntent`) and routed in `AppRoot` | `res/xml/shortcuts.xml`, `data/ShortcutRoutes.kt`, `MainActivity.kt`, `ui/AppRoot.kt`, `AndroidManifest.xml` (`android.app.shortcuts` meta-data) | `ShortcutRoutesTest` (4) |
 
-Still open from the roadmap (not in 5.0.0): Attendance 2.0 (schema v4: EXCUSED / checkedInAt / method /
-note / walk-in headcount, session undo, review sheet, select mode), Scanner 2.0 continuous door
-mode + `QrScanEngine`, launcher shortcuts, App lock, and Waves 2-5. The Room schema stays at
-version 3 in 5.0.0.
+Still open from the roadmap (not in 5.0.0 yet): Scanner 2.0 continuous door mode + `QrScanEngine`,
+Care Queue schema v5 tables (`FollowUpTask`, `ContactLog`), member list upgrades (nickname, sort,
+smart filters, Trash, Merge 2.0), App lock, and Waves 2-5. The Room schema is at version 4 in
+5.0.0 (`MIGRATION_3_4`; `4.json` exported). Instrumented `MigrationTest` still covers 1->2->3
+and needs a 3->4 step (runs on a device/emulator only).
 
 ---
 
@@ -43,7 +46,7 @@ version 3 in 5.0.0.
 | Language / UI | Kotlin 2.0.21, Jetpack Compose (Material 3) | `build.gradle.kts` |
 | Build plugins | Android Gradle Plugin 8.13.0, KSP 2.0.21-1.0.28 | root `build.gradle.kts` |
 | Java level | 17 | `app/build.gradle.kts` |
-| Database | Room 2.6.1, schema version 3, exported schemas | `Entities.kt`, `app/schemas` |
+| Database | Room 2.6.1, schema version 4 (5.0.0), exported schemas | `Entities.kt`, `app/schemas` |
 | Local settings | DataStore Preferences 1.1.1 | `SettingsRepository.kt` |
 | File access | Storage Access Framework (`OpenDocumentTree`), DocumentFile 1.0.1 | `FolderAccess.kt` |
 | QR scanning | CameraX 1.3.4 + bundled ML Kit barcode-scanning 17.3.0 | `ScanQrScreen.kt` |

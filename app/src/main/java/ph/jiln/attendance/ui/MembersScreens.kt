@@ -424,7 +424,7 @@ fun MemberDetailScreen(
 
         val today = LocalDate.now()
         val age = DateUtils.ageOf(member, today)
-        val memberAttendance = attendance.filter { it.personUuid == member.uuid }
+        val memberAttendance = attendance.filter { it.personUuid == member.uuid && it.isPresent }
         val attendedDates = memberAttendance.mapNotNull { record ->
             gatheringDateByUuid[record.gatheringUuid]?.let { DateUtils.fromEpochDay(it) }
         }

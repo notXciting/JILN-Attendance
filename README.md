@@ -87,6 +87,10 @@ phones.
 
 ### Care queue, search & help (new in 5.0)
 
+> Also new in 5.0: Attendance 2.0 (Excused, notes, session undo, Review &
+> finish service, walk-ins, Select mode) and static launcher shortcuts; see
+> the Attendance section below.
+
 - **Care queue** (Settings -> Care & help -> Care queue, or the Home Care
   card): sorted follow-up suggestions built from attendance history -
   first-timers to welcome, guests to invite back, members who have missed N
@@ -145,9 +149,25 @@ phones.
   members; Clear asks first.
 - Tap a member card to mark them present (tap again to unmark). A themed
   check badge and highlighted row show who is marked; a note above the list
-  explains the mark. After marking or unmarking, an **Undo** snackbar
-  appears. Guests carry a **Guest** badge and are left out of the member
-  headcount and progress.
+  explains the mark. Guests carry a **Guest** badge and are left out of the
+  member headcount and progress.
+- **Attendance 2.0 (new in 5.0):** long-press a row (or tap its status icon)
+  for the quick sheet: **Present**, **Excused**, **Not marked** and a short
+  **Note**. Excused members told the church in advance they could not come,
+  so they are never counted present and never counted absent; QR check-ins
+  show their check-in time. Every marking action (single, bulk, mark all,
+  clear) is one step on a multi-level **Undo** stack, so a mis-tap at the
+  door can be walked back several actions.
+- **Review & finish service** (in the summary card's overflow menu): present
+  members, excused, absent, guests present, first-timers and visitors, an
+  anonymous **walk-in headcount** stepper, gathering notes, and one-tap
+  **Back up now**. The gathering is only summarized, never locked.
+- **Select mode** on the member list for group actions: mark the selected
+  people present, excused or unmarked; **Mark visible** after a search or
+  filter; mark-all still never includes guests unless you select them.
+- **Launcher shortcuts:** long-press the app icon for **Take attendance**,
+  **Scan QR** and **Add member**. Each opens the app straight on that task
+  without breaking the Back stack.
 - **Scan QR** is an action chip in the scrolling content (it never covers
   members). It opens the camera scanner for the selected gathering: a valid
   card marks the member present with a beep/vibration and name banner;

@@ -86,7 +86,11 @@ class AppRepository(private val context: Context) {
             context.applicationContext,
             JilnDatabase::class.java,
             DbSafetyCopier.DB_FILE_NAME
-        ).addMigrations(JilnDatabase.MIGRATION_1_2, JilnDatabase.MIGRATION_2_3)
+        ).addMigrations(
+            JilnDatabase.MIGRATION_1_2,
+            JilnDatabase.MIGRATION_2_3,
+            JilnDatabase.MIGRATION_3_4
+        )
             .build()
     }
 
@@ -617,39 +621,244 @@ class AppRepository(private val context: Context) {
         gatheringUuid: String,
         present: Boolean
     ) {
+        if (present) {
+            setAttendanceStatus(personUuid, gatheringUuid, AttendanceStatus.PRESENT)
+        } else {
+            unmarkAttendance(personUuid, gatheringUuid)
+        }
+    }
+
+    /**
+     * Marks a person PRESENT or EXCUSED in a gathering (Attendance 2.0).
+     * Both are active rows; the plain toggle's "not marked" is
+     * [unmarkAttendance]. Re-marking keeps the old note and creation time.
+     */
+    suspend fun setAttendanceStatus(
+        personUuid: String,
+        gatheringUuid: String,
+        status: AttendanceStatus,
+        note: String? = null,
+        method: AttendanceMethod = AttendanceMethod.MANUAL,
+        checkedInAt: Long? =
+            if (status == AttendanceStatus.PRESENT) System.currentTimeMillis() else null
+    ) {
         // Never write attendance for a gathering row that does not exist yet.
         if (database.gatheringDao().getByUuid(gatheringUuid) == null) return
         val now = System.currentTimeMillis()
         val device = deviceId()
         val uuid = SyncIds.attendanceUuid(personUuid, gatheringUuid)
         val existing = database.attendanceDao().getByPersonAndGathering(personUuid, gatheringUuid)
-        if (existing == null) {
-            if (!present) return
-            val (vector, _) = bumpedVector(emptyMap())
-            database.attendanceDao().upsert(
-                AttendanceRecord(
-                    uuid = uuid,
-                    personUuid = personUuid,
-                    gatheringUuid = gatheringUuid,
-                    role = AttendanceRole.ATTENDEE.name,
-                    createdAt = now,
-                    updatedAt = now,
-                    updatedByDevice = device,
-                    versionVector = vector
-                )
+        val (vector, _) = bumpedVector(existing?.versionMap ?: emptyMap())
+        database.attendanceDao().upsert(
+            AttendanceRecord(
+                uuid = existing?.uuid ?: uuid,
+                personUuid = personUuid,
+                gatheringUuid = gatheringUuid,
+                role = AttendanceRole.ATTENDEE.name,
+                status = status.name,
+                checkedInAt = checkedInAt,
+                method = method.name,
+                note = note ?: existing?.note,
+                createdAt = existing?.createdAt ?: now,
+                updatedAt = now,
+                updatedByDevice = device,
+                versionVector = vector,
+                deletedAt = null
             )
-        } else {
-            val (vector, _) = bumpedVector(existing.versionMap)
-            database.attendanceDao().upsert(
-                existing.copy(
-                    uuid = existing.uuid,
-                    role = AttendanceRole.ATTENDEE.name,
-                    updatedAt = now,
-                    updatedByDevice = device,
-                    versionVector = vector,
-                    deletedAt = if (present) null else now
-                )
+        )
+        markDirtyAndScheduleBackup()
+    }
+
+    /** Back to "not marked": tombstones the row while keeping its history. */
+    suspend fun unmarkAttendance(personUuid: String, gatheringUuid: String) {
+        val existing = database.attendanceDao().getByPersonAndGathering(personUuid, gatheringUuid) ?: return
+        if (existing.deletedAt != null) return
+        val now = System.currentTimeMillis()
+        val device = deviceId()
+        val (vector, _) = bumpedVector(existing.versionMap)
+        database.attendanceDao().upsert(
+            existing.copy(
+                updatedAt = now,
+                updatedByDevice = device,
+                versionVector = vector,
+                deletedAt = now
             )
+        )
+        markDirtyAndScheduleBackup()
+    }
+
+    /**
+     * Marks many rows PRESENT/EXCUSED in one transaction with one counter
+     * bump (Select mode, Mark visible). The existing note is kept unless a
+     * [note] is given; existing creation time is kept.
+     */
+    suspend fun setAttendanceStatusBulk(
+        pairs: List<Pair<String, String>>,
+        status: AttendanceStatus,
+        method: AttendanceMethod = AttendanceMethod.BULK,
+        note: String? = null
+    ) {
+        val distinct = pairs.distinct()
+        if (distinct.isEmpty()) return
+        val now = System.currentTimeMillis()
+        val device = deviceId()
+        val maxExisting = distinct.mapNotNull { (personUuid, gatheringUuid) ->
+            database.attendanceDao().getByPersonAndGathering(personUuid, gatheringUuid)
+                ?.versionMap?.get(device)
+        }.maxOrNull() ?: 0L
+        val batchCounter = settingsRepository.bumpLocalCounter(maxExisting)
+        database.withTransaction {
+            for ((personUuid, gatheringUuid) in distinct) {
+                if (database.gatheringDao().getByUuid(gatheringUuid) == null) continue
+                val existing = database.attendanceDao()
+                    .getByPersonAndGathering(personUuid, gatheringUuid)
+                val vector = VersionVector.encode(
+                    BatchVersioning.vectorFor(
+                        existing = existing?.versionMap ?: emptyMap(),
+                        device = device,
+                        counter = batchCounter
+                    )
+                )
+                database.attendanceDao().upsert(
+                    AttendanceRecord(
+                        uuid = existing?.uuid ?: SyncIds.attendanceUuid(personUuid, gatheringUuid),
+                        personUuid = personUuid,
+                        gatheringUuid = gatheringUuid,
+                        role = AttendanceRole.ATTENDEE.name,
+                        status = status.name,
+                        checkedInAt = if (status == AttendanceStatus.PRESENT) now else null,
+                        method = method.name,
+                        note = note ?: existing?.note,
+                        createdAt = existing?.createdAt ?: now,
+                        updatedAt = now,
+                        updatedByDevice = device,
+                        versionVector = vector,
+                        deletedAt = null
+                    )
+                )
+            }
+        }
+        markDirtyAndScheduleBackup()
+    }
+
+    /** Tombstones many rows in one transaction (Select mode "Unmark"). */
+    suspend fun unmarkAttendanceBulk(pairs: List<Pair<String, String>>) {
+        val distinct = pairs.distinct()
+        if (distinct.isEmpty()) return
+        val now = System.currentTimeMillis()
+        val device = deviceId()
+        database.withTransaction {
+            for ((personUuid, gatheringUuid) in distinct) {
+                val existing = database.attendanceDao()
+                    .getByPersonAndGathering(personUuid, gatheringUuid) ?: continue
+                if (existing.deletedAt != null) continue
+                val (vector, _) = bumpedVector(existing.versionMap)
+                database.attendanceDao().upsert(
+                    existing.copy(
+                        updatedAt = now,
+                        updatedByDevice = device,
+                        versionVector = vector,
+                        deletedAt = now
+                    )
+                )
+            }
+        }
+        markDirtyAndScheduleBackup()
+    }
+
+    /** Stores the free-form notes on a gathering (shown in Review & finish). */
+    suspend fun setGatheringNotes(gatheringUuid: String, notes: String) {
+        val existing = database.gatheringDao().getByUuid(gatheringUuid) ?: return
+        val clean = notes.trim()
+        if (existing.notes == clean) return
+        val now = System.currentTimeMillis()
+        val device = deviceId()
+        val (vector, _) = bumpedVector(existing.versionMap)
+        database.gatheringDao().upsert(
+            existing.copy(
+                notes = clean,
+                updatedAt = now,
+                updatedByDevice = device,
+                versionVector = vector
+            )
+        )
+        markDirtyAndScheduleBackup()
+    }
+
+    /** Stores the anonymous walk-in headcount for a gathering. */
+    suspend fun setWalkInCount(gatheringUuid: String, count: Int) {
+        val existing = database.gatheringDao().getByUuid(gatheringUuid) ?: return
+        val safe = count.coerceAtLeast(0)
+        if (existing.walkInCount == safe) return
+        val now = System.currentTimeMillis()
+        val device = deviceId()
+        val (vector, _) = bumpedVector(existing.versionMap)
+        database.gatheringDao().upsert(
+            existing.copy(
+                walkInCount = safe,
+                updatedAt = now,
+                updatedByDevice = device,
+                versionVector = vector
+            )
+        )
+        markDirtyAndScheduleBackup()
+    }
+
+    /**
+     * The row state before an action, so the session undo can put it back:
+     * a null [AttendanceSnapshot.before] means the row did not exist yet.
+     */
+    suspend fun snapshotAttendance(pairs: List<Pair<String, String>>): List<AttendanceSnapshot> =
+        pairs.distinct().map { (personUuid, gatheringUuid) ->
+            AttendanceSnapshot(
+                personUuid = personUuid,
+                gatheringUuid = gatheringUuid,
+                before = database.attendanceDao().getByPersonAndGathering(personUuid, gatheringUuid)
+            )
+        }
+
+    /** Snapshots every active mark in a gathering (before Clear attendance). */
+    suspend fun snapshotActiveGathering(gatheringUuid: String): List<AttendanceSnapshot> =
+        database.attendanceDao().getActiveForGathering(gatheringUuid).map {
+            AttendanceSnapshot(it.personUuid, it.gatheringUuid, it)
+        }
+
+    /**
+     * Session undo: puts rows back exactly as they were in [snapshots],
+     * keeping their old status, method, check-in time and note. Every
+     * restored row gets a fresh vector bump so the restore wins over the
+     * action being undone (a row that did not exist before is tombstoned).
+     */
+    suspend fun restoreAttendance(snapshots: List<AttendanceSnapshot>) {
+        if (snapshots.isEmpty()) return
+        val now = System.currentTimeMillis()
+        val device = deviceId()
+        database.withTransaction {
+            for (snap in snapshots) {
+                val existing = database.attendanceDao()
+                    .getByPersonAndGathering(snap.personUuid, snap.gatheringUuid)
+                val before = snap.before
+                val base = existing ?: before ?: continue
+                val (vector, _) = bumpedVector(
+                    existing?.versionMap ?: before?.versionMap ?: emptyMap()
+                )
+                val restored = if (before == null) {
+                    base.copy(
+                        updatedAt = now,
+                        updatedByDevice = device,
+                        versionVector = vector,
+                        deletedAt = now
+                    )
+                } else {
+                    before.copy(
+                        uuid = base.uuid,
+                        updatedAt = now,
+                        updatedByDevice = device,
+                        versionVector = vector
+                    )
+                }
+                database.attendanceDao().upsert(restored)
+            }
         }
         markDirtyAndScheduleBackup()
     }
@@ -686,6 +895,10 @@ class AppRepository(private val context: Context) {
                         personUuid = personUuid,
                         gatheringUuid = gatheringUuid,
                         role = AttendanceRole.ATTENDEE.name,
+                        status = AttendanceStatus.PRESENT.name,
+                        checkedInAt = now,
+                        method = AttendanceMethod.BULK.name,
+                        note = existing?.note,
                         createdAt = existing?.createdAt ?: now,
                         updatedAt = now,
                         updatedByDevice = device,
@@ -715,7 +928,8 @@ class AppRepository(private val context: Context) {
                 tokenFound = tokenRow != null,
                 personFound = person != null,
                 personInactive = person != null && (person.isArchived || person.deletedAt != null),
-                alreadyMarkedActive = existing != null && existing.deletedAt == null
+                // An excused member who shows up at the door is present now.
+                alreadyMarkedActive = existing?.isPresent == true
             )
             if (status == QrScanStatus.PRESENT && person != null) {
                 val now = System.currentTimeMillis()
@@ -727,6 +941,10 @@ class AppRepository(private val context: Context) {
                         personUuid = person.uuid,
                         gatheringUuid = gatheringUuid,
                         role = AttendanceRole.ATTENDEE.name,
+                        status = AttendanceStatus.PRESENT.name,
+                        checkedInAt = now,
+                        method = AttendanceMethod.QR.name,
+                        note = existing?.note,
                         createdAt = existing?.createdAt ?: now,
                         updatedAt = now,
                         updatedByDevice = device,
@@ -821,8 +1039,15 @@ class AppRepository(private val context: Context) {
                     )
                     val res = VersionMerge.decide(existingMeta, rowMeta, same, now)
                     val winnerDeleted = if (res.chooseIncoming) row.deletedAt else existing.deletedAt
+                    // Attendance 2.0: the winning row also brings its status,
+                    // method, check-in time and note along.
+                    val winner = if (res.chooseIncoming) row else existing
                     database.attendanceDao().upsert(
                         existing.copy(
+                            status = winner.status,
+                            checkedInAt = winner.checkedInAt,
+                            method = winner.method,
+                            note = winner.note,
                             deletedAt = winnerDeleted,
                             updatedAt = now,
                             updatedByDevice = device,
@@ -1190,7 +1415,10 @@ class AppRepository(private val context: Context) {
         val people = database.personDao().getAllOnce().filter { person ->
             person.deletedAt == null && (includeGuests || !person.isGuest)
         }
+        // Only PRESENT marks count as attendance: excused rows are active but
+        // never present, so every existing report keeps its old meaning.
         val legacy = database.attendanceDao().getActiveOnce()
+            .filter { it.isPresent }
             .mapNotNull { record ->
                 val gathering = gatherings[record.gatheringUuid] ?: return@mapNotNull null
                 LegacyAttendance(
@@ -1301,8 +1529,9 @@ class AppRepository(private val context: Context) {
         val location = database.locationDao().getByUuid(gathering.locationUuid)
         val type = database.gatheringTypeDao().getByUuid(gathering.typeUuid)
         val people = database.personDao().getAllOnce().filter { it.deletedAt == null }.associateBy { it.uuid }
+        // Only PRESENT marks are listed; excused rows are active but not attendees.
         val records = database.attendanceDao().getActiveOnce()
-            .filter { it.gatheringUuid == gatheringUuid }
+            .filter { it.isPresent && it.gatheringUuid == gatheringUuid }
             .mapNotNull { record -> people[record.personUuid]?.let { it to record } }
             .sortedWith(compareBy({ it.first.name.lowercase() }))
         val rows = records.mapIndexed { index, (person, _) ->

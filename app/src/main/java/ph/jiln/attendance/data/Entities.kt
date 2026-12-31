@@ -72,6 +72,36 @@ enum class AttendanceRole {
     }
 }
 
+/**
+ * Attendance 2.0 (schema v4): PRESENT counts as attended; EXCUSED means the
+ * member told us in advance they could not come, so the Sunday is neither
+ * attended nor a miss. Unknown values decode as PRESENT (old rows and old
+ * backups stay exactly as they were).
+ */
+enum class AttendanceStatus(val label: String) {
+    PRESENT("Present"),
+    EXCUSED("Excused");
+
+    companion object {
+        fun fromName(name: String?): AttendanceStatus =
+            entries.firstOrNull { it.name.equals(name?.trim(), ignoreCase = true) } ?: PRESENT
+    }
+}
+
+/** How an attendance mark was made. Recorded for history and reports only. */
+enum class AttendanceMethod(val label: String) {
+    MANUAL("Manual"),
+    QR("QR scan"),
+    BULK("Mark all"),
+    IMPORT("Import"),
+    KIOSK("Kiosk");
+
+    companion object {
+        fun fromName(name: String?): AttendanceMethod =
+            entries.firstOrNull { it.name.equals(name?.trim(), ignoreCase = true) } ?: MANUAL
+    }
+}
+
 // ---------------------------------------------------------------------------
 // v3 schema. Scoped to the first Sunday service at Main Church for Phase 1;
 // locations/types/roles are seeded or defaulted so later phases can use them.
@@ -277,6 +307,8 @@ data class Gathering(
     val timeMinutes: Int? = null,
     val title: String,
     val notes: String = "",
+    /** Anonymous visitors and children counted at the door without a person record. */
+    val walkInCount: Int = 0,
     val createdAt: Long = System.currentTimeMillis(),
     val updatedAt: Long = System.currentTimeMillis(),
     val updatedByDevice: String = LEGACY_DEVICE_ID,
@@ -333,6 +365,11 @@ data class AttendanceRecord(
     val personUuid: String,
     val gatheringUuid: String,
     val role: String = AttendanceRole.ATTENDEE.name,
+    val status: String = AttendanceStatus.PRESENT.name,
+    /** When the person checked in at the door or was marked; null on old rows. */
+    val checkedInAt: Long? = null,
+    val method: String = AttendanceMethod.MANUAL.name,
+    val note: String? = null,
     val createdAt: Long = System.currentTimeMillis(),
     val updatedAt: Long = System.currentTimeMillis(),
     val updatedByDevice: String = LEGACY_DEVICE_ID,
@@ -340,7 +377,13 @@ data class AttendanceRecord(
     val deletedAt: Long? = null
 ) {
     val roleEnum: AttendanceRole get() = AttendanceRole.fromName(role)
+    val statusEnum: AttendanceStatus get() = AttendanceStatus.fromName(status)
+    val methodEnum: AttendanceMethod get() = AttendanceMethod.fromName(method)
     val isDeleted: Boolean get() = deletedAt != null
+    /** Active and counted as attended. */
+    val isPresent: Boolean get() = deletedAt == null && statusEnum == AttendanceStatus.PRESENT
+    /** Active and excused: neither present nor absent. */
+    val isExcused: Boolean get() = deletedAt == null && statusEnum == AttendanceStatus.EXCUSED
     val versionMap: Map<String, Long> get() = VersionVector.decode(versionVector)
 }
 
@@ -581,7 +624,7 @@ interface ReportPresetDao {
         AttendanceRecord::class,
         ReportPreset::class
     ],
-    version = 3,
+    version = 4,
     exportSchema = true
 )
 abstract class JilnDatabase : RoomDatabase() {
@@ -628,6 +671,22 @@ abstract class JilnDatabase : RoomDatabase() {
                 migrateMembersAndTokens(db, now)
                 migrateAttendance(db, now)
                 db.execSQL("DROP TABLE IF EXISTS members")
+            }
+        }
+
+        /**
+         * v3 → v4 (Attendance 2.0). Every new column is optional or has a
+         * default that reproduces the old behaviour: existing rows become
+         * manual PRESENT marks and gatherings have zero walk-ins, so old
+         * backups and reports read exactly as before.
+         */
+        val MIGRATION_3_4: Migration = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `attendance` ADD COLUMN `status` TEXT NOT NULL DEFAULT 'PRESENT'")
+                db.execSQL("ALTER TABLE `attendance` ADD COLUMN `checkedInAt` INTEGER")
+                db.execSQL("ALTER TABLE `attendance` ADD COLUMN `method` TEXT NOT NULL DEFAULT 'MANUAL'")
+                db.execSQL("ALTER TABLE `attendance` ADD COLUMN `note` TEXT")
+                db.execSQL("ALTER TABLE `gatherings` ADD COLUMN `walkInCount` INTEGER NOT NULL DEFAULT 0")
             }
         }
 

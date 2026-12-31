@@ -114,6 +114,7 @@ internal object BackupJson {
             obj.put("timeMinutes", g.timeMinutes ?: JSONObject.NULL)
             obj.put("title", g.title)
             obj.put("notes", g.notes)
+            obj.put("walkInCount", g.walkInCount)
             obj.put("createdAt", g.createdAt)
             obj.put("updatedAt", g.updatedAt)
             obj.put("updatedByDevice", g.updatedByDevice)
@@ -130,6 +131,10 @@ internal object BackupJson {
             obj.put("personUuid", a.personUuid)
             obj.put("gatheringUuid", a.gatheringUuid)
             obj.put("role", a.roleEnum.name)
+            obj.put("status", a.statusEnum.name)
+            obj.put("checkedInAt", a.checkedInAt ?: JSONObject.NULL)
+            obj.put("method", a.methodEnum.name)
+            obj.put("note", a.note ?: JSONObject.NULL)
             obj.put("createdAt", a.createdAt)
             obj.put("updatedAt", a.updatedAt)
             obj.put("updatedByDevice", a.updatedByDevice)
@@ -318,6 +323,7 @@ internal object BackupJson {
                 timeMinutes = if (obj.isNull("timeMinutes")) null else obj.optInt("timeMinutes"),
                 title = obj.optString("title", "Sunday Service").trim().ifBlank { "Sunday Service" },
                 notes = obj.optString("notes", ""),
+                walkInCount = obj.optInt("walkInCount", 0).coerceAtLeast(0),
                 createdAt = obj.optLong("createdAt", now),
                 updatedAt = obj.optLong("updatedAt", now),
                 updatedByDevice = obj.optString("updatedByDevice", LEGACY_DEVICE_ID),
@@ -339,6 +345,10 @@ internal object BackupJson {
                 personUuid = personUuid,
                 gatheringUuid = gatheringUuid,
                 role = AttendanceRole.fromName(obj.optString("role", "ATTENDEE")).name,
+                status = AttendanceStatus.fromName(obj.optString("status", "PRESENT")).name,
+                checkedInAt = optLongOrNull(obj, "checkedInAt"),
+                method = AttendanceMethod.fromName(obj.optString("method", "MANUAL")).name,
+                note = if (obj.isNull("note")) null else obj.optString("note").ifBlank { null },
                 createdAt = obj.optLong("createdAt", now),
                 updatedAt = obj.optLong("updatedAt", now),
                 updatedByDevice = obj.optString("updatedByDevice", LEGACY_DEVICE_ID),

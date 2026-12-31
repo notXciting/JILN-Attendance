@@ -15,6 +15,9 @@ import ph.jiln.attendance.data.AppRepository
 import ph.jiln.attendance.data.AppSettings
 import ph.jiln.attendance.data.BackupFrequency
 import ph.jiln.attendance.data.AttendanceRecord
+import ph.jiln.attendance.data.AttendanceSession
+import ph.jiln.attendance.data.AttendanceSnapshot
+import ph.jiln.attendance.data.AttendanceStatus
 import ph.jiln.attendance.data.BackupFileInfo
 import ph.jiln.attendance.data.BackupSummary
 import ph.jiln.attendance.data.Person
@@ -63,6 +66,12 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     private val _busy = MutableStateFlow(false)
     val busy: StateFlow<Boolean> = _busy
+
+    // Attendance 2.0 session undo: one entry per marking action, newest last.
+    // Each entry keeps the row state before the action so Undo can put it back.
+    private val attendanceUndoStack = ArrayDeque<Pair<String, List<AttendanceSnapshot>>>()
+    private val _attendanceUndoCount = MutableStateFlow(0)
+    val attendanceUndoCount: StateFlow<Int> = _attendanceUndoCount
 
     // One-shot notice: a restored encrypted backup's password was kept on this
     // phone (there was none before). AppRoot shows the dialog with OK /
@@ -524,27 +533,137 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    private fun pushAttendanceUndo(label: String, snapshots: List<AttendanceSnapshot>) {
+        if (snapshots.isEmpty()) return
+        attendanceUndoStack.addLast(label to snapshots)
+        while (attendanceUndoStack.size > 30) attendanceUndoStack.removeFirst()
+        _attendanceUndoCount.value = attendanceUndoStack.size
+    }
+
+    private suspend fun snapshotAttendance(pairs: List<Pair<String, String>>): List<AttendanceSnapshot> =
+        runCatching { repository.snapshotAttendance(pairs) }.getOrDefault(emptyList())
+
     fun setAttendance(
         personUuid: String,
         gatheringUuid: String,
         present: Boolean
     ) {
         viewModelScope.launch {
-            repository.setAttendanceInGathering(personUuid, gatheringUuid, present)
+            val snapshots = snapshotAttendance(listOf(personUuid to gatheringUuid))
+            runCatching { repository.setAttendanceInGathering(personUuid, gatheringUuid, present) }
+                .onSuccess {
+                    val before = snapshots.firstOrNull()?.before
+                    val changed = if (present) before?.isPresent != true else before?.deletedAt == null
+                    if (changed) {
+                        pushAttendanceUndo(
+                            AttendanceSession.undoLabel(1, if (present) AttendanceStatus.PRESENT else null),
+                            snapshots
+                        )
+                    }
+                }
+        }
+    }
+
+    /**
+     * Marks one person PRESENT or EXCUSED in a gathering, or unmarks them
+     * when [status] is null (row quick sheet). One undo step per call.
+     */
+    fun markAttendance(
+        personUuid: String,
+        gatheringUuid: String,
+        status: AttendanceStatus?,
+        note: String? = null
+    ) {
+        viewModelScope.launch {
+            val snapshots = snapshotAttendance(listOf(personUuid to gatheringUuid))
+            runCatching {
+                if (status == null) repository.unmarkAttendance(personUuid, gatheringUuid)
+                else repository.setAttendanceStatus(personUuid, gatheringUuid, status, note = note)
+            }.onSuccess {
+                val before = snapshots.firstOrNull()?.before
+                val cleanNote = note?.trim()?.ifBlank { null }
+                val changed = when (status) {
+                    null -> before != null && before.deletedAt == null
+                    else -> before?.deletedAt != null || before?.statusEnum != status ||
+                        (note != null && cleanNote != before?.note)
+                }
+                if (changed) pushAttendanceUndo(AttendanceSession.undoLabel(1, status), snapshots)
+            }
+        }
+    }
+
+    /**
+     * Marks many rows PRESENT/EXCUSED (or unmarks them when [status] is null)
+     * as one undoable step; used by Select mode and Mark visible.
+     */
+    fun markAttendanceBulk(
+        pairs: List<Pair<String, String>>,
+        status: AttendanceStatus?,
+        note: String? = null
+    ) {
+        val distinct = pairs.distinct()
+        if (distinct.isEmpty()) return
+        viewModelScope.launch {
+            val snapshots = snapshotAttendance(distinct)
+            runCatching {
+                if (status == null) repository.unmarkAttendanceBulk(distinct)
+                else repository.setAttendanceStatusBulk(distinct, status, note = note)
+            }.onSuccess {
+                pushAttendanceUndo(AttendanceSession.undoLabel(distinct.size, status), snapshots)
+                showMessage(AttendanceSession.bulkConfirmation(distinct.size, status))
+            }
+        }
+    }
+
+    /** Undoes the most recent attendance action (multi-level, newest first). */
+    fun undoAttendance() {
+        val entry = attendanceUndoStack.removeLastOrNull() ?: return
+        _attendanceUndoCount.value = attendanceUndoStack.size
+        viewModelScope.launch {
+            runCatching { repository.restoreAttendance(entry.second) }
+                .onSuccess { showMessage("Undone: ${entry.first}") }
+                .onFailure { showMessage("Could not undo.") }
         }
     }
 
     fun markAllInGathering(personUuids: List<String>, gatheringUuid: String) {
         viewModelScope.launch {
-            repository.markAllPresentInGathering(personUuids, gatheringUuid)
-            showMessage("Everyone marked present.")
+            val pairs = personUuids.map { it to gatheringUuid }
+            val snapshots = snapshotAttendance(pairs)
+            runCatching { repository.markAllPresentInGathering(personUuids, gatheringUuid) }
+                .onSuccess {
+                    pushAttendanceUndo(
+                        AttendanceSession.undoLabel(personUuids.size, AttendanceStatus.PRESENT),
+                        snapshots
+                    )
+                    showMessage("Everyone marked present.")
+                }
         }
     }
 
     fun clearGathering(gatheringUuid: String) {
         viewModelScope.launch {
-            repository.clearGathering(gatheringUuid)
-            showMessage("Attendance cleared for this gathering.")
+            val snapshots = runCatching { repository.snapshotActiveGathering(gatheringUuid) }
+                .getOrDefault(emptyList())
+            runCatching { repository.clearGathering(gatheringUuid) }
+                .onSuccess {
+                    pushAttendanceUndo("cleared gathering", snapshots)
+                    showMessage("Attendance cleared for this gathering.")
+                }
+        }
+    }
+
+    /** Anonymous walk-in headcount on a gathering (Review & finish stepper). */
+    fun setWalkInCount(gatheringUuid: String, count: Int) {
+        viewModelScope.launch {
+            runCatching { repository.setWalkInCount(gatheringUuid, count) }
+        }
+    }
+
+    /** Free-form gathering notes from Review & finish. */
+    fun setGatheringNotes(gatheringUuid: String, notes: String) {
+        viewModelScope.launch {
+            runCatching { repository.setGatheringNotes(gatheringUuid, notes) }
         }
     }
 

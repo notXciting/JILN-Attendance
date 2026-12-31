@@ -425,7 +425,7 @@ fun GatheringsScreen(
                     val locName = locationByUuid[g.locationUuid]?.name ?: "Location"
                     val typeName = typeByUuid[g.typeUuid]?.name ?: "Gathering"
                     val attendeeCount = attendance.count {
-                        it.gatheringUuid == g.uuid && it.deletedAt == null
+                        it.gatheringUuid == g.uuid && it.isPresent
                     }
                     Row(
                         modifier = Modifier.fillMaxWidth()
