@@ -153,5 +153,30 @@ class MigrationTest {
         assertNull(queryOne("SELECT deletedAt FROM people WHERE name='Ana Reyes'"))
         assertTrue(db.isOpen)
         db.close()
+
+        // ---- 3 â†’ 4 (Attendance 2.0: status, checkedInAt, method, note, walk-ins) ----
+        db = helper.runMigrationsAndValidate(testDb, 4, true, JilnDatabase.MIGRATION_3_4)
+        // Old marks read as present and manual, with no note yet.
+        assertEquals(
+            9,
+            queryOne("SELECT COUNT(*) FROM attendance WHERE status='PRESENT' AND method='MANUAL'")!!.toInt()
+        )
+        assertNull(queryOne("SELECT checkedInAt FROM attendance LIMIT 1"))
+        assertNull(queryOne("SELECT note FROM attendance LIMIT 1"))
+        assertEquals("0", queryOne("SELECT walkInCount FROM gatherings LIMIT 1"))
+        db.close()
+
+        // ---- 4 â†’ 5 (Scanner 2.0: card expiry and purpose) ----
+        db = helper.runMigrationsAndValidate(testDb, 5, true, JilnDatabase.MIGRATION_4_5)
+        // Every card printed before 5.0 keeps working: no expiry, no purpose.
+        assertEquals(
+            1,
+            queryOne(
+                "SELECT COUNT(*) FROM person_qr_tokens WHERE token='$qrToken' " +
+                    "AND expiresAt IS NULL AND purpose IS NULL AND deletedAt IS NULL"
+            )!!.toInt()
+        )
+        assertTrue(db.isOpen)
+        db.close()
     }
 }

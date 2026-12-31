@@ -504,6 +504,15 @@ fun AppRoot(
                             viewModel = viewModel,
                             gatheringUuid = route.gatheringUuid,
                             gatheringTitle = route.gatheringTitle,
+                            onNewVisitor = {
+                                push(
+                                    Route.AddMember(
+                                        presetProfile = ph.jiln.attendance.data.Profile.FT.code,
+                                        presentGatheringUuid = route.gatheringUuid,
+                                        createGuest = true
+                                    )
+                                )
+                            },
                             onBack = { pop() }
                         )
                         is Route.QrCardsPreview -> QrCardsPreviewScreen(

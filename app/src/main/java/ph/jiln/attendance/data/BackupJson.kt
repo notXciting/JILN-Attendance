@@ -100,6 +100,8 @@ internal object BackupJson {
             obj.put("updatedByDevice", t.updatedByDevice)
             obj.put("versionVector", vectorJson(t.versionMap))
             t.deletedAt?.let { obj.put("deletedAt", it) } ?: obj.put("deletedAt", JSONObject.NULL)
+            t.expiresAt?.let { obj.put("expiresAt", it) }
+            t.purpose?.let { obj.put("purpose", it) }
             tokenArray.put(obj)
         }
         root.put("qrTokens", tokenArray)
@@ -303,7 +305,9 @@ internal object BackupJson {
                 updatedAt = obj.optLong("updatedAt", now),
                 updatedByDevice = obj.optString("updatedByDevice", LEGACY_DEVICE_ID),
                 versionVector = VersionVector.encode(parseVector(obj)),
-                deletedAt = optLongOrNull(obj, "deletedAt")
+                deletedAt = optLongOrNull(obj, "deletedAt"),
+                expiresAt = optLongOrNull(obj, "expiresAt"),
+                purpose = if (obj.isNull("purpose")) null else obj.optString("purpose").ifBlank { null }
             )
         }
 

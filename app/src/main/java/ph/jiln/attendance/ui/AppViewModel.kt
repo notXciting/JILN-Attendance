@@ -931,4 +931,57 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             runCatching { repository.settingsRepository.setCareAbsentThreshold(count) }
         }
     }
+
+    // ---------- Door scanner (Scanner 2.0) ----------
+
+    fun setDoorSound(enabled: Boolean) {
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching { repository.settingsRepository.setDoorSound(enabled) }
+        }
+    }
+
+    fun setDoorHaptics(enabled: Boolean) {
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching { repository.settingsRepository.setDoorHaptics(enabled) }
+        }
+    }
+
+    fun setDoorTorch(enabled: Boolean) {
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching { repository.settingsRepository.setDoorTorch(enabled) }
+        }
+    }
+
+    /** Undoes one door scan (the mark that scan wrote). [onDone] gets true when removed. */
+    fun undoDoorScan(
+        personUuid: String,
+        gatheringUuid: String,
+        checkedInAt: Long,
+        onDone: (Boolean) -> Unit
+    ) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val removed = runCatching {
+                repository.undoQrCheckIn(personUuid, gatheringUuid, checkedInAt)
+            }.getOrDefault(false)
+            withContext(Dispatchers.Main) { onDone(removed) }
+        }
+    }
+
+    /** Retires every active card and reissues one fresh primary card per active member. */
+    fun retireAndReissueQrCards(onDone: (ph.jiln.attendance.data.QrReissueSummary?) -> Unit) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val summary = runCatching { repository.retireAndReissueAllQrTokens() }.getOrNull()
+            withContext(Dispatchers.Main) {
+                showMessage(
+                    if (summary != null) {
+                        "New cards issued for ${summary.membersReissued} members. " +
+                            "${summary.cardsInvalidated} old cards no longer work."
+                    } else {
+                        "Could not reissue cards. Please try again."
+                    }
+                )
+                onDone(summary)
+            }
+        }
+    }
 }

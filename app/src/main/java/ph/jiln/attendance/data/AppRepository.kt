@@ -46,13 +46,21 @@ enum class QrScanStatus {
     /** Token belongs to an archived person; not marked. */
     INACTIVE,
 
+    /** Token has passed its expiry time; not marked. */
+    EXPIRED,
+
     /** Token not recognized (unknown, retired by regeneration, or not a JILN code). */
     UNKNOWN
 }
 
 data class QrScanResult(
     val status: QrScanStatus,
-    val memberName: String? = null
+    val memberName: String? = null,
+    val personUuid: String? = null,
+    /** When this scan marked present, or the original check-in time if already present. */
+    val checkedInAt: Long? = null,
+    /** QR or MANUAL when present / already present, otherwise null. */
+    val method: String? = null
 )
 
 /** Outcome of checking an old card's QR before importing it into a member. */
@@ -90,7 +98,8 @@ class AppRepository(private val context: Context) {
         ).addMigrations(
             JilnDatabase.MIGRATION_1_2,
             JilnDatabase.MIGRATION_2_3,
-            JilnDatabase.MIGRATION_3_4
+            JilnDatabase.MIGRATION_3_4,
+            JilnDatabase.MIGRATION_4_5
         )
             .build()
     }
@@ -925,15 +934,21 @@ class AppRepository(private val context: Context) {
             val existing = person?.let {
                 database.attendanceDao().getByPersonAndGathering(it.uuid, gatheringUuid)
             }
+            val now = System.currentTimeMillis()
             val status = QrCheckIn.decide(
                 tokenFound = tokenRow != null,
                 personFound = person != null,
                 personInactive = person != null && (person.isArchived || person.deletedAt != null),
                 // An excused member who shows up at the door is present now.
-                alreadyMarkedActive = existing?.isPresent == true
+                alreadyMarkedActive = existing?.isPresent == true,
+                tokenExpired = QrCheckIn.isExpired(tokenRow?.expiresAt, now)
             )
+            val checkedInAt = when (status) {
+                QrScanStatus.PRESENT -> now
+                QrScanStatus.ALREADY_PRESENT -> existing?.checkedInAt ?: existing?.updatedAt
+                else -> null
+            }
             if (status == QrScanStatus.PRESENT && person != null) {
-                val now = System.currentTimeMillis()
                 val device = deviceId()
                 val (vector, _) = bumpedVector(existing?.versionMap ?: emptyMap())
                 database.attendanceDao().upsert(
@@ -954,10 +969,91 @@ class AppRepository(private val context: Context) {
                     )
                 )
             }
-            QrScanResult(status, person?.name)
+            QrScanResult(
+                status = status,
+                memberName = person?.name,
+                personUuid = person?.uuid,
+                checkedInAt = checkedInAt,
+                method = when (status) {
+                    QrScanStatus.PRESENT -> AttendanceMethod.QR.name
+                    QrScanStatus.ALREADY_PRESENT -> existing?.method
+                    else -> null
+                }
+            )
         }.also { result ->
             if (result.status == QrScanStatus.PRESENT) markDirtyAndScheduleBackup()
         }
+    }
+
+    /**
+     * Undoes one door scan: removes the attendance mark only when it is still
+     * the QR check-in that scan wrote (same method and time). A mark changed
+     * later, or made by hand, is left alone. Returns true when removed.
+     */
+    suspend fun undoQrCheckIn(personUuid: String, gatheringUuid: String, checkedInAt: Long): Boolean {
+        val removed = database.withTransaction {
+            val existing = database.attendanceDao()
+                .getByPersonAndGathering(personUuid, gatheringUuid) ?: return@withTransaction false
+            if (existing.deletedAt != null) return@withTransaction false
+            if (existing.method != AttendanceMethod.QR.name || existing.checkedInAt != checkedInAt) {
+                return@withTransaction false
+            }
+            database.attendanceDao().deleteByUuid(existing.uuid)
+            true
+        }
+        if (removed) markDirtyAndScheduleBackup()
+        return removed
+    }
+
+    /**
+     * Emergency action: every active card token is retired and each active
+     * member gets one fresh primary token, so every card printed before now
+     * stops working. Archived or deleted people are not reissued. Returns how
+     * many members got a new card and how many old cards were invalidated.
+     */
+    suspend fun retireAndReissueAllQrTokens(): QrReissueSummary {
+        awaitStartupNormalization()
+        val now = System.currentTimeMillis()
+        val device = deviceId()
+        var reissued = 0
+        var invalidated = 0
+        database.withTransaction {
+            for (row in database.personQrTokenDao().getActiveOnce()) {
+                val (vector, _) = bumpedVector(row.versionMap)
+                database.personQrTokenDao().insert(
+                    row.copy(
+                        isPrimary = false,
+                        deletedAt = now,
+                        updatedAt = now,
+                        updatedByDevice = device,
+                        versionVector = vector
+                    )
+                )
+                invalidated++
+            }
+            val activePeople = database.personDao().getActiveOnce()
+                .filter { !it.isArchived && it.deletedAt == null }
+            for (person in activePeople) {
+                val (vector, _) = bumpedVector(person.versionMap)
+                database.personQrTokenDao().insert(
+                    PersonQrToken(
+                        token = QrTokens.generate(),
+                        personUuid = person.uuid,
+                        isPrimary = true,
+                        createdAt = now,
+                        updatedAt = now,
+                        updatedByDevice = device,
+                        versionVector = vector
+                    )
+                )
+                database.personDao().update(
+                    person.copy(updatedAt = now, updatedByDevice = device, versionVector = vector)
+                )
+                reissued++
+            }
+        }
+        markDirtyAndScheduleBackup()
+        return QrReissueSummary(membersReissued = reissued, cardsInvalidated = invalidated)
     }
 
     suspend fun clearDate(dateEpochDay: Long) {

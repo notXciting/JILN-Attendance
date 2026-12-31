@@ -11,11 +11,17 @@ object QrCheckIn {
         tokenFound: Boolean,
         personFound: Boolean,
         personInactive: Boolean,
-        alreadyMarkedActive: Boolean
+        alreadyMarkedActive: Boolean,
+        tokenExpired: Boolean = false
     ): QrScanStatus = when {
         !tokenFound || !personFound -> QrScanStatus.UNKNOWN
         personInactive -> QrScanStatus.INACTIVE
+        tokenExpired -> QrScanStatus.EXPIRED
         alreadyMarkedActive -> QrScanStatus.ALREADY_PRESENT
         else -> QrScanStatus.PRESENT
     }
+
+    /** A card stops working at [expiresAt] (epoch millis); null never expires. */
+    fun isExpired(expiresAt: Long?, nowMs: Long): Boolean =
+        expiresAt != null && expiresAt <= nowMs
 }

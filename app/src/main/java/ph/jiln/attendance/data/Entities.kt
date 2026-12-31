@@ -267,7 +267,11 @@ data class PersonQrToken(
     val updatedAt: Long = System.currentTimeMillis(),
     val updatedByDevice: String = LEGACY_DEVICE_ID,
     val versionVector: String = "",
-    val deletedAt: Long? = null
+    val deletedAt: Long? = null,
+    /** Epoch millis after which the card stops working; null = never expires. */
+    val expiresAt: Long? = null,
+    /** Optional label such as "ID card", "Sticker" or "Temporary pass". */
+    val purpose: String? = null
 ) {
     val versionMap: Map<String, Long> get() = VersionVector.decode(versionVector)
     val isDeleted: Boolean get() = deletedAt != null
@@ -624,7 +628,7 @@ interface ReportPresetDao {
         AttendanceRecord::class,
         ReportPreset::class
     ],
-    version = 4,
+    version = 5,
     exportSchema = true
 )
 abstract class JilnDatabase : RoomDatabase() {
@@ -687,6 +691,18 @@ abstract class JilnDatabase : RoomDatabase() {
                 db.execSQL("ALTER TABLE `attendance` ADD COLUMN `method` TEXT NOT NULL DEFAULT 'MANUAL'")
                 db.execSQL("ALTER TABLE `attendance` ADD COLUMN `note` TEXT")
                 db.execSQL("ALTER TABLE `gatherings` ADD COLUMN `walkInCount` INTEGER NOT NULL DEFAULT 0")
+            }
+        }
+
+        /**
+         * v4 -> v5 (Scanner 2.0). Cards gain an optional expiry time and
+         * purpose label. Both start NULL: every card printed before 5.0 keeps
+         * working exactly as it did.
+         */
+        val MIGRATION_4_5: Migration = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `person_qr_tokens` ADD COLUMN `expiresAt` INTEGER")
+                db.execSQL("ALTER TABLE `person_qr_tokens` ADD COLUMN `purpose` TEXT")
             }
         }
 

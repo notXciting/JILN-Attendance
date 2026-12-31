@@ -36,6 +36,7 @@ import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.People
 import androidx.compose.material.icons.filled.Place
+import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Restore
 import androidx.compose.material3.Button
@@ -106,6 +107,7 @@ fun SettingsScreen(
     var showRename by remember { mutableStateOf(false) }
     var renameText by remember { mutableStateOf("") }
     var renameError by remember { mutableStateOf<String?>(null) }
+    var showReissueCards by remember { mutableStateOf(false) }
 
     fun loadDuplicates() {
         viewModel.loadDuplicateCandidates { list ->
@@ -190,6 +192,67 @@ fun SettingsScreen(
                 title = "Possible duplicates",
                 subtitle = "Combine people with the same name or phone",
                 onClick = { loadDuplicates() }
+            )
+        }
+
+        // ---- Door scanner (Scanner 2.0) ---------------------------------------
+        SectionLabel("Door scanner", Modifier.padding(start = 4.dp, top = 6.dp))
+        JilnCard {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Sound on check-in", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
+                    Text(
+                        "Beep when a card is scanned. Inactive, expired or unknown cards get a different tone.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Switch(
+                    checked = settings.doorSound,
+                    onCheckedChange = { viewModel.setDoorSound(it) },
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
+                        checkedTrackColor = MaterialTheme.colorScheme.primary
+                    )
+                )
+            }
+            Spacer(Modifier.height(10.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Vibrate on check-in", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
+                    Text(
+                        "A short vibration for each scan, so the door works in a noisy hall.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Switch(
+                    checked = settings.doorHaptics,
+                    onCheckedChange = { viewModel.setDoorHaptics(it) },
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
+                        checkedTrackColor = MaterialTheme.colorScheme.primary
+                    )
+                )
+            }
+            Spacer(Modifier.height(8.dp))
+            Text(
+                "The scanner keeps the screen awake and remembers whether the torch was on.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Spacer(Modifier.height(12.dp))
+            JilnSecondaryButton(
+                text = "Retire and reissue all cards",
+                icon = Icons.Filled.QrCodeScanner,
+                onClick = { showReissueCards = true },
+                modifier = Modifier.fillMaxWidth()
+            )
+            Spacer(Modifier.height(6.dp))
+            Text(
+                "Emergency action: every printed QR card and sticker stops working, and each active member gets a new card to print.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
 
@@ -505,6 +568,29 @@ fun SettingsScreen(
             },
             dismissButton = {
                 TextButton(onClick = { showRename = false }) { Text("Cancel") }
+            }
+        )
+    }
+
+    if (showReissueCards) {
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { showReissueCards = false },
+            title = { Text("Retire and reissue all cards?", color = MaterialTheme.colorScheme.primary) },
+            text = {
+                Text(
+                    "Every printed QR card and sticker stops working right away. " +
+                        "Each active member gets a new card that you print again. " +
+                        "Use this only if the old cards were lost or misused."
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    showReissueCards = false
+                    viewModel.retireAndReissueQrCards { refreshTick++ }
+                }) { Text("Reissue all cards", fontWeight = FontWeight.Bold) }
+            },
+            dismissButton = {
+                TextButton(onClick = { showReissueCards = false }) { Text("Cancel") }
             }
         )
     }

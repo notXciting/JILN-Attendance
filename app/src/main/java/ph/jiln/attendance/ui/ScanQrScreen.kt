@@ -21,6 +21,7 @@ import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
@@ -38,9 +39,12 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Cameraswitch
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.FlashOff
 import androidx.compose.material.icons.filled.FlashOn
+import androidx.compose.material.icons.filled.PersonAdd
+import androidx.compose.material.icons.filled.Undo
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -48,12 +52,12 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -79,10 +83,14 @@ import com.google.mlkit.vision.barcode.BarcodeScannerOptions
 import com.google.mlkit.vision.barcode.BarcodeScanning
 import com.google.mlkit.vision.barcode.common.Barcode
 import com.google.mlkit.vision.common.InputImage
+import ph.jiln.attendance.data.AppSettings
 import ph.jiln.attendance.data.DateUtils
+import ph.jiln.attendance.data.DecodedQr
+import ph.jiln.attendance.data.DoorLog
+import ph.jiln.attendance.data.QrScanEngine
 import ph.jiln.attendance.data.QrScanResult
 import ph.jiln.attendance.data.QrScanStatus
-import ph.jiln.attendance.data.QrTokens
+import ph.jiln.attendance.data.ScanGate
 import java.util.concurrent.Executors
 
 private data class ScanBanner(
@@ -91,27 +99,33 @@ private data class ScanBanner(
     val message: String
 )
 
-private const val RESCAN_DEBOUNCE_MS = 2_500L
-
 /**
- * Full-screen door scanner. Each recognized JILN QR code marks that person
- * present for [gatheringUuid] (never toggles off), beeps/vibrates, and shows
- * a brief result banner. The same code rescanned within a few seconds is
- * ignored so a held-up card does not spam; a later rescan correctly reports
- * "Already present". People without a card keep using manual search.
- * [gatheringTitle] is shown in the header/banners; falls back to the date.
+ * Full-screen door scanner (Scanner 2.0). Continuous checking-in: every
+ * recognized JILN card marks that person present for [gatheringUuid] (never
+ * toggles off) and is added to the "Checked in" list with its time. The same
+ * card held in front of the lens is debounced by [ScanGate]; a later rescan
+ * calmly reports "Already present · 10:42 AM" and changes nothing. The last
+ * scan that marked someone present can be undone. [gatheringTitle] is shown
+ * in the header/banners; falls back to the date. "New here" opens the fast
+ * visitor form for this gathering. People without a card keep using manual
+ * search.
  */
 @Composable
 fun ScanQrScreen(
     viewModel: AppViewModel,
     gatheringUuid: String,
     gatheringTitle: String? = null,
+    onNewVisitor: () -> Unit = {},
     onBack: () -> Unit
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val view = LocalView.current
     val gatherings by viewModel.gatherings.collectAsState()
+    val settingsOrNull by viewModel.settings.collectAsState()
+    val settings = settingsOrNull ?: AppSettings()
+    val soundOn = settings.doorSound
+    val hapticsOn = settings.doorHaptics
     val gathering = gatherings.firstOrNull { it.uuid == gatheringUuid }
     val targetDate = gathering?.let { DateUtils.fromEpochDay(it.dateEpochDay) }
     val headerLabel = gatheringTitle
@@ -144,6 +158,12 @@ fun ScanQrScreen(
         if (!hasPermission) permissionLauncher.launch(Manifest.permission.CAMERA)
     }
 
+    // A door phone stays awake while the scanner is on screen.
+    DisposableEffect(view) {
+        view.keepScreenOn = true
+        onDispose { view.keepScreenOn = false }
+    }
+
     // Scanner + feedback plumbing (created unconditionally, used only with permission).
     val toneGenerator = remember { ToneGenerator(AudioManager.STREAM_MUSIC, 100) }
     DisposableEffect(Unit) {
@@ -165,85 +185,104 @@ fun ScanQrScreen(
     }
 
     var banner by remember { mutableStateOf<ScanBanner?>(null) }
-    var lastPayload by remember { mutableStateOf<String?>(null) }
-    var lastScanAt by remember { mutableLongStateOf(0L) }
-    var processing by remember { mutableStateOf(false) }
+    var log by remember { mutableStateOf(DoorLog()) }
+    var undoNote by remember { mutableStateOf<String?>(null) }
+    val gate = remember { ScanGate() }
     var camera by remember { mutableStateOf<Camera?>(null) }
     var torchOn by remember { mutableStateOf(false) }
+    var torchRestored by remember { mutableStateOf(false) }
+    var useFrontCamera by remember { mutableStateOf(false) }
+    var frontAvailable by remember { mutableStateOf(false) }
     var previewView by remember { mutableStateOf<PreviewView?>(null) }
 
+    // The torch choice is remembered between visits to the door.
+    LaunchedEffect(settings.doorTorch) {
+        if (!torchRestored) {
+            torchOn = settings.doorTorch
+            torchRestored = true
+        }
+    }
+
     fun feedbackFor(status: QrScanStatus) {
-        when (status) {
-            QrScanStatus.PRESENT -> {
-                toneGenerator.startTone(ToneGenerator.TONE_PROP_BEEP, 160)
-                view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+        if (soundOn) {
+            when (status) {
+                QrScanStatus.PRESENT -> {
+                    toneGenerator.startTone(ToneGenerator.TONE_PROP_BEEP, 160)
+                }
+                QrScanStatus.ALREADY_PRESENT -> {
+                    toneGenerator.startTone(ToneGenerator.TONE_PROP_BEEP, 90)
+                }
+                QrScanStatus.INACTIVE, QrScanStatus.EXPIRED, QrScanStatus.UNKNOWN -> {
+                    toneGenerator.startTone(ToneGenerator.TONE_PROP_NACK, 180)
+                }
             }
-            QrScanStatus.ALREADY_PRESENT -> {
-                toneGenerator.startTone(ToneGenerator.TONE_PROP_BEEP, 90)
-                view.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
-            }
-            QrScanStatus.INACTIVE, QrScanStatus.UNKNOWN -> {
-                toneGenerator.startTone(ToneGenerator.TONE_PROP_NACK, 180)
-                view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+        }
+        if (hapticsOn) {
+            when (status) {
+                QrScanStatus.PRESENT -> {
+                    view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                }
+                QrScanStatus.ALREADY_PRESENT -> {
+                    view.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
+                }
+                QrScanStatus.INACTIVE, QrScanStatus.EXPIRED, QrScanStatus.UNKNOWN -> {
+                    view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                }
             }
         }
     }
 
-    fun showResult(result: QrScanResult) {
-        val name = result.memberName
-        banner = when (result.status) {
-            QrScanStatus.PRESENT -> ScanBanner(
+    fun showResult(result: QrScanResult, atMs: Long) {
+        undoNote = null
+        banner = ScanBanner(
+            result.status,
+            QrScanEngine.titleFor(result.status, result.memberName),
+            QrScanEngine.messageFor(
                 result.status,
-                "Present${name?.let { " — $it" } ?: ""}",
-                "Marked present for $headerLabel."
+                headerLabel,
+                QrScanEngine.clockLabel(result.checkedInAt)
             )
-            QrScanStatus.ALREADY_PRESENT -> ScanBanner(
-                result.status,
-                "Already present${name?.let { " — $it" } ?: ""}",
-                "Already marked for $headerLabel. Nothing changed."
-            )
-            QrScanStatus.INACTIVE -> ScanBanner(
-                result.status,
-                "Card inactive${name?.let { " — $it" } ?: ""}",
-                "This member is archived, so they were not marked."
-            )
-            QrScanStatus.UNKNOWN -> ScanBanner(
-                result.status,
-                "Card not recognized",
-                "This QR code is not a current JILN member card. Ask if they have a newer card, or mark them by search."
+        )
+        // Every outcome about a person is listed; foreign codes are not.
+        if (result.status != QrScanStatus.UNKNOWN) {
+            log = log.record(
+                personUuid = result.personUuid,
+                name = result.memberName,
+                status = result.status,
+                atMs = atMs,
+                checkedInAt = result.checkedInAt
             )
         }
         feedbackFor(result.status)
     }
 
-    fun handlePayload(payload: String) {
-        val token = QrTokens.tokenFromPayload(payload)
-        if (token == null) {
-            // Distinguish a misread JILN code (looks like ours but the token
-            // was garbled/unreadable) from a genuinely foreign QR code, so
-            // ushers know to re-aim instead of treating it as a wrong card.
-            val looksLikeJiln = payload.trim().startsWith(QrTokens.PAYLOAD_PREFIX)
-            android.util.Log.i(
-                "JILN-QRSCAN",
-                "unreadable payload (jilnLike=$looksLikeJiln, length=${payload.length})"
-            )
-            if (looksLikeJiln) {
+    fun handlePayload(payload: String, atMs: Long) {
+        when (val decoded = QrScanEngine.decode(payload)) {
+            is DecodedQr.Token -> {
+                viewModel.scanQrInGathering(decoded.token, gatheringUuid) { result ->
+                    gate.done()
+                    android.util.Log.i("JILN-QRSCAN", "scan result: ${result.status}")
+                    showResult(result, atMs)
+                }
+            }
+            DecodedQr.Garbled -> {
+                gate.done()
+                android.util.Log.i(
+                    "JILN-QRSCAN",
+                    "unreadable payload (jilnLike=true, length=${payload.length})"
+                )
+                undoNote = null
                 banner = ScanBanner(
                     QrScanStatus.UNKNOWN,
                     "Card could not be read clearly",
                     "This looks like a JILN card but the code was garbled. Hold the card steady in the frame, closer and straight on, then try again."
                 )
                 feedbackFor(QrScanStatus.UNKNOWN)
-            } else {
-                showResult(QrScanResult(QrScanStatus.UNKNOWN))
             }
-            return
-        }
-        processing = true
-        viewModel.scanQrInGathering(token, gatheringUuid) { result ->
-            android.util.Log.i("JILN-QRSCAN", "scan result: ${result.status}")
-            processing = false
-            showResult(result)
+            DecodedQr.Foreign -> {
+                gate.done()
+                showResult(QrScanResult(QrScanStatus.UNKNOWN), atMs)
+            }
         }
     }
 
@@ -257,20 +296,15 @@ fun ScanQrScreen(
         barcodeScanner.process(inputImage)
             .addOnSuccessListener { barcodes ->
                 val raw = barcodes.firstOrNull { !it.rawValue.isNullOrBlank() }?.rawValue
-                if (raw != null && !processing) {
+                if (raw != null) {
                     val now = SystemClock.elapsedRealtime()
-                    val isSameCard = raw == lastPayload && now - lastScanAt < RESCAN_DEBOUNCE_MS
-                    if (!isSameCard) {
-                        lastPayload = raw
-                        lastScanAt = now
-                        handlePayload(raw)
-                    }
+                    if (gate.offer(raw, now)) handlePayload(raw, System.currentTimeMillis())
                 }
             }
             .addOnCompleteListener { imageProxy.close() }
     }
 
-    LaunchedEffect(previewView, hasPermission) {
+    LaunchedEffect(previewView, hasPermission, useFrontCamera) {
         val view = previewView ?: return@LaunchedEffect
         if (!hasPermission) return@LaunchedEffect
         val future = ProcessCameraProvider.getInstance(context)
@@ -278,6 +312,12 @@ fun ScanQrScreen(
             {
                 runCatching {
                     val provider = future.get()
+                    val selector = if (useFrontCamera) CameraSelector.DEFAULT_FRONT_CAMERA
+                    else CameraSelector.DEFAULT_BACK_CAMERA
+                    frontAvailable = runCatching {
+                        provider.hasCamera(CameraSelector.DEFAULT_FRONT_CAMERA)
+                    }.getOrDefault(false)
+                    if (!provider.hasCamera(selector)) return@addListener
                     val preview = Preview.Builder().build().also {
                         it.setSurfaceProvider(view.surfaceProvider)
                     }
@@ -287,12 +327,11 @@ fun ScanQrScreen(
                         .build()
                         .also { it.setAnalyzer(analysisExecutor) { proxy -> analyze(proxy) } }
                     provider.unbindAll()
-                    camera = provider.bindToLifecycle(
-                        lifecycleOwner,
-                        CameraSelector.DEFAULT_BACK_CAMERA,
-                        preview,
-                        analysis
-                    )
+                    val bound = provider.bindToLifecycle(lifecycleOwner, selector, preview, analysis)
+                    camera = bound
+                    if (torchOn && bound.cameraInfo.hasFlashUnit()) {
+                        runCatching { bound.cameraControl.enableTorch(true) }
+                    }
                 }
             },
             ContextCompat.getMainExecutor(context)
@@ -303,6 +342,22 @@ fun ScanQrScreen(
         onDispose {
             runCatching {
                 ProcessCameraProvider.getInstance(context).get().unbindAll()
+            }
+        }
+    }
+
+    fun undoLastScan() {
+        val entry = log.lastUndoable ?: return
+        val personUuid = entry.personUuid ?: return
+        val checkedInAt = entry.checkedInAt ?: return
+        viewModel.undoDoorScan(personUuid, gatheringUuid, checkedInAt) { removed ->
+            if (removed) {
+                log = log.withoutSeq(entry.seq)
+                gate.forget()
+                banner = null
+                undoNote = "Removed ${entry.name ?: "the last person"}'s check-in. Their card can be scanned again."
+            } else {
+                undoNote = "That check-in was changed since the scan, so it was left as it is."
             }
         }
     }
@@ -407,7 +462,7 @@ fun ScanQrScreen(
             }
         }
 
-        // Top bar: back, date, torch.
+        // Top bar: back, date, torch, camera switch, close.
         Row(
             modifier = Modifier
                 .align(Alignment.TopCenter)
@@ -433,12 +488,13 @@ fun ScanQrScreen(
                     maxLines = 1
                 )
             }
-            if (hasPermission) {
+            if (hasPermission && camera?.cameraInfo?.hasFlashUnit() != false) {
                 IconButton(
                     onClick = {
                         val enable = !torchOn
                         runCatching { camera?.cameraControl?.enableTorch(enable) }
                         torchOn = enable
+                        viewModel.setDoorTorch(enable)
                     }
                 ) {
                     Icon(
@@ -448,62 +504,168 @@ fun ScanQrScreen(
                     )
                 }
             }
+            if (hasPermission && frontAvailable) {
+                IconButton(onClick = { useFrontCamera = !useFrontCamera }) {
+                    Icon(
+                        Icons.Filled.Cameraswitch,
+                        contentDescription = if (useFrontCamera) "Switch to back camera"
+                        else "Switch to front camera",
+                        tint = Color.White
+                    )
+                }
+            }
             IconButton(onClick = onBack) {
                 Icon(Icons.Filled.Close, contentDescription = "Close scanner", tint = Color.White)
             }
         }
 
-        // Result / instruction banner.
+        // Result banner, door session list and quick visitor capture, stacked
+        // at the bottom above the camera preview.
         val currentBanner = banner
-        Box(
+        Column(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
-                .padding(16.dp)
-                .semantics { liveRegion = LiveRegionMode.Polite }
-                .clip(RoundedCornerShape(20.dp))
-                .background(
-                    when (currentBanner?.status) {
-                        QrScanStatus.PRESENT -> Color(0xFF14532D)
-                        QrScanStatus.ALREADY_PRESENT -> Color(0xFFF4EBC4)
-                        QrScanStatus.INACTIVE, QrScanStatus.UNKNOWN ->
-                            MaterialTheme.colorScheme.errorContainer
-                        null -> Color.Black.copy(alpha = 0.65f)
-                    }
-                )
-                .padding(horizontal = 18.dp, vertical = 14.dp)
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            Column {
-                Text(
-                    currentBanner?.title ?: "Point the camera at a member's QR card",
-                    style = MaterialTheme.typography.titleMedium,
-                    color = when (currentBanner?.status) {
-                        QrScanStatus.PRESENT -> Color.White
-                        QrScanStatus.ALREADY_PRESENT -> Color(0xFF6B5B00)
-                        QrScanStatus.INACTIVE, QrScanStatus.UNKNOWN ->
-                            MaterialTheme.colorScheme.onErrorContainer
-                        null -> Color.White
-                    },
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 2
-                )
-                Text(
-                    currentBanner?.message
-                        ?: "Scanning marks them present for this Sunday. No card? Go back and search their name.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = when (currentBanner?.status) {
-                        QrScanStatus.PRESENT -> Color(0xFFD1FAE5)
-                        QrScanStatus.ALREADY_PRESENT -> Color(0xFF6B5B00)
-                        QrScanStatus.INACTIVE, QrScanStatus.UNKNOWN ->
-                            MaterialTheme.colorScheme.onErrorContainer.copy(alpha = 0.85f)
-                        null -> Color(0xFFB8C4D6)
-                    },
-                    maxLines = 3
-                )
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .semantics { liveRegion = LiveRegionMode.Polite }
+                    .clip(RoundedCornerShape(20.dp))
+                    .background(
+                        when (currentBanner?.status) {
+                            QrScanStatus.PRESENT -> Color(0xFF14532D)
+                            QrScanStatus.ALREADY_PRESENT -> Color(0xFFF4EBC4)
+                            QrScanStatus.INACTIVE, QrScanStatus.EXPIRED, QrScanStatus.UNKNOWN ->
+                                MaterialTheme.colorScheme.errorContainer
+                            null -> Color.Black.copy(alpha = 0.65f)
+                        }
+                    )
+                    .padding(horizontal = 18.dp, vertical = 14.dp)
+            ) {
+                Column {
+                    Text(
+                        currentBanner?.title ?: "Point the camera at a member's QR card",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = when (currentBanner?.status) {
+                            QrScanStatus.PRESENT -> Color.White
+                            QrScanStatus.ALREADY_PRESENT -> Color(0xFF6B5B00)
+                            QrScanStatus.INACTIVE, QrScanStatus.EXPIRED, QrScanStatus.UNKNOWN ->
+                                MaterialTheme.colorScheme.onErrorContainer
+                            null -> Color.White
+                        },
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 2
+                    )
+                    Text(
+                        currentBanner?.message
+                            ?: "Scanning marks them present for this Sunday. No card? Go back and search their name.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = when (currentBanner?.status) {
+                            QrScanStatus.PRESENT -> Color(0xFFD1FAE5)
+                            QrScanStatus.ALREADY_PRESENT -> Color(0xFF6B5B00)
+                            QrScanStatus.INACTIVE, QrScanStatus.EXPIRED, QrScanStatus.UNKNOWN ->
+                                MaterialTheme.colorScheme.onErrorContainer.copy(alpha = 0.85f)
+                            null -> Color(0xFFB8C4D6)
+                        },
+                        maxLines = 3
+                    )
+                }
+            }
+
+            // Door session list: live count, newest first, undo the last scan.
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(20.dp))
+                    .background(Color.Black.copy(alpha = 0.65f))
+                    .padding(horizontal = 16.dp, vertical = 10.dp)
+                    .semantics { liveRegion = LiveRegionMode.Polite }
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        "Checked in (${log.checkedInCount})",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = Color.White,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.weight(1f)
+                    )
+                    if (log.lastUndoable != null) {
+                        TextButton(onClick = { undoLastScan() }) {
+                            Icon(
+                                Icons.Filled.Undo,
+                                contentDescription = null,
+                                tint = JilnColors.Gold,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(Modifier.width(4.dp))
+                            Text("Undo last", color = JilnColors.Gold, fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+                }
+                undoNote?.let { note ->
+                    Text(note, style = MaterialTheme.typography.bodySmall, color = Color(0xFFD1FAE5))
+                }
+                if (log.entries.isEmpty()) {
+                    Text(
+                        "Scans appear here as people come through the door.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Color(0xFFB8C4D6)
+                    )
+                } else {
+                    for (entry in log.newestFirst.take(4)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                entry.name ?: "Someone",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = Color.White,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                modifier = Modifier.weight(1f)
+                            )
+                            val timeLabel = QrScanEngine.clockLabel(entry.checkedInAt ?: entry.atMs)
+                            val label = if (entry.status == QrScanStatus.PRESENT && timeLabel != null) {
+                                "Checked in · $timeLabel"
+                            } else {
+                                QrScanEngine.statusLabel(entry.status, entry.checkedInAt)
+                            }
+                            Text(
+                                label,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = if (entry.status == QrScanStatus.PRESENT) Color(0xFFD1FAE5)
+                                else Color(0xFFB8C4D6),
+                                maxLines = 1
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Quick visitor capture: the fast guest form pre-set to this gathering.
+            if (hasPermission) {
+                OutlinedButton(
+                    onClick = onNewVisitor,
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp),
+                    shape = RoundedCornerShape(16.dp),
+                    colors = ButtonDefaults.outlinedButtonColors(
+                        containerColor = Color.Black.copy(alpha = 0.65f),
+                        contentColor = Color.White
+                    )
+                ) {
+                    Icon(Icons.Filled.PersonAdd, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text("New here? Add a first-timer or visitor", fontWeight = FontWeight.SemiBold)
+                }
             }
         }
     }
 }
+
 
 /**
  * Reads the first QR payload from an image picked from the gallery.

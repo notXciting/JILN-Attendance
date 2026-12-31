@@ -39,7 +39,11 @@ data class AppSettings(
     val careHandledIds: Set<String> = emptySet(),
     val careSnoozedIds: Set<String> = emptySet(),
     /** Consecutive missed recorded Sundays before someone appears in the Care Queue. */
-    val careAbsentThreshold: Int = CareSettings.DEFAULT_ABSENT_THRESHOLD
+    val careAbsentThreshold: Int = CareSettings.DEFAULT_ABSENT_THRESHOLD,
+    /** Door scanner: success beep, vibration, and whether the torch starts on. */
+    val doorSound: Boolean = true,
+    val doorHaptics: Boolean = true,
+    val doorTorch: Boolean = false
 ) {
     val hasFolder: Boolean get() = folderUriString != null
 
@@ -74,6 +78,9 @@ class SettingsRepository(private val context: Context) {
         val CARE_HANDLED = stringSetPreferencesKey("care_handled")
         val CARE_SNOOZED = stringSetPreferencesKey("care_snoozed")
         val CARE_ABSENT_THRESHOLD = intPreferencesKey("care_absent_threshold")
+        val DOOR_SOUND = booleanPreferencesKey("door_sound")
+        val DOOR_HAPTICS = booleanPreferencesKey("door_haptics")
+        val DOOR_TORCH = booleanPreferencesKey("door_torch")
     }
 
     val settings: Flow<AppSettings> = context.dataStore.data.map { prefs ->
@@ -97,7 +104,10 @@ class SettingsRepository(private val context: Context) {
             careHandledIds = prefs[Keys.CARE_HANDLED] ?: emptySet(),
             careSnoozedIds = prefs[Keys.CARE_SNOOZED] ?: emptySet(),
             careAbsentThreshold = (prefs[Keys.CARE_ABSENT_THRESHOLD]
-                ?: CareSettings.DEFAULT_ABSENT_THRESHOLD).coerceIn(1, 12)
+                ?: CareSettings.DEFAULT_ABSENT_THRESHOLD).coerceIn(1, 12),
+            doorSound = prefs[Keys.DOOR_SOUND] ?: true,
+            doorHaptics = prefs[Keys.DOOR_HAPTICS] ?: true,
+            doorTorch = prefs[Keys.DOOR_TORCH] ?: false
         )
     }
 
@@ -207,6 +217,18 @@ class SettingsRepository(private val context: Context) {
 
     suspend fun setCareAbsentThreshold(count: Int) {
         context.dataStore.edit { it[Keys.CARE_ABSENT_THRESHOLD] = count.coerceIn(1, 12) }
+    }
+
+    suspend fun setDoorSound(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.DOOR_SOUND] = enabled }
+    }
+
+    suspend fun setDoorHaptics(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.DOOR_HAPTICS] = enabled }
+    }
+
+    suspend fun setDoorTorch(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.DOOR_TORCH] = enabled }
     }
 
     suspend fun setThemeMode(mode: ThemeMode) {
