@@ -618,24 +618,12 @@ fun MemberDetailScreen(
                     member.birthdateEpochDay?.let { DateUtils.formatSheetBirthdate(DateUtils.fromEpochDay(it)) } ?: "Unknown"
                 )
                 InfoRow("Age", age?.toString() ?: "—")
-                Box(Modifier.fillMaxWidth()) {
-                    InfoRow(
-                        "Cellphone",
-                        if (maskOn) PrivacyMask.phone(member.phone) else member.phone.ifBlank { "—" },
-                        valueModifier = Modifier.padding(end = 48.dp)
-                    )
-                    if (member.phone.isNotBlank()) {
-                        IconButton(
-                            onClick = {
-                                val intent = Intent(Intent.ACTION_DIAL, Uri.parse("tel:${member.phone}"))
-                                runCatching { context.startActivity(intent) }
-                            },
-                            modifier = Modifier.align(Alignment.CenterEnd)
-                        ) {
-                            Icon(Icons.Filled.Call, contentDescription = "Call ${member.name}", tint = MaterialTheme.colorScheme.primary)
-                        }
-                    }
-                }
+                // Calling lives in the Call/Text quick-action row below; the
+                // phone number row is display only (no duplicate call icon).
+                InfoRow(
+                    "Cellphone",
+                    if (maskOn) PrivacyMask.phone(member.phone) else member.phone.ifBlank { "—" }
+                )
                 if (privacy && member.phone.isNotBlank() && !revealContact) {
                     TextButton(onClick = { revealContact = true }) {
                         Text(PrivacyMask.REVEAL_LABEL, fontWeight = FontWeight.SemiBold)
