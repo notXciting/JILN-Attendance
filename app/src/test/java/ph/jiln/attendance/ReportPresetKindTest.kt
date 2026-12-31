@@ -3,6 +3,7 @@ package ph.jiln.attendance
 import org.junit.Assert.assertEquals
 import org.junit.Test
 import ph.jiln.attendance.data.ReportFilterMemory
+import ph.jiln.attendance.data.ReportPresets
 import ph.jiln.attendance.data.ReportPresetCodec
 import ph.jiln.attendance.report.OverallPeriod
 import ph.jiln.attendance.report.ReportAudience
@@ -78,5 +79,36 @@ class ReportPresetKindTest {
         assertEquals(setOf(ReportKind.TRENDS, ReportKind.SUNDAY_SERVICE), decoded.keys)
         assertEquals(12, decoded[ReportKind.TRENDS]!!.monthsBack)
         assertEquals(4, decoded[ReportKind.SUNDAY_SERVICE]!!.absentThreshold)
+    }
+
+    @Test
+    fun presetsAreOfferedOnlyOnReportsWithFiltersWorthReusing() {
+        val withPresets = setOf(
+            ReportKind.OVERALL,
+            ReportKind.ROSTER,
+            ReportKind.FOLLOW_UP,
+            ReportKind.MEMBER_ATTENDANCE_SUMMARY,
+            ReportKind.GATHERING_SUMMARY
+        )
+        for (kind in ReportKind.entries) {
+            assertEquals(kind.name, kind in withPresets, ReportPresets.supports(kind))
+        }
+    }
+
+    @Test
+    fun singlePeriodReportsHaveNoPresetCard() {
+        val noPresets = listOf(
+            ReportKind.MONTHLY_SUMMARY,
+            ReportKind.SUNDAY_SERVICE,
+            ReportKind.TRENDS,
+            ReportKind.FIRST_TIMER_RETENTION,
+            ReportKind.CARE_STATUS,
+            ReportKind.BIRTHDAY_CALENDAR,
+            ReportKind.DATA_QUALITY,
+            ReportKind.ANNUAL_YEARBOOK
+        )
+        for (kind in noPresets) {
+            assertEquals(kind.name, false, ReportPresets.supports(kind))
+        }
     }
 }

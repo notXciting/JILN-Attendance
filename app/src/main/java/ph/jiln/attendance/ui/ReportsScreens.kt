@@ -656,8 +656,11 @@ fun ReportSetupScreen(
                     Text(if (showMoreOptions) "Fewer options" else "More options")
                 }
             }
-            // Saved presets (load with one tap) on every report page, kept per
-            // report kind: save, load, rename, duplicate or delete.
+            // Saved presets are only offered where the page has filters worth
+            // reusing (ReportPresets.supports), kept per report kind: save, load,
+            // rename, duplicate or delete. Single-period reports like Monthly
+            // Attendance Summary have no preset card.
+            if (ph.jiln.attendance.data.ReportPresets.supports(kind)) {
             val kindPresets = presets.filter {
                 ph.jiln.attendance.data.ReportPresetCodec.kindOf(it.specJson) == kind
             }
@@ -702,6 +705,7 @@ fun ReportSetupScreen(
                         }
                     }
                 }
+            }
             }
             // Audience: only reports that can show personal detail columns
             // (phone, age, birthday, notes) offer a public copy; the rest have

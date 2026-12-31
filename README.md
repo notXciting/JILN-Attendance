@@ -488,11 +488,19 @@ phones.
     landscape** (preview, print job and PDF follow), rather than shrinking
     the text.
   - Table headers repeat on every page and a row is never split across pages.
-- **Presets** live on every report page: save the period and filters as a
-  named preset, then load, rename, duplicate or delete it. Presets saved
-  before 5.1 keep working as Overall Attendance Report presets. Relative
-  periods make a saved preset stay current; custom start/end dates apply
-  only to a custom range. Report pages also remember their **filters**
+- **Presets** are offered on the report pages that have filters worth
+  reusing (since 5.2.3): Overall Attendance Report, Member Roster,
+  Follow-up / Absentee, Member Attendance Summary and Gathering & Service
+  Summary. Save the period and filters as a named preset, then load,
+  rename, duplicate or delete it. Single-period reports (Monthly Attendance
+  Summary, Sunday Service Report, Trends, First-Timer & Retention, Care
+  Status, Birthday Calendar, Data Quality, Annual Yearbook) show no preset
+  card: there is nothing to remember beyond the month or year, and each
+  page already remembers its filters between visits. A preset saved
+  earlier for a report that no longer shows presets stays stored but is
+  not listed. Presets saved before 5.1 keep working as Overall Attendance
+  Report presets. Relative periods make a saved preset stay current;
+  custom start/end dates apply only to a custom range. Report pages also remember their **filters**
   between visits (profile, archived, threshold, months, format,
   explanations…), but dates always re-open on the **current period**.
 - **Setup page** — rare options sit under **More options**; a live one-line

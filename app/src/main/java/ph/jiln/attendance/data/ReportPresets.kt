@@ -80,6 +80,31 @@ object ReportPresetCodec {
 }
 
 /**
+ * Which report pages offer saved presets (5.2.3). A preset remembers the
+ * period and filters, so it is only worth offering where the page has filter
+ * choices that combine in different ways: Overall (period, gathering types,
+ * guests), Roster (profile, archived), Follow-up (absence threshold), Member
+ * Attendance Summary (months, profile, guests) and Gathering & Service
+ * Summary (month, types, guests). Single-period reports (Monthly Attendance
+ * Summary, Sunday Service Report, Trends, First-Timer & Retention, Care
+ * Status, Birthday Calendar, Data Quality, Annual Yearbook) only step a
+ * month or year, and each page already remembers its filters between visits,
+ * so they show no preset card. Presets saved earlier for a hidden report
+ * stay in the table untouched and simply are not listed.
+ */
+object ReportPresets {
+    private val SUPPORTED: Set<ReportKind> = setOf(
+        ReportKind.OVERALL,
+        ReportKind.ROSTER,
+        ReportKind.FOLLOW_UP,
+        ReportKind.MEMBER_ATTENDANCE_SUMMARY,
+        ReportKind.GATHERING_SUMMARY
+    )
+
+    fun supports(kind: ReportKind): Boolean = kind in SUPPORTED
+}
+
+/**
  * Remembers each report page's last filters between visits. Only filters are
  * kept — dates always open on the current period, so a page that was last
  * used in an older month still starts on this month.
