@@ -204,15 +204,6 @@ class ShareCardTest {
     }
 
     @Test
-    fun `share card is offered only on the trend reports`() {
-        val offered = setOf(ReportKind.TRENDS, ReportKind.OVERALL, ReportKind.ANNUAL_YEARBOOK)
-        for (kind in ReportKind.entries) {
-            assertEquals(kind.name, kind in offered, ShareCardBuilder.supports(kind))
-        }
-        assertEquals(false, ShareCardBuilder.supports(ReportKind.MONTHLY_SUMMARY))
-        assertEquals(false, ShareCardBuilder.supports(ReportKind.SUNDAY_SERVICE))
-    }
-    @Test
     fun `report card without kpis or chart still builds`() {
         val doc = ReportDocument(
             kind = ReportKind.DATA_QUALITY,

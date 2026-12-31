@@ -75,7 +75,6 @@ import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.automirrored.filled.Help
 import androidx.compose.material.icons.filled.People
-import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.Print
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Remove
@@ -1170,14 +1169,8 @@ fun ReportPreviewScreen(
     val pageCount = painter?.pageCount() ?: 1
     val pagerState = rememberPagerState(pageCount = { pageCount })
     var showGlossary by remember { mutableStateOf(false) }
-    var showCardDialog by remember { mutableStateOf(false) }
-    // Share cards are only offered on the trend reports (Trends, Overall,
-    // Annual Yearbook); other previews keep Print and Share only.
-    val cardOffered = ph.jiln.attendance.export.ShareCardBuilder.supports(spec.kind)
     var shareDraft by remember(spec) { mutableStateOf<ShareDraft?>(null) }
     var savedName by remember(spec, format) { mutableStateOf<String?>(null) }
-    val settingsOrNull by viewModel.settings.collectAsState()
-    val settings = settingsOrNull ?: AppSettings()
     val currentDocument = document
     // CSV and XLSX hold the same report tables the pages above paint; the
     // note says so under the pages instead of the PDF-only Print / Share.
@@ -1210,15 +1203,6 @@ fun ReportPreviewScreen(
         showLoading = painter == null || currentDocument == null,
         caption = savedName?.let { "Saved: $it" },
         topActions = {
-            if (cardOffered) {
-                IconButton(onClick = { showCardDialog = true }, enabled = currentDocument != null) {
-                    Icon(
-                        Icons.Filled.Image,
-                        contentDescription = "Share summary card",
-                        tint = if (currentDocument != null) Color.White else JilnColors.ChromeDisabled
-                    )
-                }
-            }
             if (isPdf) {
                 IconButton(
                     onClick = {
@@ -1323,15 +1307,6 @@ fun ReportPreviewScreen(
 
     if (showGlossary && currentDocument != null) {
         ReportGlossaryDialog(document = currentDocument, onDismiss = { showGlossary = false })
-    }
-    if (showCardDialog && cardOffered && currentDocument != null) {
-        ShareCardPreviewDialog(
-            initialAllowNames = settings.shareCardAllowNames,
-            onDismiss = { showCardDialog = false },
-            buildCard = { allow, callback -> viewModel.prepareReportCardShare(spec, allow, callback) },
-            onAllowNamesChange = { allow -> viewModel.setShareCardAllowNames(allow) },
-            chooserTitle = "Share report card"
-        )
     }
     shareDraft?.let { draft ->
         SharePreviewDialog(

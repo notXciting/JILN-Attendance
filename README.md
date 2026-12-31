@@ -153,20 +153,16 @@ phones.
 
 ### Share cards & public copies (new in 5.1)
 
-- **Share card (PNG)** on Pulse and on the trend report previews builds a
-  summary image (1080 x 1350: title, headline, period, key numbers, a bar
-  chart, highlights and a location/date footer) and opens the Android share
-  sheet. Since 5.2.4 the card icon on a report preview appears only on
-  **Attendance Trends**, **Overall Attendance Report** and **Annual
-  Yearbook**; every other report preview (Monthly Attendance Summary,
-  Sunday Service Report, Roster, Follow-up, Member Attendance Summary,
-  Care Status, Birthday Calendar, Data Quality, Gathering & Service
-  Summary, First-Timer & Retention) keeps Print and Share only.
-  Cards are **aggregate-only by default**: no member names, phones or
-  birthdates. A privacy dialog (also Settings -> Security & privacy -> **Names
-  on share cards**, default off) can allow a few names; when on, only the
-  Pulse regular attenders or the first three names of a people-listing report
-  are shown - never phone numbers or notes.
+- **Share card (PNG)** on Pulse builds a summary image (1080 x 1350: title,
+  headline, period, key numbers, a bar chart, highlights and a
+  location/date footer) and opens the Android share sheet. Report previews
+  have **no** share-card button since 5.2.5: they keep **Print** and
+  **Share** (the report PDF) and **Export**. Cards are **aggregate-only by
+  default**: no member names, phones or birthdates. A privacy dialog (also
+  Settings -> Security & privacy -> **Names on share cards**, default off)
+  can allow a few names; when on, only the Pulse regular attenders are
+  named - never phone numbers or notes. (`ShareCardBuilder.forReport` still
+  exists for the pure card tests.)
 - **Public copy** switch on every report setup page: hides personal-detail
   columns (phone, mobile, birthday/birthdate, age, address, email, notes,
   next step, summary) from the preview, PDF, CSV and XLSX, labels the subtitle
