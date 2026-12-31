@@ -550,7 +550,7 @@ fun MemberDetailScreen(
                         )
                         Spacer(Modifier.height(2.dp))
                         Text(
-                            "Sundays attended: ${memberAttendance.size} Â· This month: $thisMonthPresent",
+                            "Sundays attended: ${memberAttendance.size} · This month: $thisMonthPresent",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -568,7 +568,7 @@ fun MemberDetailScreen(
                 )
                 InfoRow(
                     "Current streak",
-                    if (attendanceSummary.currentStreak > 0) "${attendanceSummary.currentStreak} in a row" else "â€”"
+                    if (attendanceSummary.currentStreak > 0) "${attendanceSummary.currentStreak} in a row" else "—"
                 )
                 InfoRow("Longest streak", attendanceSummary.longestStreak.toString())
                 if (attendanceSummary.currentAbsentStreak > 0) {
@@ -591,13 +591,13 @@ fun MemberDetailScreen(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = if (mark.present) "âœ“" else "â—‹",
+                                text = if (mark.present) "✓" else "○",
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = if (mark.present) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
                             )
                             Spacer(Modifier.width(8.dp))
                             Text(
-                                text = "${DateUtils.formatDisplay(LocalDate.ofEpochDay(mark.dateEpochDay))} Â· ${mark.title}",
+                                text = "${DateUtils.formatDisplay(LocalDate.ofEpochDay(mark.dateEpochDay))} · ${mark.title}",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 1,
