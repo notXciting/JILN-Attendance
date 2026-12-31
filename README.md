@@ -6,15 +6,16 @@
 
 Android attendance app for **Jesus Is Lord Church · Nabua** Sunday services.
 
-**Fully offline** — camera is the only permission (used only for QR
-check-in); no internet permission, no accounts, no ads, no tracking.
+**Fully offline** — the only permissions are camera (used only for QR
+check-in) and biometrics/fingerprint (only when App lock's fingerprint
+unlock is used); no internet permission, no accounts, no ads, no tracking.
 All data stays on the device, plus the backup and export files in the folder
 you choose. Each phone serves **one location** and keeps its own data:
 there is no phone-to-phone sync, so backups are how data moves between
 phones.
 
 - Package: `ph.jiln.attendance`
-- Latest release: **v5.0.0** (`versionCode 14`; see [Releases](https://github.com/notXciting/JILN-Attendance/releases))
+- Latest release: **v5.0.0** — app version **5.2.6** (`versionCode 23`; see [Releases](https://github.com/notXciting/JILN-Attendance/releases))
 - Minimum Android: 8.0 (API 26)
 
 ## Download & install
@@ -84,12 +85,16 @@ phones.
   no attendance recorded.
 - **Backup card**: shows the date and time of the last backup with **Back up
   now**; replaced by the backup-folder reminder above when no folder is set.
+- **Back exits safely (5.2.2):** Back on any other tab returns to Home;
+  pressing Back on Home asks **"Exit JILN Attendance?"** with **Exit** and
+  **Stay**, so a stray back gesture never minimises the app.
 
 ### Care queue, search & help (new in 5.0)
 
-> Also new in 5.0: Attendance 2.0 (Excused, notes, session undo, Review &
-> finish service, walk-ins, Select mode) and static launcher shortcuts; see
-> the Attendance section below.
+> Also new in 5.0: Attendance 2.0 (notes, session undo, Review & finish
+> service, walk-ins, Select mode), Scanner 2.0 door mode, Member 360 extras,
+> directory upgrades, Trash, Merge 2.0, App lock & privacy mode and static
+> launcher shortcuts; see the Attendance, Members and Privacy sections below.
 
 - **Care queue** (Settings -> Care & help -> Care queue, or the Home Care
   card): sorted follow-up suggestions built from attendance history -
@@ -149,20 +154,22 @@ phones.
 - **Share summary** sends aggregate-only text (no names or phone numbers) to
   the Android share sheet; **Export CSV** saves the Pulse tables to the
   Exports subfolder of the folder chosen in Settings. **Share card (PNG)**
-  builds a 1080 x 1350 summary image for the share sheet.
+  builds a 1080 x 1350 summary image and opens a preview dialog before the
+  share sheet.
 
 ### Share cards & public copies (new in 5.1)
 
-- **Share card (PNG)** on Pulse builds a summary image (1080 x 1350: title,
-  headline, period, key numbers, a bar chart, highlights and a
-  location/date footer) and opens the Android share sheet. Report previews
-  have **no** share-card button since 5.2.5: they keep **Print** and
-  **Share** (the report PDF) and **Export**, and the report-card code was
-  deleted in 5.2.6 (`ShareCardBuilder.forReport` is gone). Cards are
-  **aggregate-only by default**: no member names, phones or birthdates. A
-  privacy dialog (also Settings -> Security & privacy -> **Names on the
-  Pulse card**, default off) can allow a few names; when on, only the Pulse
-  regular attenders are named - never phone numbers or notes.
+- **Share card (PNG)** is offered on **Pulse only**: it builds a summary
+  image (1080 x 1350 - logo in a white chip at its true aspect top-right,
+  title, headline, period, key numbers, a bar chart that shrinks when names
+  are listed, highlights and a three-line location/date footer) and opens a
+  **preview dialog** before the Android share sheet. Report previews have
+  **no** share-card button since 5.2.5 - they keep **Print**, **Share** (the
+  report PDF) and **Export** - and the report-card code was deleted in 5.2.6
+  (`ShareCardBuilder.forReport` is gone). Cards are **aggregate-only by
+  default**: no member names, phones or birthdates. Settings -> Security &
+  privacy -> **Names on the Pulse card** (default off) can let the Pulse card
+  list up to four regular attenders; never phone numbers or notes.
 - **Public copy** switch on every report setup page: hides personal-detail
   columns (phone, mobile, birthday/birthdate, age, address, email, notes,
   next step, summary) from the preview, PDF, CSV and XLSX, labels the subtitle
@@ -193,21 +200,26 @@ phones.
 ### Sample data, language & What's new (new in 5.2)
 
 - **Sample data:** Settings -> Sample data & language -> **Add sample data**
-  adds a few clearly tagged DEMO people and gatherings so you can try the
-  app; a banner on Home reminds you while it is on and **Remove** deletes
-  every DEMO record in one tap without touching real records.
+  adds clearly tagged DEMO people and gatherings with realistic profiles
+  (full names, phones, birthdays, gender, nicknames, home location and notes)
+  and varied attendance history so you can try the app; a banner on Home
+  reminds you while it is on and **Remove** deletes every DEMO record in one
+  tap without touching real records. Adding it again replaces rows created by
+  older sample data.
 - **Language:** English only in 5.x. The language card lists the planned
   languages with "Coming later" and the English switch on, so translations
   can be added later without code changes. Exported files, backups and
   member data are never translated.
 - **What's new** shows once after the app updates to a new version, and
-  **Export diagnostics** saves a redacted ZIP (app version, device model,
-  record counts, last backup, recent local errors) that you share yourself -
-  it never contains names, phone numbers, notes or QR tokens.
+  Settings -> About -> **What's new in <version>** reopens the list at any
+  time. **Export diagnostics** saves a redacted ZIP (app version, device
+  model, record counts, last backup, recent local errors) that you share
+  yourself - it never contains names, phone numbers, notes or QR tokens.
 - **Help & guides** includes troubleshooting topics for lost backup access,
   a denied camera and restoring an older backup.
 - **Attendance:** only **Present** and **Absent** now - the Excused status
-  was removed; old Excused rows read as Absent.
+  was removed in 5.2.0; old Excused rows read as Absent. The selected-date
+  header stays visible while the attendance list scrolls.
 
 ### Members
 
@@ -271,19 +283,19 @@ phones.
   explains the mark. Guests carry a **Guest** badge and are left out of the
   member headcount and progress.
 - **Attendance 2.0 (new in 5.0):** long-press a row (or tap its status icon)
-  for the quick sheet: **Present**, **Excused**, **Not marked** and a short
-  **Note**. Excused members told the church in advance they could not come,
-  so they are never counted present and never counted absent; QR check-ins
-  show their check-in time. Every marking action (single, bulk, mark all,
-  clear) is one step on a multi-level **Undo** stack, so a mis-tap at the
-  door can be walked back several actions.
+  for the quick sheet: **Present**, **Not marked** and a short **Note**.
+  Attendance is **Present** or **Absent** only since 5.2.0 - the old Excused
+  status was removed and old Excused rows read as Absent. QR check-ins show
+  their check-in time. Every marking action (single, bulk, mark all, clear)
+  is one step on a multi-level **Undo** stack, so a mis-tap at the door can
+  be walked back several actions.
 - **Review & finish service** (in the summary card's overflow menu): present
-  members, excused, absent, guests present, first-timers and visitors, an
-  anonymous **walk-in headcount** stepper, gathering notes, and one-tap
-  **Back up now**. The gathering is only summarized, never locked.
+  members, absent, guests present, first-timers and visitors, an anonymous
+  **walk-in headcount** stepper, gathering notes, and one-tap **Back up
+  now**. The gathering is only summarized, never locked.
 - **Select mode** on the member list for group actions: mark the selected
-  people present, excused or unmarked; **Mark visible** after a search or
-  filter; mark-all still never includes guests unless you select them.
+  people present or unmark them; **Mark visible** after a search or filter;
+  mark-all still never includes guests unless you select them.
 - **Launcher shortcuts:** long-press the app icon for **Take attendance**,
   **Scan QR** and **Add member**. Each opens the app straight on that task
   without breaking the Back stack.
@@ -623,10 +635,11 @@ phones.
 
 ### Privacy
 
-- **100% offline:** the only permission declared is `CAMERA` (requested at
-  runtime, only when QR scanning is used) — no `INTERNET` permission, no
-  accounts, no ads, no analytics. Barcode scanning runs on-device with a
-  bundled model; nothing is uploaded.
+- **100% offline:** the only live permissions declared are `CAMERA`
+  (requested at runtime, only when QR scanning is used), `USE_BIOMETRIC` and
+  `USE_FINGERPRINT` (only for App lock's fingerprint unlock) — no `INTERNET`
+  permission (stripped at manifest merge), no accounts, no ads, no analytics.
+  Barcode scanning runs on-device with a bundled model; nothing is uploaded.
 - Backup files are JSON. Without a password they are plain text — keep the
   chosen backup folder somewhere safe (for example, copy it to a computer or
   your own cloud drive). With **Password protection** on, new backups are
@@ -708,24 +721,28 @@ app/src/main/java/ph/jiln/attendance/
 ├── data/     Room database, members/attendance, the phone's location and
 │             gatherings, settings (DataStore), SAF folder access,
 │             JSON backup/restore (v1 + v2) with optional password
-│             encryption (BackupCrypto), retention rules, database safety
-│             copy, backup scheduling, report presets and remembered report
-│             filters, setup rules, version vectors and duplicate detection
+│             encryption (BackupCrypto), backup scheduling and checksum,
+│             follow-up tasks and contact log, report presets and remembered
+│             report filters, Pulse insights and goals engines, search and
+│             help, care rules, accent palette, localization and demo data,
+│             setup rules, version vectors and duplicate detection
 ├── export/   Sheet layout constants, row building, DOCX writer
 │             (injects data into the bundled template), text fitting for
 │             sheet cells, QR card/sticker PDF renderer (wallet, compact
-│             30-per-page, stickers), PNG image writer, share card builder
-│             and Canvas PNG renderer
+│             30-per-page, stickers), PNG image writer, Pulse share card
+│             builder and Canvas PNG renderer
 ├── report/   Report models, builders (per-report and overall, including
-│             relative periods), KPI grid, glossary, table layout fitting,
-│             painter (wrapping tables, landscape switch), PDF + CSV writers,
-│             XLSX workbook writer (OOXML via ZipOutputStream), public-copy
-│             redaction (hides personal-detail columns)
+│             relative periods and the seven 5.1 report kinds), KPI grid,
+│             glossary, table layout fitting, painter (wrapping tables,
+│             landscape switch), PDF + CSV writers, XLSX workbook writer
+│             (OOXML via ZipOutputStream), report packets (cover, contents,
+│             page spans), public-copy redaction (hides personal columns)
 └── ui/       Compose screens: setup, home, members, attendance (+ QR
               scanner), export + preview, QR cards, reports (+ glossary
-              dialog, share card privacy dialog), manage (types),
-              appearance, settings, backups, theme, shared preview scaffold
-              and component kit
+              dialog, report packets), Pulse insights (+ share card preview
+              dialog), care queue, search, help, manage (types), appearance,
+              settings, backups, theme, shared preview scaffold (single-page
+              and paged) and component kit
 app/src/main/assets/   JILN_Attendance_Sheet.docx template + embedded logo
 app/src/test/          Unit tests (see below)
 app/src/androidTest/   Compose UI + rendering checks on a device/emulator
@@ -733,7 +750,7 @@ app/src/androidTest/   Compose UI + rendering checks on a device/emulator
 
 ## Tests
 
-`app/src/test` has **429 unit tests in 48 classes** covering Sunday/week
+`app/src/test` has **436 unit tests in 50 classes** covering Sunday/week
 mapping, age calculation, profile suggestions, profile derivation at every
 age-band boundary, QR token format/payload/uniqueness and restore-time token
 issuing, dual-check sheet ticking, QR selection/layout geometry and page
@@ -760,7 +777,8 @@ card's location label and the QR check-in decision logic, plus the 5.0
 engines (care rules, Home command-center model, member attendance metrics and
 streaks, ranked search, data-integrity checks, backup checksum round trip) and
 a manifest privacy guard that fails if `INTERNET` or
-`ACCESS_NETWORK_STATE` is ever declared.
+`ACCESS_NETWORK_STATE` is ever declared, and that no notification, boot or
+other unexpected permission appears.
 
 The 5.1 suites add the Pulse engine (rate bases, windows, deltas, segments,
 cohorts, profile mix, goals), the seven insight report kinds (legacy inputs,
@@ -776,12 +794,15 @@ reports never offer it.)
 The 5.2 suites add the accent palette (custom seed derivation and 4.5:1
 contrast for every light/dark pair), the demo data tags (DEMO removal never
 touches real rows), localization groundwork (known language tags, English
-available now), What's new, diagnostics (counts only, no names/phones/tokens)
-and a manifest check confirming the camera is the only live permission.
+available now), What's new, diagnostics (counts only, no names/phones/tokens),
+the report-preset gating rules (which reports show a preset card), the
+report share-card removal guard (no report screen calls the share-card
+dialog), the Pulse share-card layout plan, and a manifest check confirming
+only camera, biometrics and fingerprint are declared.
 
 On-device reminders and the home-screen widget were tried in 5.2.0 and
-removed again for 5.2.1 after device testing, so the manifest is back to
-just the camera.
+removed again for 5.2.1 after device testing, so the manifest has no
+notification or boot permissions.
 
 `app/src/androidTest` adds Compose UI and render checks for setup flow and
 insets, report and sheet page rendering (long names, three-digit counts,
