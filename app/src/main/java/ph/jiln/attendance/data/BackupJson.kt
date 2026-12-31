@@ -68,6 +68,7 @@ internal object BackupJson {
             val obj = JSONObject()
             obj.put("uuid", p.uuid)
             obj.put("name", p.name)
+            obj.put("preferredName", p.preferredName?.ifBlank { null } ?: JSONObject.NULL)
             obj.put("phone", p.phone)
             obj.put("birthdate", p.birthdateEpochDay?.let { LocalDate.ofEpochDay(it).toString() } ?: JSONObject.NULL)
             obj.put("manualAge", p.manualAge ?: JSONObject.NULL)
@@ -326,7 +327,8 @@ internal object BackupJson {
                 updatedByDevice = obj.optString("updatedByDevice", LEGACY_DEVICE_ID),
                 versionVector = VersionVector.encode(parseVector(obj)),
                 deletedAt = optLongOrNull(obj, "deletedAt"),
-                mergedIntoUuid = if (obj.isNull("mergedIntoUuid")) null else obj.optString("mergedIntoUuid").ifBlank { null }
+                mergedIntoUuid = if (obj.isNull("mergedIntoUuid")) null else obj.optString("mergedIntoUuid").ifBlank { null },
+                preferredName = if (obj.isNull("preferredName")) null else obj.optString("preferredName").ifBlank { null }
             )
         }
 

@@ -59,7 +59,14 @@ class MainActivity : ComponentActivity() {
         if (target != null) pendingShortcut = target
     }
 
+    override fun onStart() {
+        super.onStart()
+        // Re-lock after the configured idle timeout when coming back (1.7).
+        viewModel.onAppForegrounded()
+    }
+
     override fun onStop() {
+        viewModel.onAppBackgrounded()
         viewModel.flushBackupOnStop()
         super.onStop()
     }

@@ -220,7 +220,9 @@ data class Person(
     val updatedByDevice: String = LEGACY_DEVICE_ID,
     val versionVector: String = "",
     val deletedAt: Long? = null,
-    val mergedIntoUuid: String? = null
+    val mergedIntoUuid: String? = null,
+    /** Optional preferred name / nickname (schema v7). */
+    val preferredName: String? = null
 ) {
     val statusEnum: PersonStatus get() = PersonStatus.fromName(status)
     val isGuest: Boolean get() = statusEnum == PersonStatus.GUEST
@@ -537,6 +539,9 @@ interface PersonDao {
     @Query("SELECT * FROM people ORDER BY LOWER(name) ASC")
     suspend fun getAllOnce(): List<Person>
 
+    @Query("SELECT * FROM people WHERE deletedAt IS NOT NULL ORDER BY deletedAt DESC")
+    fun observeTrashed(): Flow<List<Person>>
+
     @Query("SELECT * FROM people WHERE uuid = :uuid")
     fun observeByUuid(uuid: String): Flow<Person?>
 
@@ -568,6 +573,9 @@ interface PersonDao {
 
     @Query("DELETE FROM people")
     suspend fun deleteAll()
+
+    @Query("DELETE FROM people WHERE uuid = :uuid")
+    suspend fun deleteByUuid(uuid: String)
 
     @Query(
         "SELECT * FROM people WHERE deletedAt IS NULL AND LOWER(TRIM(name)) = LOWER(TRIM(:name)) AND uuid != :excludeUuid LIMIT 1"
@@ -606,6 +614,9 @@ interface PersonQrTokenDao {
 
     @Query("DELETE FROM person_qr_tokens")
     suspend fun deleteAll()
+
+    @Query("DELETE FROM person_qr_tokens WHERE personUuid = :personUuid")
+    suspend fun deleteForPerson(personUuid: String)
 }
 
 @Dao
@@ -678,6 +689,9 @@ interface AttendanceDao {
 
     @Query("DELETE FROM attendance WHERE uuid = :uuid")
     suspend fun deleteByUuid(uuid: String)
+
+    @Query("DELETE FROM attendance WHERE personUuid = :personUuid")
+    suspend fun deleteForPerson(personUuid: String)
 }
 
 @Dao
@@ -717,6 +731,9 @@ interface FollowUpTaskDao {
 
     @Query("DELETE FROM follow_up_tasks")
     suspend fun deleteAll()
+
+    @Query("DELETE FROM follow_up_tasks WHERE personUuid = :personUuid")
+    suspend fun deleteForPerson(personUuid: String)
 }
 
 @Dao
@@ -738,6 +755,9 @@ interface ContactLogDao {
 
     @Query("DELETE FROM contact_logs")
     suspend fun deleteAll()
+
+    @Query("DELETE FROM contact_logs WHERE personUuid = :personUuid")
+    suspend fun deleteForPerson(personUuid: String)
 }
 
 @Database(
@@ -752,7 +772,7 @@ interface ContactLogDao {
         FollowUpTask::class,
         ContactLog::class
     ],
-    version = 6,
+    version = 7,
     exportSchema = true
 )
 abstract class JilnDatabase : RoomDatabase() {
@@ -882,6 +902,17 @@ abstract class JilnDatabase : RoomDatabase() {
                     "CREATE INDEX IF NOT EXISTS `index_contact_logs_taskUuid` " +
                         "ON `contact_logs` (`taskUuid`)"
                 )
+            }
+        }
+
+        /**
+         * v6 -> v7 (Member 360). People gain an optional preferred name
+         * (nickname). It starts NULL: every existing person reads exactly as
+         * before and falls back to their full name.
+         */
+        val MIGRATION_6_7: Migration = object : Migration(6, 7) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `people` ADD COLUMN `preferredName` TEXT")
             }
         }
 

@@ -22,9 +22,13 @@ Unit tests at audit time: `.\gradlew.bat testDebugUnitTest` → **BUILD SUCCESSF
 > attendance, Scan QR, Add member), Scanner 2.0 (schema v5: continuous door mode, QrScanEngine,
 > token expiry/purpose; MIGRATION_4_5) and Care Queue durability (schema v6: FollowUpTask and
 > ContactLog tables, deterministic task ids, automatic closing with outcome, contact log, member
-> detail Care card; MIGRATION_5_6; tasks and logs in backups). Unit tests: 280 in 35 classes, 0
-> failures. Member list upgrades (nickname, sort, smart filters, Trash, Merge 2.0), Member 360
-> extras, App lock and Waves 2-5 remain open; see `docs/APP_STATE.md` section 0.
+> detail Care card; MIGRATION_5_6; tasks and logs in backups), Member 360 extras (Call / Text /
+> Share summary), member list upgrades (nickname, sort menu, smart filter chips, phone search,
+> Trash & restore, Merge 2.0 with field choice, union, audit and undo; MIGRATION_6_7 adds
+> `people.preferredName`) and App lock + privacy mode (PIN verifier, lock timeouts, biometric
+> unlock, recovery code, privacy masking, block screenshots, backup password strength and
+> passphrase generator). Unit tests: 328 in 37 classes, 0 failures. Waves 2-5 remain open;
+> see `docs/APP_STATE.md` section 0.
 
 ---
 

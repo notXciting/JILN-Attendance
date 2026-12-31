@@ -14,6 +14,14 @@ data class MemberAttendanceMark(
     val excused: Boolean = false
 )
 
+/** Attendance over a fixed window of the latest recorded gatherings (excused skipped). */
+data class WindowRate(
+    val window: Int,
+    val attended: Int,
+    val possible: Int,
+    val ratePercent: Int?
+)
+
 /** A member's attendance picture over all recorded gatherings. Pure data. */
 data class MemberAttendanceSummary(
     val personUuid: String,
@@ -34,7 +42,11 @@ data class MemberAttendanceSummary(
     /** The most recent recorded gatherings, newest first. */
     val recent: List<MemberAttendanceMark>,
     /** Every recorded gathering the member was absent from, newest first (for care). */
-    val absences: List<MemberAttendanceMark>
+    val absences: List<MemberAttendanceMark>,
+    /** Rate over the last 8 recorded gatherings the member was expected at. */
+    val last8: WindowRate = WindowRate(8, 0, 0, null),
+    /** Rate over the last 12 recorded gatherings the member was expected at. */
+    val last12: WindowRate = WindowRate(12, 0, 0, null)
 )
 
 /**
@@ -155,8 +167,22 @@ object MemberMetrics {
             lastAttendedEpochDay = lastAttended,
             guestVisitCount = if (person.isGuest) attended else 0,
             recent = marks.reversed().take(RECENT_LIMIT),
-            absences = marks.filter { !it.present && !it.excused }.reversed()
+            absences = marks.filter { !it.present && !it.excused }.reversed(),
+            last8 = windowRate(marks, 8),
+            last12 = windowRate(marks, 12)
         )
+    }
+
+    /**
+     * Attended / possible / rate over the last [window] recorded gatherings
+     * this person was expected at (excused marks are skipped, as everywhere).
+     * [marks] is oldest-first. Nothing expected yet gives a null rate.
+     */
+    fun windowRate(marks: List<MemberAttendanceMark>, window: Int): WindowRate {
+        val expected = marks.filter { !it.excused }.takeLast(window)
+        val attended = expected.count { it.present }
+        val rate = if (expected.isEmpty()) null else ((attended * 100.0) / expected.size).toInt()
+        return WindowRate(window = window, attended = attended, possible = expected.size, ratePercent = rate)
     }
 
     /**
@@ -172,4 +198,49 @@ object MemberMetrics {
     /** Joining day helper for tests and callers that only need a LocalDate. */
     fun joinedDate(person: Person, zone: ZoneId = ZoneId.systemDefault()): LocalDate? =
         joinedEpochDay(person, zone)?.let { LocalDate.ofEpochDay(it) }
+
+    /** One-line "6 of 8 recorded gatherings (75%)" label for a window rate. */
+    fun windowLabel(rate: WindowRate): String {
+        val base = "last ${rate.window}: ${rate.attended} of ${rate.possible}"
+        return rate.ratePercent?.let { "$base ($it%)" } ?: "$base (no records yet)"
+    }
+
+    /**
+     * Plain-text attendance summary for one person, ready to share (1.4
+     * per-person report). Built only from the person and their summary, so it
+     * is pure and JVM-testable; no Android types.
+     */
+    fun shareText(person: Person, summary: MemberAttendanceSummary, today: LocalDate): String {
+        val lines = mutableListOf<String>()
+        val nickname = person.preferredName?.trim()?.takeIf { it.isNotEmpty() }
+        val who = if (nickname != null) "${person.name} ($nickname)" else person.name
+        val badges = person.allProfileEnums.joinToString(" + ") { it.code }
+        lines += "$who - $badges"
+        if (person.isGuest) {
+            val visits = summary.guestVisitCount
+            val visitText = when {
+                visits == 0 -> "no visits recorded yet"
+                visits == 1 -> "1 visit"
+                else -> "$visits visits (Returning guest)"
+            }
+            lines += "Guest - $visitText"
+        } else {
+            val rate = summary.ratePercent
+            lines += if (rate == null) {
+                "Attendance: no recorded gatherings yet"
+            } else {
+                "Attendance: ${summary.attendedCount} of ${summary.possibleCount} recorded gatherings ($rate%)"
+            }
+            lines += "Last ${summary.last8.window}: ${summary.last8.attended} of ${summary.last8.possible}" +
+                (summary.last8.ratePercent?.let { " ($it%)" } ?: "")
+            lines += "Last ${summary.last12.window}: ${summary.last12.attended} of ${summary.last12.possible}" +
+                (summary.last12.ratePercent?.let { " ($it%)" } ?: "")
+            lines += "Current streak: " + if (summary.currentStreak > 0) "${summary.currentStreak} in a row" else "0"
+            lines += "Longest streak: ${summary.longestStreak}"
+        }
+        val last = summary.lastAttendedEpochDay
+        lines += "Last attended: " + (last?.let { DateUtils.formatDisplay(LocalDate.ofEpochDay(it)) } ?: "never recorded")
+        lines += "As of ${DateUtils.formatDisplay(today)}"
+        return lines.joinToString("\n")
+    }
 }

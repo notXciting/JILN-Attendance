@@ -2,6 +2,7 @@ package ph.jiln.attendance.ui
 
 import android.content.Intent
 import android.net.Uri
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -42,17 +43,20 @@ import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Email
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Unarchive
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
+import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.ExposedDropdownMenuDefaults
@@ -95,11 +99,16 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import ph.jiln.attendance.data.DateUtils
+import ph.jiln.attendance.data.DirectoryContext
 import ph.jiln.attendance.data.Gender
+import ph.jiln.attendance.data.MemberDirectory
 import ph.jiln.attendance.data.MemberMetrics
+import ph.jiln.attendance.data.MemberSmartFilter
+import ph.jiln.attendance.data.MemberSort
 import ph.jiln.attendance.data.Person
 import ph.jiln.attendance.data.Profile
 import ph.jiln.attendance.data.PersonStatus
+import ph.jiln.attendance.data.PrivacyMask
 import ph.jiln.attendance.data.QrImportCheck
 import ph.jiln.attendance.data.CareQueueModel
 import ph.jiln.attendance.data.CareTaskEngine
@@ -121,36 +130,51 @@ import java.util.Locale
 fun MembersScreen(
     viewModel: AppViewModel,
     onOpenMember: (String) -> Unit,
-    onAddMember: () -> Unit
+    onAddMember: () -> Unit,
+    onOpenTrash: () -> Unit = {},
+    initialSmartFilter: String? = null,
+    initialQuery: String = ""
 ) {
     val members by viewModel.members.collectAsState()
+    val trashed by viewModel.trashedPeople.collectAsState()
+    val attendance by viewModel.attendance.collectAsState()
+    val gatherings by viewModel.gatherings.collectAsState()
     // Saveable so the list comes back with the same search, filters and
     // scroll position after opening a member or another screen.
-    var query by rememberSaveable { mutableStateOf("") }
+    var query by rememberSaveable { mutableStateOf(initialQuery) }
     var profileFilter by rememberSaveable { mutableStateOf<Profile?>(null) }
     var showArchived by rememberSaveable { mutableStateOf(false) }
     var showGuests by rememberSaveable { mutableStateOf(false) }
+    var sortName by rememberSaveable { mutableStateOf(MemberSort.NAME.name) }
+    var smartName by rememberSaveable { mutableStateOf(initialSmartFilter) }
+    var compact by rememberSaveable { mutableStateOf(false) }
+    var sortMenuOpen by remember { mutableStateOf(false) }
+    val sort = MemberSort.entries.firstOrNull { it.name == sortName } ?: MemberSort.NAME
+    val smart = MemberSmartFilter.entries.firstOrNull { it.name == smartName }
 
     val today = remember { LocalDate.now() }
-    val visible = remember(members, query, profileFilter, showArchived, showGuests) {
+    val directoryContext = remember(today, members, attendance, gatherings) {
+        DirectoryContext.build(
+            today = today,
+            people = members,
+            recorded = MemberMetrics.recordedGatherings(gatherings, attendance)
+        )
+    }
+    // Scope toggles (archived / guests) first; search and smart filters live inside them.
+    val scope = remember(members, showArchived, showGuests) {
         members
             .filter { if (showArchived) it.isArchived else !it.isArchived }
             .filter { if (showGuests) it.isGuest else !it.isGuest }
-            .filter { member ->
-                val filter = profileFilter
-                filter == null || member.hasProfile(filter)
-            }
-            .filter {
-                query.isBlank() || it.name.contains(query.trim(), ignoreCase = true) ||
-                    it.phone.contains(query.trim()) ||
-                    it.allProfileEnums.any { profile ->
-                        profile.code.contains(query.trim(), ignoreCase = true) ||
-                            profile.title.contains(query.trim(), ignoreCase = true)
-                    }
-            }
-            .sortedWith(
-                compareBy<Person> { it.profileEnum.ordinal }.thenBy { it.name.lowercase() }
-            )
+    }
+    val visible = remember(scope, query, profileFilter, smart, sort, directoryContext) {
+        val byProfile = scope.filter { member ->
+            val filter = profileFilter
+            filter == null || member.hasProfile(filter)
+        }
+        val bySmart = if (smart == null) byProfile
+        else byProfile.filter { MemberDirectory.matchesSmart(it, smart, directoryContext) }
+        val byQuery = bySmart.filter { MemberDirectory.matchesQuery(it, query) }
+        MemberDirectory.sortPeople(byQuery, sort, directoryContext)
     }
     val activeCount = members.count { !it.isArchived && !it.isGuest }
     val guestCount = members.count { !it.isArchived && it.isGuest }
@@ -158,18 +182,60 @@ fun MembersScreen(
     Box(Modifier.fillMaxSize().imePadding()) {
         Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
             Spacer(Modifier.height(14.dp))
-            Text("Members", style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.primary)
-            Text(
-                "$activeCount active · ${members.size - activeCount - guestCount} archived" +
-                    if (guestCount > 0) " · $guestCount guests" else "",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Members", style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.primary)
+                    Text(
+                        "$activeCount active · ${members.size - activeCount - guestCount} archived" +
+                            if (guestCount > 0) " · $guestCount guests" else "",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Spacer(Modifier.width(8.dp))
+                Box {
+                    OutlinedButton(
+                        onClick = { sortMenuOpen = true },
+                        shape = RoundedCornerShape(JilnTokens.PillPercent),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                        modifier = Modifier.heightIn(min = 40.dp)
+                    ) {
+                        Text(
+                            "Sort: ${sort.label}",
+                            style = MaterialTheme.typography.labelLarge,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    DropdownMenu(expanded = sortMenuOpen, onDismissRequest = { sortMenuOpen = false }) {
+                        for (option in MemberSort.entries) {
+                            DropdownMenuItem(
+                                text = { Text(option.label) },
+                                onClick = {
+                                    sortName = option.name
+                                    sortMenuOpen = false
+                                },
+                                leadingIcon = if (option == sort) {
+                                    { Icon(Icons.Filled.Check, contentDescription = "Selected") }
+                                } else null
+                            )
+                        }
+                        HorizontalDivider()
+                        DropdownMenuItem(
+                            text = { Text(if (compact) "Comfortable rows" else "Compact rows") },
+                            onClick = {
+                                compact = !compact
+                                sortMenuOpen = false
+                            }
+                        )
+                    }
+                }
+            }
             Spacer(Modifier.height(12.dp))
             JilnTextField(
                 value = query,
                 onValueChange = { query = it },
-                placeholder = "Search name or cellphone…",
+                placeholder = "Search name, nickname, phone or notes…",
                 leadingIcon = Icons.Filled.Search,
                 trailingIcon = {
                     if (query.isNotEmpty()) {
@@ -190,11 +256,7 @@ fun MembersScreen(
                     )
                 }
                 items(Profile.entries.toList()) { profile ->
-                    val scopeCount = members.count {
-                        (if (showArchived) it.isArchived else !it.isArchived) &&
-                            (if (showGuests) it.isGuest else !it.isGuest) &&
-                            it.hasProfile(profile)
-                    }
+                    val scopeCount = scope.count { it.hasProfile(profile) }
                     FilterChip(
                         selected = profileFilter == profile,
                         onClick = { profileFilter = if (profileFilter == profile) null else profile },
@@ -217,6 +279,40 @@ fun MembersScreen(
                         selected = showArchived,
                         onClick = { showArchived = !showArchived },
                         label = { Text("Archived · ${members.count { it.isArchived }}") },
+                        shape = RoundedCornerShape(JilnTokens.PillPercent)
+                    )
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+            // Smart filters (1.4): one tap finds who the church needs to look after.
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                item {
+                    FilterChip(
+                        selected = smart == null,
+                        onClick = { smartName = null },
+                        label = { Text("Everyone") },
+                        shape = RoundedCornerShape(JilnTokens.PillPercent)
+                    )
+                }
+                items(MemberSmartFilter.entries.toList()) { option ->
+                    val count = scope.count { member ->
+                        val filter = profileFilter
+                        (filter == null || member.hasProfile(filter)) &&
+                            MemberDirectory.matchesSmart(member, option, directoryContext)
+                    }
+                    FilterChip(
+                        selected = smart == option,
+                        onClick = { smartName = if (smart == option) null else option.name },
+                        label = { Text(if (count > 0) "${option.label} · $count" else option.label) },
+                        shape = RoundedCornerShape(JilnTokens.PillPercent)
+                    )
+                }
+                item {
+                    FilterChip(
+                        selected = false,
+                        onClick = onOpenTrash,
+                        label = { Text("Trash · ${trashed.size}") },
+                        leadingIcon = { Icon(Icons.Filled.Delete, contentDescription = null, modifier = Modifier.size(16.dp)) },
                         shape = RoundedCornerShape(JilnTokens.PillPercent)
                     )
                 }
@@ -247,17 +343,17 @@ fun MembersScreen(
                     EmptyState(
                         title = "No matches",
                         message = if (showArchived) "No archived members here."
-                        else "No members match this search or filter."
+                        else "No members match this search, filter or sort."
                     )
                 }
             } else {
                 LazyColumn(
                     state = rememberScreenLazyListState("members.list"),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(if (compact) 6.dp else 10.dp),
                     modifier = Modifier.weight(1f)
                 ) {
                     items(visible, key = { it.uuid }) { member ->
-                        MemberCard(member = member, today = today) { onOpenMember(member.uuid) }
+                        MemberCard(member = member, today = today, compact = compact) { onOpenMember(member.uuid) }
                     }
                     item { Spacer(Modifier.height(84.dp)) }
                 }
@@ -279,17 +375,17 @@ fun MembersScreen(
 }
 
 @Composable
-private fun MemberCard(member: Person, today: LocalDate, onClick: () -> Unit) {
+private fun MemberCard(member: Person, today: LocalDate, compact: Boolean = false, onClick: () -> Unit) {
     val age = DateUtils.ageOf(member, today)
     val subtitle = buildList {
         age?.let { add("Age $it") }
         if (member.phone.isNotBlank()) add(member.phone)
     }.joinToString(" · ")
 
-    JilnCard(onClick = onClick, padding = 14.dp) {
+    JilnCard(onClick = onClick, padding = if (compact) 10.dp else 14.dp) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            MemberAvatar(member)
-            Spacer(Modifier.width(14.dp))
+            MemberAvatar(member, sizeDp = if (compact) 40 else 52)
+            Spacer(Modifier.width(if (compact) 10.dp else 14.dp))
             Column(Modifier.weight(1f)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(
@@ -307,7 +403,16 @@ private fun MemberCard(member: Person, today: LocalDate, onClick: () -> Unit) {
                         Text("Guest", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
-                Spacer(Modifier.height(4.dp))
+                if (!member.preferredName.isNullOrBlank()) {
+                    Text(
+                        text = "\"${member.preferredName}\"",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                Spacer(Modifier.height(if (compact) 2.dp else 4.dp))
                 // Second line: profile badge(s) first, then "Age · phone".
                 // The text wraps instead of being cut off, so large text sizes
                 // stay readable.
@@ -357,6 +462,11 @@ fun MemberDetailScreen(
     val member = members.firstOrNull { it.uuid == personUuid }
     val context = LocalContext.current
     val memberName = member?.name ?: "this member"
+    // Privacy mode (1.7): mask phone and notes until the user taps to reveal.
+    val detailSettings by viewModel.settings.collectAsState()
+    val privacy = detailSettings?.privacyMode == true
+    var revealContact by remember(personUuid) { mutableStateOf(false) }
+    val maskOn = privacy && !revealContact
 
     var showDelete by remember { mutableStateOf(false) }
     var showArchiveConfirm by remember { mutableStateOf(false) }
@@ -458,6 +568,15 @@ fun MemberDetailScreen(
                     color = MaterialTheme.colorScheme.onSurface,
                     textAlign = androidx.compose.ui.text.style.TextAlign.Center
                 )
+                if (!member.preferredName.isNullOrBlank()) {
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        "\"${member.preferredName}\"",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                    )
+                }
                 Spacer(Modifier.height(8.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     ProfileBadge(member.profileEnum)
@@ -486,6 +605,9 @@ fun MemberDetailScreen(
             JilnCard {
                 Text("Details", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
                 Spacer(Modifier.height(6.dp))
+                if (!member.preferredName.isNullOrBlank()) {
+                    InfoRow("Nickname", member.preferredName)
+                }
                 InfoRow(
                     "Profile",
                     member.allProfileEnums.joinToString(" · ") { "${it.code} — ${it.title}" }
@@ -499,7 +621,7 @@ fun MemberDetailScreen(
                 Box(Modifier.fillMaxWidth()) {
                     InfoRow(
                         "Cellphone",
-                        member.phone.ifBlank { "—" },
+                        if (maskOn) PrivacyMask.phone(member.phone) else member.phone.ifBlank { "—" },
                         valueModifier = Modifier.padding(end = 48.dp)
                     )
                     if (member.phone.isNotBlank()) {
@@ -514,6 +636,43 @@ fun MemberDetailScreen(
                         }
                     }
                 }
+                if (privacy && member.phone.isNotBlank() && !revealContact) {
+                    TextButton(onClick = { revealContact = true }) {
+                        Text(PrivacyMask.REVEAL_LABEL, fontWeight = FontWeight.SemiBold)
+                    }
+                }
+                // Quick actions (1.4): call or text straight from the member page.
+                // Both open the phone's dialer / messaging app pre-filled; the
+                // app never calls or texts by itself.
+                if (member.phone.isNotBlank()) {
+                    Spacer(Modifier.height(6.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        OutlinedButton(
+                            onClick = {
+                                val intent = Intent(Intent.ACTION_DIAL, Uri.parse("tel:${member.phone}"))
+                                runCatching { context.startActivity(intent) }
+                            },
+                            modifier = Modifier.weight(1f).heightIn(min = 46.dp),
+                            shape = RoundedCornerShape(14.dp)
+                        ) {
+                            Icon(Icons.Filled.Call, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Call", fontWeight = FontWeight.SemiBold)
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                val intent = Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:${member.phone}"))
+                                runCatching { context.startActivity(intent) }
+                            },
+                            modifier = Modifier.weight(1f).heightIn(min = 46.dp),
+                            shape = RoundedCornerShape(14.dp)
+                        ) {
+                            Icon(Icons.Filled.Email, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Text", fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+                }
                 InfoRow(
                     "Member since",
                     Instant.ofEpochMilli(member.createdAt).atZone(ZoneId.systemDefault()).toLocalDate()
@@ -522,7 +681,7 @@ fun MemberDetailScreen(
                 InfoRow("Type", if (member.isGuest) "Guest" else "Member")
                 InfoRow("Status", if (member.isArchived) "Archived" else "Active")
                 if (member.notes.isNotBlank()) {
-                    InfoRow("Notes", member.notes)
+                    InfoRow("Notes", if (maskOn) PrivacyMask.note(member.notes) else member.notes)
                 }
             }
 
@@ -561,6 +720,25 @@ fun MemberDetailScreen(
                     )
                 }
                 Spacer(Modifier.height(10.dp))
+                if (member.isGuest) {
+                    val visits = attendanceSummary.guestVisitCount
+                    InfoRow(
+                        "Guest visits",
+                        if (visits >= 2) "$visits (Returning guest)" else visits.toString()
+                    )
+                }
+                InfoRow(
+                    "Last 8 gatherings",
+                    attendanceSummary.last8.ratePercent?.let {
+                        "${attendanceSummary.last8.attended} of ${attendanceSummary.last8.possible} ($it%)"
+                    } ?: "No records yet"
+                )
+                InfoRow(
+                    "Last 12 gatherings",
+                    attendanceSummary.last12.ratePercent?.let {
+                        "${attendanceSummary.last12.attended} of ${attendanceSummary.last12.possible} ($it%)"
+                    } ?: "No records yet"
+                )
                 InfoRow(
                     "Last attended",
                     attendanceSummary.lastAttendedEpochDay?.let { DateUtils.formatDisplay(LocalDate.ofEpochDay(it)) }
@@ -597,7 +775,8 @@ fun MemberDetailScreen(
                             )
                             Spacer(Modifier.width(8.dp))
                             Text(
-                                text = "${DateUtils.formatDisplay(LocalDate.ofEpochDay(mark.dateEpochDay))} · ${mark.title}",
+                                text = "${DateUtils.formatDisplay(LocalDate.ofEpochDay(mark.dateEpochDay))} · ${mark.title}" +
+                                    if (mark.excused) " · excused" else "",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 1,
@@ -605,6 +784,26 @@ fun MemberDetailScreen(
                             )
                         }
                     }
+                }
+                // Per-person report (1.4): a plain-text summary of this member's
+                // attendance, shared through the phone's share sheet.
+                Spacer(Modifier.height(10.dp))
+                OutlinedButton(
+                    onClick = {
+                        val text = MemberMetrics.shareText(member, attendanceSummary, today)
+                        val send = Intent(Intent.ACTION_SEND).apply {
+                            type = "text/plain"
+                            putExtra(Intent.EXTRA_SUBJECT, "Attendance report: ${member.name}")
+                            putExtra(Intent.EXTRA_TEXT, text)
+                        }
+                        runCatching { context.startActivity(Intent.createChooser(send, "Share report")) }
+                    },
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 46.dp),
+                    shape = RoundedCornerShape(14.dp)
+                ) {
+                    Icon(Icons.Filled.Share, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Share attendance report", fontWeight = FontWeight.SemiBold)
                 }
             }
 
@@ -1108,6 +1307,7 @@ fun MemberFormScreen(
     val isEditing = existingPersonUuid != null
 
     var name by remember { mutableStateOf("") }
+    var nickname by remember { mutableStateOf("") }
     var phone by remember { mutableStateOf("") }
     var birthdate by remember { mutableStateOf<LocalDate?>(null) }
     var manualAgeText by remember { mutableStateOf("") }
@@ -1146,6 +1346,7 @@ fun MemberFormScreen(
     LaunchedEffect(existing) {
         if (existing != null && !populated) {
             name = existing.name
+            nickname = existing.preferredName ?: ""
             phone = existing.phone
             birthdate = existing.birthdateEpochDay?.let { DateUtils.fromEpochDay(it) }
             manualAgeText = existing.manualAge?.toString() ?: ""
@@ -1189,6 +1390,7 @@ fun MemberFormScreen(
         return Person(
             uuid = existingPersonUuid ?: "",
             name = name.trim(),
+            preferredName = nickname.trim().ifBlank { null },
             phone = phone.trim(),
             birthdateEpochDay = birthdate?.toEpochDay(),
             manualAge = if (birthdate == null) manualAgeText.toIntOrNull() else null,
@@ -1270,6 +1472,12 @@ fun MemberFormScreen(
                 placeholder = "e.g. Maria Clara Santos",
                 isError = nameError != null,
                 supportingText = nameError?.let { { Text(it, color = MaterialTheme.colorScheme.error) } }
+            )
+            JilnTextField(
+                value = nickname,
+                onValueChange = { nickname = it.take(40) },
+                label = "Nickname (optional)",
+                placeholder = "What they like to be called"
             )
 
             // 2. Status: Member or Guest.

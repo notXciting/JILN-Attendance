@@ -140,6 +140,23 @@ phones.
   recorded gatherings), current and longest streak, "missed recently", last
   attended and a recent timeline of present/absent marks. Guests see their
   visit count instead of an attendance rate.
+- **Member 360 extras (5.0):** **Call** and **Text** buttons on Member detail
+  open the phone's dialer or SMS app pre-filled (the app never calls or texts
+  by itself), and **Share summary** shares a short text report of that
+  person's attendance (rate over the last 8 and 12 recorded gatherings,
+  streaks, last attended).
+- **Directory upgrades (5.0):** a **Sort** menu (Name, Profile order, Age,
+  Recently attended, Longest absent) and smart filter chips with live counts
+  (First-timers, Visitors, Returning guests, Birthdays this month, No phone,
+  Not in 3 weeks, Recently added). Search also looks at phone numbers and
+  ignores spaces, dashes and the +63 / 0 prefix.
+- **Trash & restore (5.0):** deleted people move to **Trash** (Members
+  screen) where they can be restored or removed forever; attendance history
+  is kept until a person is removed forever.
+- **Merge 2.0 (5.0):** when two records look like the same person, pick each
+  field from either record before merging; history moves to the kept record,
+  phone numbers can be kept as a union, and every merge is recorded so it can
+  be undone from the merge audit list.
 - Archive/unarchive members without losing their history, and regenerate a
   member's QR code from Member detail when a card is lost.
 - **Import old QR** on Member detail (next to Regenerate QR) brings an old
@@ -464,6 +481,19 @@ phones.
   (Android Keystore, AES-256-GCM) envelope, never as plain text, and is
   never included in a backup file.
 
+- **App lock (5.0):** Settings -> Security & privacy -> App lock asks for a
+  4-8 digit PIN when the app opens (immediately, after 1 minute, after 5
+  minutes, or only on cold start). There is no lockout: your PIN, your
+  phone's own screen lock (fingerprint or pattern, via the system
+  BiometricPrompt) and a one-time recovery code all unlock the app. Only
+  salted PBKDF2 hashes are stored (wrapped by the Android Keystore), never
+  the PIN itself.
+- **Privacy mode (5.0):** masks phone numbers and notes on Member detail
+  until you tap Show contact. **Block screenshots** keeps the app out of
+  screenshots and the recent-apps view.
+- **Backup password UX (5.0):** the set-password dialog shows a live strength
+  label and can suggest a strong four-word passphrase made on the phone.
+
 ## Build from source
 
 Requirements: **JDK 17** and **Android SDK 35**.
@@ -545,7 +575,7 @@ app/src/androidTest/   Compose UI + rendering checks on a device/emulator
 
 ## Tests
 
-`app/src/test` has **229 unit tests in 31 classes** covering Sunday/week
+`app/src/test` has **328 unit tests in 37 classes** covering Sunday/week
 mapping, age calculation, profile suggestions, profile derivation at every
 age-band boundary, QR token format/payload/uniqueness and restore-time token
 issuing, dual-check sheet ticking, QR selection/layout geometry and page

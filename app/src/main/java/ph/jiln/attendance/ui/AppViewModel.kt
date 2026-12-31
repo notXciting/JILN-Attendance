@@ -8,11 +8,15 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import ph.jiln.attendance.data.AppLockRules
 import ph.jiln.attendance.data.AppRepository
 import ph.jiln.attendance.data.AppSettings
+import ph.jiln.attendance.data.LockTimeout
+import ph.jiln.attendance.data.RecoveryCode
 import ph.jiln.attendance.data.BackupFrequency
 import ph.jiln.attendance.data.AttendanceRecord
 import ph.jiln.attendance.data.AttendanceSession
@@ -69,6 +73,10 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         repository.contactLogs.stateIn(
             viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList()
         )
+    /** Recently deleted people (not merged into anyone) for the Trash list (1.4). */
+    val trashedPeople: StateFlow<List<Person>> = repository.trashedPeople.stateIn(
+        viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList()
+    )
 
     private val _message = MutableStateFlow<String?>(null)
     val message: StateFlow<String?> = _message
@@ -491,14 +499,68 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun combinePeople(survivorUuid: String, duplicateUuid: String, onDone: (() -> Unit)? = null) {
+    /** Merge 2.0: merges [duplicateUuid] into [survivorUuid] with field choices; reports the audit id (null on failure). */
+    fun combinePeople(
+        survivorUuid: String,
+        duplicateUuid: String,
+        choice: ph.jiln.attendance.data.MergeChoice? = null,
+        onDone: ((String?) -> Unit)? = null
+    ) {
         viewModelScope.launch {
-            runCatching { repository.combinePeople(survivorUuid, duplicateUuid) }
-                .onSuccess {
-                    showMessage("People combined.")
-                    onDone?.invoke()
+            runCatching { repository.combinePeople(survivorUuid, duplicateUuid, choice) }
+                .onSuccess { auditId ->
+                    if (auditId != null) {
+                        showMessage("People merged. Undo is available in Duplicate review.")
+                    } else {
+                        showMessage("Could not merge these people.")
+                    }
+                    onDone?.invoke(auditId)
                 }
                 .onFailure { showMessage(it.message ?: "Could not combine people.") }
+        }
+    }
+
+    fun loadMergeAudits(callback: (List<ph.jiln.attendance.data.MergeAudit>) -> Unit) {
+        viewModelScope.launch {
+            val list = runCatching {
+                withContext(Dispatchers.IO) { repository.mergeAudits() }
+            }.getOrDefault(emptyList())
+            callback(list)
+        }
+    }
+
+    /** Undoes a recent merge; reports whether it ran. */
+    fun undoMerge(auditUuid: String, onDone: ((Boolean) -> Unit)? = null) {
+        viewModelScope.launch {
+            val ok = runCatching { repository.undoMerge(auditUuid) }.getOrDefault(false)
+            showMessage(if (ok) "Merge undone." else "This merge can no longer be undone.")
+            onDone?.invoke(ok)
+        }
+    }
+
+    // ---------- Trash (recently deleted) ----------
+
+    fun restorePerson(personUuid: String, onDone: (() -> Unit)? = null) {
+        viewModelScope.launch {
+            val ok = runCatching { repository.restorePerson(personUuid) }.getOrDefault(false)
+            showMessage(if (ok) "Member restored." else "Could not restore this member.")
+            onDone?.invoke()
+        }
+    }
+
+    fun removePersonForever(personUuid: String, onDone: (() -> Unit)? = null) {
+        viewModelScope.launch {
+            val ok = runCatching { repository.removePersonForever(personUuid) }.getOrDefault(false)
+            showMessage(if (ok) "Removed forever." else "Could not remove this member.")
+            onDone?.invoke()
+        }
+    }
+
+    fun emptyTrash(onDone: (() -> Unit)? = null) {
+        viewModelScope.launch {
+            val removed = runCatching { repository.emptyTrash() }.getOrDefault(0)
+            showMessage(if (removed > 0) "Trash emptied. $removed removed forever." else "Trash is already empty.")
+            onDone?.invoke()
         }
     }
 
@@ -1025,6 +1087,156 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     fun setDoorTorch(enabled: Boolean) {
         viewModelScope.launch(Dispatchers.IO) {
             runCatching { repository.settingsRepository.setDoorTorch(enabled) }
+        }
+    }
+
+    // ---------- App lock, privacy and security (Wave 1.7) ----------
+
+    private val _locked = MutableStateFlow(false)
+    val locked: StateFlow<Boolean> = _locked
+    private var leftForegroundAt: Long? = null
+
+    /**
+     * Cold start: lock whenever the app lock is on and a PIN exists. Runs in
+     * parallel with settings loading; the root holds the splash until both
+     * the settings and this check are ready (see [appLockReady]).
+     */
+    private val _appLockReady = MutableStateFlow(false)
+    val appLockReady: StateFlow<Boolean> = _appLockReady
+
+    init {
+        viewModelScope.launch {
+            val s = runCatching { repository.settings.first() }.getOrNull()
+            if (s != null && AppLockRules.lockedOnLaunch(s.appLockEnabled, s.hasAppLockPin)) {
+                _locked.value = true
+            }
+            _appLockReady.value = true
+        }
+    }
+
+    /** Called when the app goes to the background (MainActivity.onStop). */
+    fun onAppBackgrounded() {
+        leftForegroundAt = System.currentTimeMillis()
+    }
+
+    /** Called when the app returns to the foreground; locks once the timeout has passed. */
+    fun onAppForegrounded() {
+        val s = settings.value ?: return
+        val left = leftForegroundAt
+        leftForegroundAt = null
+        val now = System.currentTimeMillis()
+        if (AppLockRules.shouldLockOnResume(s.appLockEnabled, s.appLockTimeout, left, now)) {
+            _locked.value = true
+        }
+    }
+
+    fun markUnlocked() {
+        _locked.value = false
+    }
+
+    fun lockNow() {
+        _locked.value = true
+    }
+
+    /** Checks the PIN off the main thread (PBKDF2) and unlocks on success. */
+    fun unlockWithPin(pin: String, onDone: (Boolean) -> Unit) {
+        viewModelScope.launch {
+            val ok = withContext(Dispatchers.IO) {
+                runCatching { repository.settingsRepository.verifyAppLockPin(pin) }.getOrDefault(false)
+            }
+            if (ok) _locked.value = false
+            withContext(Dispatchers.Main) { onDone(ok) }
+        }
+    }
+
+    /** Unlocks with the one-time recovery code (no lockout, never a dead end). */
+    fun unlockWithRecoveryCode(code: String, onDone: (Boolean) -> Unit) {
+        viewModelScope.launch {
+            val ok = withContext(Dispatchers.IO) {
+                runCatching { repository.settingsRepository.verifyAppLockRecoveryCode(code) }
+                    .getOrDefault(false)
+            }
+            if (ok) _locked.value = false
+            withContext(Dispatchers.Main) { onDone(ok) }
+        }
+    }
+
+    /**
+     * Turns the app lock on with a fresh PIN and a one-time recovery code.
+     * [onDone] receives the formatted recovery code to show once, or null on
+     * failure. Only salted hashes are stored.
+     */
+    fun enableAppLock(pin: String, timeout: LockTimeout, onDone: (String?) -> Unit) {
+        viewModelScope.launch {
+            val code = RecoveryCode.generate()
+            val ok = withContext(Dispatchers.IO) {
+                runCatching {
+                    val sr = repository.settingsRepository
+                    sr.setAppLockPin(pin)
+                    sr.setAppLockRecoveryCode(code)
+                    sr.setAppLockTimeout(timeout)
+                    sr.setAppLockEnabled(true)
+                }.isSuccess
+            }
+            withContext(Dispatchers.Main) {
+                onDone(if (ok) RecoveryCode.format(code) else null)
+            }
+        }
+    }
+
+    /** Replaces the PIN and rotates the recovery code; returns the new formatted code. */
+    fun changeAppLockPin(pin: String, onDone: (String?) -> Unit) {
+        viewModelScope.launch {
+            val code = RecoveryCode.generate()
+            val ok = withContext(Dispatchers.IO) {
+                runCatching {
+                    val sr = repository.settingsRepository
+                    sr.setAppLockPin(pin)
+                    sr.setAppLockRecoveryCode(code)
+                }.isSuccess
+            }
+            withContext(Dispatchers.Main) {
+                onDone(if (ok) RecoveryCode.format(code) else null)
+            }
+        }
+    }
+
+    /** Issues a new one-time recovery code; returns it formatted for display once. */
+    fun regenerateRecoveryCode(onDone: (String?) -> Unit) {
+        viewModelScope.launch {
+            val code = RecoveryCode.generate()
+            val ok = withContext(Dispatchers.IO) {
+                runCatching { repository.settingsRepository.setAppLockRecoveryCode(code) }.isSuccess
+            }
+            withContext(Dispatchers.Main) {
+                onDone(if (ok) RecoveryCode.format(code) else null)
+            }
+        }
+    }
+
+    /** Turns the lock off and forgets the PIN and recovery code. */
+    fun disableAppLock() {
+        viewModelScope.launch {
+            runCatching { repository.settingsRepository.clearAppLock() }
+            _locked.value = false
+        }
+    }
+
+    fun setAppLockTimeout(timeout: LockTimeout) {
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching { repository.settingsRepository.setAppLockTimeout(timeout) }
+        }
+    }
+
+    fun setPrivacyMode(enabled: Boolean) {
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching { repository.settingsRepository.setPrivacyMode(enabled) }
+        }
+    }
+
+    fun setBlockScreenshots(enabled: Boolean) {
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching { repository.settingsRepository.setBlockScreenshots(enabled) }
         }
     }
 

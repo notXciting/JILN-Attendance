@@ -57,6 +57,9 @@ import kotlinx.coroutines.launch
 import ph.jiln.attendance.data.BackupFileInfo
 import ph.jiln.attendance.data.BackupSummary
 import ph.jiln.attendance.data.FolderAccessState
+import ph.jiln.attendance.data.PassphraseGenerator
+import ph.jiln.attendance.data.PasswordStrength
+import ph.jiln.attendance.data.PasswordStrengthRules
 
 /**
  * Separate "Backups" page: restore from a file, recent backups, sharing the
@@ -458,6 +461,17 @@ fun BackupsScreen(
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
                         visualTransformation = PasswordVisualTransformation()
                     )
+                    if (newPassword.isNotEmpty()) {
+                        val strength = PasswordStrengthRules.of(newPassword)
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            "Strength: ${strength.label}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (strength == PasswordStrength.TOO_SHORT || strength == PasswordStrength.WEAK)
+                                MaterialTheme.colorScheme.error
+                            else MaterialTheme.colorScheme.primary
+                        )
+                    }
                     Spacer(Modifier.height(8.dp))
                     JilnTextField(
                         value = confirmPassword,
@@ -465,6 +479,20 @@ fun BackupsScreen(
                         label = "Repeat password",
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
                         visualTransformation = PasswordVisualTransformation()
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    TextButton(onClick = {
+                        val suggestion = PassphraseGenerator.generate(words = 5)
+                        newPassword = suggestion
+                        confirmPassword = suggestion
+                        passwordDialogError = null
+                    }) {
+                        Text("Suggest a strong passphrase")
+                    }
+                    Text(
+                        "Made on this phone from a word list — five words, easy to write down. Copy both fields somewhere safe.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     if (passwordDialogError != null) {
                         Spacer(Modifier.height(6.dp))
@@ -475,7 +503,8 @@ fun BackupsScreen(
             confirmButton = {
                 TextButton(onClick = {
                     when {
-                        newPassword.length < 4 -> passwordDialogError = "Use at least 4 characters."
+                        newPassword.length < PasswordStrengthRules.MIN_LENGTH ->
+                            passwordDialogError = "Use at least ${PasswordStrengthRules.MIN_LENGTH} characters."
                         newPassword != confirmPassword -> passwordDialogError = "The passwords do not match."
                         else -> {
                             showSetPassword = false

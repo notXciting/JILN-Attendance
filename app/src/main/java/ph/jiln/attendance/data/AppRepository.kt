@@ -15,6 +15,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import org.json.JSONObject
 import ph.jiln.attendance.export.AttendanceSheetBuilder
 import ph.jiln.attendance.export.DocxWriter
 import ph.jiln.attendance.export.ExportPeriod
@@ -100,7 +101,8 @@ class AppRepository(private val context: Context) {
             JilnDatabase.MIGRATION_2_3,
             JilnDatabase.MIGRATION_3_4,
             JilnDatabase.MIGRATION_4_5,
-            JilnDatabase.MIGRATION_5_6
+            JilnDatabase.MIGRATION_5_6,
+            JilnDatabase.MIGRATION_6_7
         )
             .build()
     }
@@ -131,6 +133,9 @@ class AppRepository(private val context: Context) {
         .map { list -> list.filter { it.deletedAt == null } }
     val contactLogs: Flow<List<ContactLog>> = database.contactLogDao().observeAll()
         .map { list -> list.filter { it.deletedAt == null } }
+    /** Recently deleted people that were not merged into anyone (the Trash). */
+    val trashedPeople: Flow<List<Person>> = database.personDao().observeTrashed()
+        .map { list -> MemberDirectory.trashed(list) }
 
     private val startupNormalization: Deferred<Unit> = scope.async {
         runCatching { seedDefaultsIfNeeded() }
@@ -1085,27 +1090,51 @@ class AppRepository(private val context: Context) {
         markDirtyAndScheduleBackup()
     }
 
-    // ---------- Duplicate review ----------
+    // ---------- Duplicate review, Merge 2.0 and Trash (Member 360) ----------
 
     suspend fun duplicateCandidates(): List<Pair<Person, Person>> =
         DuplicateDetection.candidates(database.personDao().getActiveOnce())
 
+    /** Merge records kept on this phone, newest first (never in backups). */
+    suspend fun mergeAudits(): List<MergeAudit> = settingsRepository.mergeAudits()
+
+    private fun parseAttendanceJson(json: String): AttendanceRecord? =
+        runCatching { MergeModel.attendanceFromJson(JSONObject(json)) }.getOrNull()
+
     /**
-     * Combines a confirmed duplicate into [survivorUuid]: reassigns QR
-     * tokens and attendance history (merging duplicate marks for the same
-     * gathering), tombstones the duplicate with mergedIntoUuid so later
-     * imports or restores using the old id are redirected.
+     * Merge 2.0: combines a confirmed duplicate into [survivorUuid]. The
+     * survivor's fields follow [choice] (default: keep the survivor's values
+     * and fill blanks from the duplicate); QR tokens and care records move to
+     * the survivor; attendance is unioned into canonical survivor rows; the
+     * duplicate is tombstoned with mergedIntoUuid so later imports or restores
+     * using the old id are redirected. A [MergeAudit] with an undo snapshot is
+     * kept locally for the grace period. Returns the audit id, or null when
+     * the merge could not run (same person, missing or deleted rows).
      */
-    suspend fun combinePeople(survivorUuid: String, duplicateUuid: String) {
-        if (survivorUuid == duplicateUuid) return
-        val survivor = database.personDao().getByUuid(survivorUuid) ?: return
-        val duplicate = database.personDao().getByUuid(duplicateUuid) ?: return
-        if (survivor.deletedAt != null || duplicate.deletedAt != null) return
-        val now = System.currentTimeMillis()
+    suspend fun combinePeople(
+        survivorUuid: String,
+        duplicateUuid: String,
+        choice: MergeChoice? = null,
+        now: Long = System.currentTimeMillis()
+    ): String? {
+        if (survivorUuid == duplicateUuid) return null
+        val survivor = database.personDao().getByUuid(survivorUuid) ?: return null
+        val duplicate = database.personDao().getByUuid(duplicateUuid) ?: return null
+        if (survivor.deletedAt != null || duplicate.deletedAt != null) return null
         val device = deviceId()
+        val effectiveChoice = choice ?: MergeModel.suggestedChoice(survivor, duplicate)
+
+        // Snapshots for Undo, taken before anything changes.
+        val dupTokens = database.personQrTokenDao().getAllOnce().filter { it.personUuid == duplicateUuid }
+        val allAttendance = database.attendanceDao().getAllOnce()
+        val dupAttendance = allAttendance.filter { it.personUuid == duplicateUuid }
+        val survivorPriorAttendance = allAttendance.filter { it.personUuid == survivorUuid }
+        val dupTasks = database.followUpTaskDao().getAllOnce().filter { it.personUuid == duplicateUuid }
+        val dupLogs = database.contactLogDao().getAllOnce().filter { it.personUuid == duplicateUuid }
+
+        val createdAttendanceUuids = mutableListOf<String>()
         database.withTransaction {
             // QR tokens -> survivor (keep both cards working).
-            val dupTokens = database.personQrTokenDao().getAllOnce().filter { it.personUuid == duplicateUuid }
             for (t in dupTokens) {
                 val (vv, _) = bumpedVector(t.versionMap)
                 database.personQrTokenDao().insert(
@@ -1118,7 +1147,6 @@ class AppRepository(private val context: Context) {
                 )
             }
             // Attendance -> canonical survivor+gathering rows.
-            val dupAttendance = database.attendanceDao().getAllOnce().filter { it.personUuid == duplicateUuid }
             for (row in dupAttendance) {
                 val newUuid = SyncIds.attendanceUuid(survivorUuid, row.gatheringUuid)
                 val existing = database.attendanceDao()
@@ -1131,6 +1159,7 @@ class AppRepository(private val context: Context) {
                             updatedAt = now, updatedByDevice = device, versionVector = vv
                         )
                     )
+                    createdAttendanceUuids += newUuid
                 } else {
                     val same = existing.deletedAt == row.deletedAt
                     val existingMeta = VersionedMeta(
@@ -1159,6 +1188,34 @@ class AppRepository(private val context: Context) {
                 }
                 if (row.uuid != newUuid) database.attendanceDao().deleteByUuid(row.uuid)
             }
+            // Care records follow the person so follow-ups and contact history stay attached.
+            for (task in dupTasks) {
+                val (vv, _) = bumpedVector(task.versionMap)
+                database.followUpTaskDao().upsert(
+                    task.copy(
+                        personUuid = survivorUuid,
+                        updatedAt = now,
+                        updatedByDevice = device,
+                        versionVector = vv
+                    )
+                )
+            }
+            for (log in dupLogs) {
+                val (vv, _) = bumpedVector(log.versionMap)
+                database.contactLogDao().upsert(
+                    log.copy(
+                        personUuid = survivorUuid,
+                        updatedAt = now,
+                        updatedByDevice = device,
+                        versionVector = vv
+                    )
+                )
+            }
+            // The survivor's own fields, chosen side by side.
+            val (survivorVv, _) = bumpedVector(survivor.versionMap)
+            database.personDao().update(
+                MergeModel.mergePerson(survivor, duplicate, effectiveChoice, now, device, survivorVv)
+            )
             // Tombstone duplicate with redirect alias.
             val (dupVv, _) = bumpedVector(duplicate.versionMap)
             database.personDao().update(
@@ -1171,7 +1228,199 @@ class AppRepository(private val context: Context) {
                 )
             )
         }
+
+        val payload = MergeUndoPayload(
+            duplicatePersonJson = MergeModel.personToJson(duplicate).toString(),
+            survivorPriorJson = MergeModel.personToJson(survivor).toString(),
+            movedTokenUuids = dupTokens.map { it.token },
+            dupAttendanceJson = dupAttendance.map { MergeModel.attendanceToJson(it).toString() },
+            survivorPriorAttendanceJson = survivorPriorAttendance.map { MergeModel.attendanceToJson(it).toString() },
+            createdAttendanceUuids = createdAttendanceUuids,
+            movedTaskUuids = dupTasks.map { it.uuid },
+            movedLogUuids = dupLogs.map { it.uuid }
+        )
+        val audit = MergeAudit(
+            uuid = java.util.UUID.randomUUID().toString(),
+            survivorUuid = survivorUuid,
+            duplicateUuid = duplicateUuid,
+            survivorName = survivor.name,
+            duplicateName = duplicate.name,
+            mergedAt = now,
+            mergedByDevice = device,
+            undoPayload = payload.toJson().toString()
+        )
+        val audits = (listOf(audit) + settingsRepository.mergeAudits()).take(MergeModel.AUDIT_LIMIT)
+        settingsRepository.saveMergeAudits(audits)
         markDirtyAndScheduleBackup()
+        return audit.uuid
+    }
+
+    /**
+     * Undoes a merge inside its grace period: the duplicate comes back as a
+     * separate person, the survivor returns to its pre-merge fields and both
+     * get their own attendance, QR tokens and care records back (vectors
+     * bumped). Returns true when the undo ran.
+     */
+    suspend fun undoMerge(auditUuid: String, now: Long = System.currentTimeMillis()): Boolean {
+        val audits = settingsRepository.mergeAudits()
+        val audit = audits.firstOrNull { it.uuid == auditUuid } ?: return false
+        if (!audit.canUndo(now)) return false
+        val payload = audit.undoPayload?.let { MergeUndoPayload.fromJson(it) } ?: return false
+        val duplicate = runCatching {
+            MergeModel.personFromJson(JSONObject(payload.duplicatePersonJson))
+        }.getOrNull() ?: return false
+        val survivorPrior = runCatching {
+            MergeModel.personFromJson(JSONObject(payload.survivorPriorJson))
+        }.getOrNull() ?: return false
+        val dupAttendance = payload.dupAttendanceJson.mapNotNull { parseAttendanceJson(it) }
+        val survivorPriorAttendance = payload.survivorPriorAttendanceJson.mapNotNull { parseAttendanceJson(it) }
+        val device = deviceId()
+        database.withTransaction {
+            // Attendance: each person gets their own rows back exactly as they were.
+            database.attendanceDao().deleteForPerson(audit.survivorUuid)
+            for (row in survivorPriorAttendance) database.attendanceDao().upsert(row)
+            database.attendanceDao().deleteForPerson(audit.duplicateUuid)
+            for (row in dupAttendance) database.attendanceDao().upsert(row)
+            // Tokens that moved go back to the duplicate.
+            val tokenKeys = payload.movedTokenUuids.toSet()
+            if (tokenKeys.isNotEmpty()) {
+                for (t in database.personQrTokenDao().getAllOnce()) {
+                    if (t.personUuid == audit.survivorUuid && t.token in tokenKeys) {
+                        val (vv, _) = bumpedVector(t.versionMap)
+                        database.personQrTokenDao().insert(
+                            t.copy(
+                                personUuid = audit.duplicateUuid,
+                                updatedAt = now,
+                                updatedByDevice = device,
+                                versionVector = vv
+                            )
+                        )
+                    }
+                }
+            }
+            // Care records move back with the duplicate.
+            val taskKeys = payload.movedTaskUuids.toSet()
+            if (taskKeys.isNotEmpty()) {
+                for (task in database.followUpTaskDao().getAllOnce()) {
+                    if (task.personUuid == audit.survivorUuid && task.uuid in taskKeys) {
+                        val (vv, _) = bumpedVector(task.versionMap)
+                        database.followUpTaskDao().upsert(
+                            task.copy(
+                                personUuid = audit.duplicateUuid,
+                                updatedAt = now,
+                                updatedByDevice = device,
+                                versionVector = vv
+                            )
+                        )
+                    }
+                }
+            }
+            val logKeys = payload.movedLogUuids.toSet()
+            if (logKeys.isNotEmpty()) {
+                for (log in database.contactLogDao().getAllOnce()) {
+                    if (log.personUuid == audit.survivorUuid && log.uuid in logKeys) {
+                        val (vv, _) = bumpedVector(log.versionMap)
+                        database.contactLogDao().upsert(
+                            log.copy(
+                                personUuid = audit.duplicateUuid,
+                                updatedAt = now,
+                                updatedByDevice = device,
+                                versionVector = vv
+                            )
+                        )
+                    }
+                }
+            }
+            // Both person rows return to their earlier shape (vectors bumped),
+            // unless the survivor was itself trashed after the merge.
+            val currentSurvivor = database.personDao().getByUuid(audit.survivorUuid)
+            val (survVv, _) = bumpedVector(survivorPrior.versionMap)
+            database.personDao().insert(
+                survivorPrior.copy(
+                    updatedAt = now,
+                    updatedByDevice = device,
+                    versionVector = survVv,
+                    deletedAt = currentSurvivor?.deletedAt ?: survivorPrior.deletedAt,
+                    mergedIntoUuid = currentSurvivor?.mergedIntoUuid ?: survivorPrior.mergedIntoUuid
+                )
+            )
+            val (dupVv, _) = bumpedVector(duplicate.versionMap)
+            database.personDao().insert(
+                duplicate.copy(
+                    deletedAt = null,
+                    mergedIntoUuid = null,
+                    updatedAt = now,
+                    updatedByDevice = device,
+                    versionVector = dupVv
+                )
+            )
+        }
+        settingsRepository.saveMergeAudits(
+            audits.map { if (it.uuid == auditUuid) it.copy(undoneAt = now, undoPayload = null) else it }
+        )
+        markDirtyAndScheduleBackup()
+        return true
+    }
+
+    /**
+     * Restores a soft-deleted (trashed) person, vector-bumped so it wins on
+     * sync. Merged aliases are never restored — use Undo merge for those.
+     */
+    suspend fun restorePerson(personUuid: String): Boolean {
+        val existing = database.personDao().getByUuid(personUuid) ?: return false
+        if (existing.deletedAt == null || existing.mergedIntoUuid != null) return false
+        val now = System.currentTimeMillis()
+        val (vector, _) = bumpedVector(existing.versionMap)
+        database.personDao().update(
+            existing.copy(
+                deletedAt = null,
+                updatedAt = now,
+                updatedByDevice = deviceId(),
+                versionVector = vector
+            )
+        )
+        markDirtyAndScheduleBackup()
+        return true
+    }
+
+    /**
+     * Permanently removes a trashed person together with their own attendance,
+     * QR tokens and care records. Irreversible; the UI asks for a typed
+     * confirmation first. Merged aliases are left for Undo merge.
+     */
+    suspend fun removePersonForever(personUuid: String): Boolean {
+        val existing = database.personDao().getByUuid(personUuid) ?: return false
+        if (existing.deletedAt == null || existing.mergedIntoUuid != null) return false
+        database.withTransaction {
+            database.attendanceDao().deleteForPerson(personUuid)
+            database.personQrTokenDao().deleteForPerson(personUuid)
+            database.followUpTaskDao().deleteForPerson(personUuid)
+            database.contactLogDao().deleteForPerson(personUuid)
+            database.personDao().deleteByUuid(personUuid)
+        }
+        markDirtyAndScheduleBackup()
+        return true
+    }
+
+    /**
+     * Permanently removes every trashed person (not merged aliases) together
+     * with their own records. Returns how many were removed.
+     */
+    suspend fun emptyTrash(): Int {
+        val trashed = database.personDao().getAllOnce()
+            .filter { it.deletedAt != null && it.mergedIntoUuid == null }
+        if (trashed.isEmpty()) return 0
+        database.withTransaction {
+            for (person in trashed) {
+                database.attendanceDao().deleteForPerson(person.uuid)
+                database.personQrTokenDao().deleteForPerson(person.uuid)
+                database.followUpTaskDao().deleteForPerson(person.uuid)
+                database.contactLogDao().deleteForPerson(person.uuid)
+                database.personDao().deleteByUuid(person.uuid)
+            }
+        }
+        markDirtyAndScheduleBackup()
+        return trashed.size
     }
 
     // ---------- First-run setup / this phone's location ----------

@@ -101,6 +101,7 @@ sealed interface Route {
     data object Search : Route
     data class Help(val topicId: String? = null) : Route
     data object CareQueue : Route
+    data object Trash : Route
 }
 
 /**
@@ -118,7 +119,8 @@ fun AppRoot(
 ) {
     val settingsOrNull by viewModel.settings.collectAsState()
     val settings = settingsOrNull
-    if (settings == null) {
+    val lockReady by viewModel.appLockReady.collectAsState()
+    if (settings == null || !lockReady) {
         // Settings not loaded yet: hold the branded navy backdrop (same color
         // as the system splash) so cold start never flashes the dark-theme
         // light primary color.
@@ -127,6 +129,14 @@ fun AppRoot(
                 .fillMaxSize()
                 .background(JilnColors.Navy)
         )
+        return
+    }
+    val locked by viewModel.locked.collectAsState()
+    // Block screenshots and the recent-apps thumbnail while the setting is on
+    // (it is on by default during onboarding; see Settings → Security & privacy).
+    SecureScreen(enabled = settings.blockScreenshots)
+    if (locked) {
+        LockScreen(viewModel = viewModel)
         return
     }
     val gatherings by viewModel.gatherings.collectAsState()
@@ -355,7 +365,8 @@ fun AppRoot(
                                         Tab.MEMBERS -> MembersScreen(
                                             viewModel = viewModel,
                                             onOpenMember = { push(Route.MemberDetail(it)) },
-                                            onAddMember = { push(Route.AddMember()) }
+                                            onAddMember = { push(Route.AddMember()) },
+                                            onOpenTrash = { push(Route.Trash) }
                                         )
                                         Tab.ATTENDANCE -> AttendanceScreen(
                                             viewModel = viewModel,
@@ -436,6 +447,10 @@ fun AppRoot(
                             presetProfile = null,
                             onDone = { pop() },
                             onCancel = { pop() }
+                        )
+                        is Route.Trash -> TrashScreen(
+                            viewModel = viewModel,
+                            onBack = { pop() }
                         )
                         is Route.ExportPreview -> ExportPreviewScreen(
                             viewModel = viewModel,

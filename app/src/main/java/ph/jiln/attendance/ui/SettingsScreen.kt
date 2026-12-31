@@ -27,7 +27,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Backup
+import androidx.compose.material.icons.filled.Block
 import androidx.compose.material.icons.filled.CalendarMonth
+import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.HelpOutline
@@ -39,6 +41,7 @@ import androidx.compose.material.icons.filled.Place
 import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Restore
+import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -66,7 +69,12 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import ph.jiln.attendance.R
 import ph.jiln.attendance.data.BackupFileInfo
@@ -74,6 +82,9 @@ import ph.jiln.attendance.data.BackupFrequency
 import ph.jiln.attendance.data.BackupSummary
 import ph.jiln.attendance.data.DateUtils
 import ph.jiln.attendance.data.FolderAccessState
+import ph.jiln.attendance.data.LockTimeout
+import ph.jiln.attendance.data.PinVerifier
+import ph.jiln.attendance.data.RecoveryCode
 import java.time.Instant
 import java.time.YearMonth
 import java.time.ZoneId
@@ -108,6 +119,9 @@ fun SettingsScreen(
     var renameText by remember { mutableStateOf("") }
     var renameError by remember { mutableStateOf<String?>(null) }
     var showReissueCards by remember { mutableStateOf(false) }
+    var showAppLockSetup by remember { mutableStateOf(false) }
+    var showAppLockDisable by remember { mutableStateOf(false) }
+    var recoveryCodeToShow by remember { mutableStateOf<String?>(null) }
 
     fun loadDuplicates() {
         viewModel.loadDuplicateCandidates { list ->
@@ -387,6 +401,144 @@ fun SettingsScreen(
                 onClick = onOpenBackups
             )
         }
+        // ---- Security & privacy (Wave 1.7) -----------------------------------
+        SectionLabel("Security & privacy", Modifier.padding(start = 4.dp, top = 6.dp))
+        JilnCard {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("App lock", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
+                    Text(
+                        if (settings.appLockEnabled)
+                            "On · ${settings.appLockTimeout.label.lowercase(Locale.ROOT)}" +
+                                if (settings.hasRecoveryCode) "" else " · no recovery code yet"
+                        else "Ask for a PIN when the app opens",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Switch(
+                    checked = settings.appLockEnabled,
+                    onCheckedChange = { on ->
+                        if (on) showAppLockSetup = true else showAppLockDisable = true
+                    },
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
+                        checkedTrackColor = MaterialTheme.colorScheme.primary
+                    )
+                )
+            }
+            if (settings.appLockEnabled) {
+                Spacer(Modifier.height(12.dp))
+                SectionLabel("Ask for the PIN")
+                Spacer(Modifier.height(6.dp))
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    for (timeout in LockTimeout.entries) {
+                        FilterChip(
+                            selected = settings.appLockTimeout == timeout,
+                            onClick = { viewModel.setAppLockTimeout(timeout) },
+                            label = { Text(timeout.label) },
+                            shape = RoundedCornerShape(JilnTokens.PillPercent)
+                        )
+                    }
+                }
+                Spacer(Modifier.height(12.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(
+                        onClick = { showAppLockSetup = true },
+                        modifier = Modifier.weight(1f),
+                        shape = RoundedCornerShape(JilnTokens.PillPercent)
+                    ) {
+                        Icon(Icons.Filled.Key, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Change PIN")
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            viewModel.regenerateRecoveryCode { code ->
+                                if (code != null) recoveryCodeToShow = code
+                            }
+                        },
+                        modifier = Modifier.weight(1f),
+                        shape = RoundedCornerShape(JilnTokens.PillPercent)
+                    ) {
+                        Icon(Icons.Filled.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("New code")
+                    }
+                }
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    "There is no lockout. Your PIN, your phone's own screen lock (fingerprint or pattern) and the one-time recovery code all unlock the app.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+        JilnCard(padding = 0.dp) {
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(14.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                IconTile(
+                    icon = Icons.Filled.VisibilityOff,
+                    container = MaterialTheme.colorScheme.surfaceVariant,
+                    tint = MaterialTheme.colorScheme.primary
+                )
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    Text("Privacy mode", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
+                    Text(
+                        "Masks phone numbers and notes until you tap to reveal",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Switch(
+                    checked = settings.privacyMode,
+                    onCheckedChange = { viewModel.setPrivacyMode(it) },
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
+                        checkedTrackColor = MaterialTheme.colorScheme.primary
+                    )
+                )
+            }
+            SettingsRowDivider()
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(14.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                IconTile(
+                    icon = Icons.Filled.Block,
+                    container = MaterialTheme.colorScheme.surfaceVariant,
+                    tint = MaterialTheme.colorScheme.primary
+                )
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    Text("Block screenshots", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
+                    Text(
+                        "Hides the app in screenshots and the recent-apps view",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Switch(
+                    checked = settings.blockScreenshots,
+                    onCheckedChange = { viewModel.setBlockScreenshots(it) },
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
+                        checkedTrackColor = MaterialTheme.colorScheme.primary
+                    )
+                )
+            }
+        }
+
         // ---- Care & help (5.0) ------------------------------------------------
         SectionLabel("Care & help", Modifier.padding(start = 4.dp, top = 6.dp))
         JilnCard(padding = 0.dp) {
@@ -475,59 +627,11 @@ fun SettingsScreen(
     }
 
     if (showDuplicates) {
-        androidx.compose.material3.AlertDialog(
-            onDismissRequest = { showDuplicates = false },
-            title = { Text("Possible duplicate people", color = MaterialTheme.colorScheme.primary) },
-            text = {
-                Column(Modifier.verticalScroll(rememberScrollState())) {
-                    if (duplicatePairs.isEmpty()) {
-                        Text("No likely duplicate people found.")
-                    } else {
-                        Text(
-                            "Review and confirm before combining. Combining keeps attendance history and both QR cards.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        Spacer(Modifier.height(8.dp))
-                        duplicatePairs.take(20).forEach { (a, b) ->
-                            Column(
-                                modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp)
-                            ) {
-                                Text("${a.name}  ↔  ${b.name}", fontWeight = FontWeight.Bold)
-                                Text(
-                                    listOfNotNull(
-                                        a.phone.takeIf { it.isNotBlank() },
-                                        b.phone.takeIf { it.isNotBlank() },
-                                        a.birthdateEpochDay?.let { DateUtils.formatSheetBirthdate(DateUtils.fromEpochDay(it)) }
-                                    ).distinct().joinToString(" · "),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                                Spacer(Modifier.height(4.dp))
-                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    OutlinedButton(
-                                        onClick = {
-                                            viewModel.combinePeople(a.uuid, b.uuid) { loadDuplicates() }
-                                        },
-                                        modifier = Modifier.weight(1f),
-                                        shape = RoundedCornerShape(12.dp)
-                                    ) { Text("Keep ${a.name.take(12)}", maxLines = 1) }
-                                    OutlinedButton(
-                                        onClick = {
-                                            viewModel.combinePeople(b.uuid, a.uuid) { loadDuplicates() }
-                                        },
-                                        modifier = Modifier.weight(1f),
-                                        shape = RoundedCornerShape(12.dp)
-                                    ) { Text("Keep ${b.name.take(12)}", maxLines = 1) }
-                                }
-                            }
-                        }
-                    }
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = { showDuplicates = false }) { Text("Close", fontWeight = FontWeight.Bold) }
-            }
+        DuplicateReviewDialog(
+            viewModel = viewModel,
+            pairs = duplicatePairs,
+            onRefresh = { loadDuplicates() },
+            onDismiss = { showDuplicates = false }
         )
     }
 
@@ -569,6 +673,37 @@ fun SettingsScreen(
             dismissButton = {
                 TextButton(onClick = { showRename = false }) { Text("Cancel") }
             }
+        )
+    }
+
+    if (showAppLockSetup) {
+        AppLockSetupDialog(
+            viewModel = viewModel,
+            isChange = settings.appLockEnabled,
+            initialTimeout = settings.appLockTimeout,
+            onDismiss = { showAppLockSetup = false },
+            onEnabled = { code ->
+                showAppLockSetup = false
+                recoveryCodeToShow = code
+            }
+        )
+    }
+
+    if (showAppLockDisable) {
+        AppLockDisableDialog(
+            viewModel = viewModel,
+            onDismiss = { showAppLockDisable = false },
+            onDisabled = {
+                showAppLockDisable = false
+                viewModel.disableAppLock()
+            }
+        )
+    }
+
+    recoveryCodeToShow?.let { code ->
+        RecoveryCodeDialog(
+            code = code,
+            onDismiss = { recoveryCodeToShow = null }
         )
     }
 

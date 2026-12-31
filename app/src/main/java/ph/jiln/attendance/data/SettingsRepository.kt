@@ -43,7 +43,16 @@ data class AppSettings(
     /** Door scanner: success beep, vibration, and whether the torch starts on. */
     val doorSound: Boolean = true,
     val doorHaptics: Boolean = true,
-    val doorTorch: Boolean = false
+    val doorTorch: Boolean = false,
+    // 1.7 App lock, privacy mode and safe defaults. Everything is off by default.
+    val appLockEnabled: Boolean = false,
+    /** True when a PIN verifier is stored (the PIN itself is never saved). */
+    val hasAppLockPin: Boolean = false,
+    val appLockTimeout: LockTimeout = LockTimeout.IMMEDIATE,
+    /** True when a one-time recovery code verifier is stored. */
+    val hasRecoveryCode: Boolean = false,
+    val privacyMode: Boolean = false,
+    val blockScreenshots: Boolean = false
 ) {
     val hasFolder: Boolean get() = folderUriString != null
 
@@ -81,6 +90,15 @@ class SettingsRepository(private val context: Context) {
         val DOOR_SOUND = booleanPreferencesKey("door_sound")
         val DOOR_HAPTICS = booleanPreferencesKey("door_haptics")
         val DOOR_TORCH = booleanPreferencesKey("door_torch")
+        val MERGE_AUDIT = stringPreferencesKey("merge_audit")
+        val APP_LOCK_ENABLED = booleanPreferencesKey("app_lock_enabled")
+        /** SecretStore envelope of the salted PIN verifier (never the PIN). */
+        val APP_LOCK_PIN = stringPreferencesKey("app_lock_pin")
+        /** SecretStore envelope of the salted recovery-code verifier. */
+        val APP_LOCK_RECOVERY = stringPreferencesKey("app_lock_recovery")
+        val APP_LOCK_TIMEOUT = stringPreferencesKey("app_lock_timeout")
+        val PRIVACY_MODE = booleanPreferencesKey("privacy_mode")
+        val BLOCK_SCREENSHOTS = booleanPreferencesKey("block_screenshots")
     }
 
     val settings: Flow<AppSettings> = context.dataStore.data.map { prefs ->
@@ -107,7 +125,13 @@ class SettingsRepository(private val context: Context) {
                 ?: CareSettings.DEFAULT_ABSENT_THRESHOLD).coerceIn(1, 12),
             doorSound = prefs[Keys.DOOR_SOUND] ?: true,
             doorHaptics = prefs[Keys.DOOR_HAPTICS] ?: true,
-            doorTorch = prefs[Keys.DOOR_TORCH] ?: false
+            doorTorch = prefs[Keys.DOOR_TORCH] ?: false,
+            appLockEnabled = prefs[Keys.APP_LOCK_ENABLED] ?: false,
+            hasAppLockPin = !prefs[Keys.APP_LOCK_PIN].isNullOrBlank(),
+            appLockTimeout = LockTimeout.fromName(prefs[Keys.APP_LOCK_TIMEOUT]),
+            hasRecoveryCode = !prefs[Keys.APP_LOCK_RECOVERY].isNullOrBlank(),
+            privacyMode = prefs[Keys.PRIVACY_MODE] ?: false,
+            blockScreenshots = prefs[Keys.BLOCK_SCREENSHOTS] ?: false
         )
     }
 
@@ -219,6 +243,14 @@ class SettingsRepository(private val context: Context) {
         context.dataStore.edit { it[Keys.CARE_ABSENT_THRESHOLD] = count.coerceIn(1, 12) }
     }
 
+    /** Merge 2.0 audit records with their undo snapshots, newest first. */
+    suspend fun mergeAudits(): List<ph.jiln.attendance.data.MergeAudit> =
+        ph.jiln.attendance.data.MergeAudit.listFromJson(context.dataStore.data.first()[Keys.MERGE_AUDIT])
+
+    suspend fun saveMergeAudits(audits: List<ph.jiln.attendance.data.MergeAudit>) {
+        context.dataStore.edit { it[Keys.MERGE_AUDIT] = ph.jiln.attendance.data.MergeAudit.listToJson(audits) }
+    }
+
     suspend fun setDoorSound(enabled: Boolean) {
         context.dataStore.edit { it[Keys.DOOR_SOUND] = enabled }
     }
@@ -229,6 +261,64 @@ class SettingsRepository(private val context: Context) {
 
     suspend fun setDoorTorch(enabled: Boolean) {
         context.dataStore.edit { it[Keys.DOOR_TORCH] = enabled }
+    }
+
+    // ---------- App lock / privacy / safe defaults (1.7) ----------
+
+    suspend fun setAppLockEnabled(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.APP_LOCK_ENABLED] = enabled }
+    }
+
+    suspend fun setAppLockTimeout(timeout: LockTimeout) {
+        context.dataStore.edit { it[Keys.APP_LOCK_TIMEOUT] = timeout.name }
+    }
+
+    /**
+     * Stores a fresh salted verifier for [pin], never the PIN itself. The
+     * verifier is hashed with PBKDF2 and then wrapped by [SecretStore] so the
+     * Keystore key backs it as well.
+     */
+    suspend fun setAppLockPin(pin: String) {
+        val envelope = SecretStore.protect(PinVerifier.wrap(pin))
+        context.dataStore.edit { it[Keys.APP_LOCK_PIN] = envelope }
+    }
+
+    /** Stores a fresh salted verifier for the one-time [code]. */
+    suspend fun setAppLockRecoveryCode(code: String) {
+        val envelope = SecretStore.protect(RecoveryCode.wrap(code))
+        context.dataStore.edit { it[Keys.APP_LOCK_RECOVERY] = envelope }
+    }
+
+    /** True when [pin] matches the stored verifier. Runs PBKDF2 off the main thread. */
+    suspend fun verifyAppLockPin(pin: String): Boolean {
+        val envelope = context.dataStore.data.first()[Keys.APP_LOCK_PIN] ?: return false
+        val stored = SecretStore.open(envelope) ?: return false
+        return PinVerifier.verify(pin, stored)
+    }
+
+    /** True when [code] matches the stored one-time recovery code. */
+    suspend fun verifyAppLockRecoveryCode(code: String): Boolean {
+        val envelope = context.dataStore.data.first()[Keys.APP_LOCK_RECOVERY] ?: return false
+        val stored = SecretStore.open(envelope) ?: return false
+        return RecoveryCode.verify(code, stored)
+    }
+
+    /** Turns the lock off and forgets the PIN, recovery code and timeout. */
+    suspend fun clearAppLock() {
+        context.dataStore.edit {
+            it[Keys.APP_LOCK_ENABLED] = false
+            it.remove(Keys.APP_LOCK_PIN)
+            it.remove(Keys.APP_LOCK_RECOVERY)
+            it.remove(Keys.APP_LOCK_TIMEOUT)
+        }
+    }
+
+    suspend fun setPrivacyMode(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.PRIVACY_MODE] = enabled }
+    }
+
+    suspend fun setBlockScreenshots(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.BLOCK_SCREENSHOTS] = enabled }
     }
 
     suspend fun setThemeMode(mode: ThemeMode) {

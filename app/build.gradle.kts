@@ -99,6 +99,9 @@ dependencies {
     ksp("androidx.room:room-compiler:2.6.1")
     implementation("androidx.datastore:datastore-preferences:1.1.1")
     implementation("androidx.documentfile:documentfile:1.0.1")
+    // App lock (Wave 1.7): unlock with the phone's own fingerprint / screen
+    // lock. Biometrics are opt-in; the app PIN and recovery code always work.
+    implementation("androidx.biometric:biometric:1.1.0")
 
     // QR check-in: CameraX preview + bundled (offline) ML Kit barcode
     // scanning; ZXing only encodes the printable cards/stickers.
