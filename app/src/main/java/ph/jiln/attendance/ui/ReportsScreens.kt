@@ -59,7 +59,14 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Assessment
+import androidx.compose.material.icons.filled.Cake
 import androidx.compose.material.icons.filled.CalendarMonth
+import androidx.compose.material.icons.filled.EmojiEvents
+import androidx.compose.material.icons.filled.Event
+import androidx.compose.material.icons.filled.FactCheck
+import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.PersonAdd
+import androidx.compose.material.icons.filled.TableChart
 import androidx.compose.material.icons.filled.ChevronLeft
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Description
@@ -173,9 +180,18 @@ fun ReportsCatalog(
             ReportKind.MONTHLY_SUMMARY,
             ReportKind.SUNDAY_SERVICE,
             ReportKind.TRENDS,
-            ReportKind.OVERALL
+            ReportKind.OVERALL,
+            ReportKind.GATHERING_SUMMARY,
+            ReportKind.ANNUAL_YEARBOOK
         ),
-        "People" to listOf(ReportKind.ROSTER, ReportKind.FOLLOW_UP)
+        "People" to listOf(
+            ReportKind.ROSTER,
+            ReportKind.FOLLOW_UP,
+            ReportKind.FIRST_TIMER_RETENTION,
+            ReportKind.MEMBER_ATTENDANCE_SUMMARY,
+            ReportKind.BIRTHDAY_CALENDAR
+        ),
+        "Care & data" to listOf(ReportKind.CARE_STATUS, ReportKind.DATA_QUALITY)
     )
     for ((label, kinds) in groups) {
         SectionLabel(label, Modifier.padding(start = 4.dp, top = 6.dp))
@@ -211,6 +227,13 @@ private fun reportKindIcon(kind: ReportKind) = when (kind) {
     ReportKind.TRENDS -> Icons.AutoMirrored.Filled.ShowChart
     ReportKind.FOLLOW_UP -> Icons.Filled.Search
     ReportKind.OVERALL -> Icons.Filled.Insights
+    ReportKind.FIRST_TIMER_RETENTION -> Icons.Filled.PersonAdd
+    ReportKind.MEMBER_ATTENDANCE_SUMMARY -> Icons.Filled.TableChart
+    ReportKind.CARE_STATUS -> Icons.Filled.Favorite
+    ReportKind.BIRTHDAY_CALENDAR -> Icons.Filled.Cake
+    ReportKind.DATA_QUALITY -> Icons.Filled.FactCheck
+    ReportKind.GATHERING_SUMMARY -> Icons.Filled.Event
+    ReportKind.ANNUAL_YEARBOOK -> Icons.Filled.EmojiEvents
 }
 
 // ---------------------------------------------------------------------------
@@ -297,18 +320,21 @@ fun ReportSetupScreen(
             )
 
             // Period picking (roster/follow-up are "as of today" reports)
-            if (kind == ReportKind.MONTHLY_SUMMARY || kind == ReportKind.TRENDS ||
-                kind == ReportKind.SUNDAY_SERVICE
-            ) {
+            val monthSelected = kind == ReportKind.MONTHLY_SUMMARY || kind == ReportKind.TRENDS ||
+                kind == ReportKind.SUNDAY_SERVICE || kind == ReportKind.FIRST_TIMER_RETENTION ||
+                kind == ReportKind.MEMBER_ATTENDANCE_SUMMARY || kind == ReportKind.BIRTHDAY_CALENDAR ||
+                kind == ReportKind.GATHERING_SUMMARY || kind == ReportKind.ANNUAL_YEARBOOK
+            val yearStep = kind == ReportKind.ANNUAL_YEARBOOK
+            if (monthSelected) {
                 SettingsCard {
                     MonthSelector(
-                        label = DateUtils.formatMonthYear(month),
+                        label = if (yearStep) month.year.toString() else DateUtils.formatMonthYear(month),
                         onPrevious = {
-                            val newMonth = month.minusMonths(1)
+                            val newMonth = if (yearStep) month.minusMonths(12) else month.minusMonths(1)
                             update { it.copy(month = newMonth, sunday = DateUtils.defaultWeeklyDay(newMonth, weeklyDay)) }
                         },
                         onNext = {
-                            val newMonth = month.plusMonths(1)
+                            val newMonth = if (yearStep) month.plusMonths(12) else month.plusMonths(1)
                             update { it.copy(month = newMonth, sunday = DateUtils.defaultWeeklyDay(newMonth, weeklyDay)) }
                         }
                     )
@@ -330,7 +356,10 @@ fun ReportSetupScreen(
                             }
                         }
                     }
-                    if (kind == ReportKind.TRENDS) {
+                    if (kind == ReportKind.TRENDS || kind == ReportKind.FIRST_TIMER_RETENTION ||
+                        kind == ReportKind.MEMBER_ATTENDANCE_SUMMARY
+                    ) {
+                        val monthOptions = if (kind == ReportKind.MEMBER_ATTENDANCE_SUMMARY) listOf(3, 6, 12) else listOf(6, 12)
                         Spacer(Modifier.height(10.dp))
                         Text(
                             "Months to include (ending ${DateUtils.formatMonthYear(month)})",
@@ -339,7 +368,7 @@ fun ReportSetupScreen(
                         )
                         Spacer(Modifier.height(6.dp))
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            for (option in listOf(6, 12)) {
+                            for (option in monthOptions) {
                                 FilterChip(
                                     selected = state.monthsBack == option,
                                     onClick = { update { it.copy(monthsBack = option) } },
@@ -352,6 +381,53 @@ fun ReportSetupScreen(
                 }
             }
 
+            if (kind == ReportKind.MEMBER_ATTENDANCE_SUMMARY) {
+                JilnCard(padding = 0.dp) {
+                    SettingsRow(
+                        icon = Icons.Filled.People,
+                        title = "Profile",
+                        subtitle = state.profileFilter?.let { "${it.code} - ${it.title}" } ?: "All profiles",
+                        onClick = { showProfileSheet = true }
+                    )
+                    SettingsRowDivider()
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text("Include guests", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
+                            Text(
+                                "List guest-status people alongside members.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Switch(
+                            checked = state.includeGuests,
+                            onCheckedChange = { checked -> update { it.copy(includeGuests = checked) } },
+                            colors = SwitchDefaults.colors(
+                                checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
+                                checkedTrackColor = MaterialTheme.colorScheme.primary
+                            )
+                        )
+                    }
+                }
+            }
+            if (kind == ReportKind.GATHERING_SUMMARY) {
+                val selectedTypeNames = state.gatheringTypeUuids
+                    ?.takeIf { it.isNotEmpty() }
+                    ?.let { ids -> gatheringTypes.filter { it.uuid in ids }.map { it.name } }
+                    .orEmpty()
+                val typesSummary = if (selectedTypeNames.isEmpty()) "All types" else selectedTypeNames.joinToString(", ")
+                JilnCard(padding = 0.dp) {
+                    SettingsRow(
+                        icon = Icons.Filled.Event,
+                        title = "Gathering types",
+                        subtitle = typesSummary,
+                        onClick = { showTypesSheet = true }
+                    )
+                }
+            }
             if (kind == ReportKind.ROSTER) {
                 JilnCard(padding = 0.dp) {
                     SettingsRow(

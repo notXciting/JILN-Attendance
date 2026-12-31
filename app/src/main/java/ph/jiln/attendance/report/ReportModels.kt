@@ -42,6 +42,41 @@ enum class ReportKind(
         "Overall Attendance Report",
         "Weekly, monthly, yearly, custom range or a relative period (this month, last month, this year), with gathering-type and guest filters.",
         "Overall"
+    ),
+    FIRST_TIMER_RETENTION(
+        "First-Timer & Retention Report",
+        "First-time visitors grouped by month with their return and conversion rates, and pending welcome follow-ups.",
+        "First_Timer_Retention"
+    ),
+    MEMBER_ATTENDANCE_SUMMARY(
+        "Member Attendance Summary",
+        "Each person's attended, possible, rate, streak and last attended over 3, 6 or 12 months, with a profile filter.",
+        "Member_Attendance_Summary"
+    ),
+    CARE_STATUS(
+        "Care & Follow-up Status",
+        "Open, snoozed and done follow-up tasks, the contact log summary and the oldest open tasks.",
+        "Care_Status"
+    ),
+    BIRTHDAY_CALENDAR(
+        "Birthday & Milestone Calendar",
+        "Upcoming birthdays and membership anniversaries for the chosen month.",
+        "Birthdays"
+    ),
+    DATA_QUALITY(
+        "Data Quality Report",
+        "Missing phone or birthdate, likely duplicates, frequent guests, active members without a QR card and unreviewed data issues.",
+        "Data_Quality"
+    ),
+    GATHERING_SUMMARY(
+        "Gathering & Service Summary",
+        "Each gathering with type, time, present, guests, walk-ins, first-timers, rate and notes, filterable by type.",
+        "Gathering_Summary"
+    ),
+    ANNUAL_YEARBOOK(
+        "Annual Yearbook / Year in Review",
+        "One year at a glance: monthly totals and growth, profile mix, top months and a retention story.",
+        "Yearbook"
     )
 }
 
@@ -143,6 +178,14 @@ data class ReportSpec(
                 val (start, end) = OverallReportBuilder.effectiveRange(this)
                 "${start}_to_${end}"
             }
+            ReportKind.FIRST_TIMER_RETENTION, ReportKind.MEMBER_ATTENDANCE_SUMMARY ->
+                "${DateUtils.formatFileMonth(month.minusMonths((monthsBack - 1).toLong()))}_to_${DateUtils.formatFileMonth(month)}"
+            ReportKind.CARE_STATUS, ReportKind.DATA_QUALITY ->
+                asOf.toString()
+            ReportKind.BIRTHDAY_CALENDAR, ReportKind.GATHERING_SUMMARY ->
+                DateUtils.formatFileMonth(month)
+            ReportKind.ANNUAL_YEARBOOK ->
+                month.year.toString()
         }
         val location = ReportLocationLabel.fileSafe(
             locationLabel ?: "Location"

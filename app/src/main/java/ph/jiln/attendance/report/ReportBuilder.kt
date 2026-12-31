@@ -48,6 +48,19 @@ object ReportBuilder {
         ReportKind.FOLLOW_UP ->
             followUp(spec, members, attendance, generatedAtMillis)
         ReportKind.OVERALL -> overallFallback(spec, members, attendance, generatedAtMillis)
+        ReportKind.FIRST_TIMER_RETENTION,
+        ReportKind.MEMBER_ATTENDANCE_SUMMARY,
+        ReportKind.CARE_STATUS,
+        ReportKind.BIRTHDAY_CALENDAR,
+        ReportKind.DATA_QUALITY,
+        ReportKind.GATHERING_SUMMARY,
+        ReportKind.ANNUAL_YEARBOOK ->
+            InsightReports.build(
+                spec,
+                InsightReports.legacyInputs(members, attendance),
+                today = today,
+                generatedAtMillis = generatedAtMillis
+            )
     }
 
     /** Fallback when called with the legacy date-only inputs; the repository uses OverallReportBuilder for full filters. */

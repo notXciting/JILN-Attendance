@@ -1872,6 +1872,26 @@ class AppRepository(private val context: Context) {
                 generatedAtMillis = System.currentTimeMillis()
             )
         }
+        if (resolvedSpec.kind in ph.jiln.attendance.report.InsightReports.KINDS) {
+            seedDefaultsIfNeeded()
+            val gatherings = database.gatheringDao().getAllOnce()
+            val attendance = database.attendanceDao().getAllOnce()
+            val inputs = ph.jiln.attendance.report.InsightReportInputs(
+                people = database.personDao().getAllOnce(),
+                recorded = ph.jiln.attendance.data.MemberMetrics.recordedGatherings(gatherings, attendance),
+                gatherings = gatherings.filter { it.deletedAt == null },
+                types = database.gatheringTypeDao().getAllOnce(),
+                tasks = database.followUpTaskDao().getAllOnce(),
+                contacts = database.contactLogDao().getAllOnce(),
+                qrTokens = database.personQrTokenDao().getAllOnce()
+            )
+            return ph.jiln.attendance.report.InsightReports.build(
+                spec = resolvedSpec,
+                inputs = inputs,
+                today = today,
+                generatedAtMillis = System.currentTimeMillis()
+            )
+        }
         val (people, legacyAttendance) = legacyData(
             sundayOnly = true,
             includeGuests = true
