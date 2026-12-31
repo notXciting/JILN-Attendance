@@ -73,6 +73,8 @@ class BackupManager(private val context: Context) {
     companion object {
         const val BACKUPS_DIR = "Backups"
         const val EXPORTS_DIR = "Exports"
+        /** Report packets live in Exports/Packets (one PDF per packet). */
+        const val PACKETS_DIR = "Packets"
         const val CURRENT_VERSION = BackupJson.CURRENT_VERSION
     }
 

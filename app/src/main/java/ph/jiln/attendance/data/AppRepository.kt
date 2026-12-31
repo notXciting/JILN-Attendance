@@ -2132,6 +2132,84 @@ class AppRepository(private val context: Context) {
         return file
     }
 
+    // ---------- Report packets (5.1) ----------
+
+    private suspend fun resolvePacketSpec(
+        spec: ph.jiln.attendance.report.ReportPacketSpec
+    ): ph.jiln.attendance.report.ReportPacketSpec {
+        seedDefaultsIfNeeded()
+        val weeklyDay = settingsRepository.settings.first().weeklyServiceDay
+        return spec.copy(weeklyServiceDay = weeklyDay)
+    }
+
+    /**
+     * Builds a packet in memory: the recipe's reports (each through the same
+     * builders as a standalone report), their page plan, the cover and the
+     * combined PDF bytes.
+     */
+    suspend fun buildPacket(
+        spec: ph.jiln.attendance.report.ReportPacketSpec
+    ): ph.jiln.attendance.report.PacketBuild {
+        val resolved = resolvePacketSpec(spec)
+        val documents = ph.jiln.attendance.report.ReportPacketBuilder.specs(resolved).map { buildReport(it) }
+        val logo = loadLogoBitmap()
+        val plan = ph.jiln.attendance.report.ReportPacketBuilder.plan(
+            recipeTitle = resolved.recipe.label,
+            titles = documents.map { it.title },
+            pageCounts = documents.map { ph.jiln.attendance.report.ReportPainter(it, logo).pageCount() }
+        )
+        val goals = if (resolved.includeGoalProgress) {
+            runCatching { buildInsights(resolved.today).goals }.getOrDefault(emptyList())
+        } else {
+            emptyList()
+        }
+        val location = database.locationDao().getAllOnce().firstOrNull()?.name
+        val cover = ph.jiln.attendance.report.PacketCover(
+            title = resolved.recipe.label,
+            subtitle = ph.jiln.attendance.report.ReportPacketBuilder.coverSubtitle(resolved, location),
+            generatedAtMillis = System.currentTimeMillis(),
+            preparedBy = resolved.preparedBy.trim(),
+            notes = resolved.notes.trim(),
+            goalLines = goals.map { goal ->
+                ph.jiln.attendance.report.Kpi(
+                    goal.label,
+                    "${goal.current} / ${goal.target} (${goal.percentOfTarget}%)"
+                )
+            }
+        )
+        val bytes = ph.jiln.attendance.report.ReportPacketWriter.write(plan, cover, documents, logo)
+        return ph.jiln.attendance.report.PacketBuild(resolved, documents, plan, cover, bytes)
+    }
+
+    /** Writes the packet PDF to Exports/Packets and returns its file name. */
+    suspend fun exportPacket(spec: ph.jiln.attendance.report.ReportPacketSpec): String {
+        val current = settingsRepository.settings.first()
+        val folderUri = current.folderUriString
+            ?: throw BackupException("No export folder selected yet. Choose a folder in Settings.")
+        val tree = FolderAccess.tree(context, folderUri)
+            ?: throw BackupException("The selected folder is no longer available. Please choose it again in Settings.")
+        val built = buildPacket(spec)
+        val exportsDir = FolderAccess.childDirectory(context, tree, BackupManager.EXPORTS_DIR)
+        val packetsDir = FolderAccess.childDirectory(context, exportsDir, BackupManager.PACKETS_DIR)
+        val location = database.locationDao().getAllOnce().firstOrNull()?.name
+        val fileName = built.spec.fileName(location)
+        val uri = FolderAccess.createOrReplaceFile(context, packetsDir, "application/pdf", fileName)
+        FolderAccess.writeBytes(context, uri, built.bytes)
+        runCatching { settingsRepository.setPacketLastRecipe(built.spec.recipe) }
+        return fileName
+    }
+
+    /** Temp copy of a packet PDF for the share sheet (cache only). */
+    suspend fun writePacketTempFile(spec: ph.jiln.attendance.report.ReportPacketSpec): File {
+        val built = buildPacket(spec)
+        val location = database.locationDao().getAllOnce().firstOrNull()?.name
+        val dir = File(context.cacheDir, "shared_packets")
+        if (!dir.exists()) dir.mkdirs()
+        val file = File(dir, built.spec.fileName(location))
+        file.writeBytes(built.bytes)
+        return file
+    }
+
     /** Pulse (5.1) CSV: aggregate numbers to the Exports subfolder of the chosen folder. */
     suspend fun exportInsightsCsv(today: LocalDate = LocalDate.now()): String {
         val current = settingsRepository.settings.first()

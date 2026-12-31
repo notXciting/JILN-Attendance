@@ -102,6 +102,7 @@ sealed interface Route {
     data class Help(val topicId: String? = null) : Route
     data object CareQueue : Route
     data object Insights : Route
+    data object Packets : Route
     data object Trash : Route
 }
 
@@ -362,6 +363,7 @@ fun AppRoot(
                                             },
                                             onOpenCare = { push(Route.CareQueue) },
                                             onOpenInsights = { push(Route.Insights) },
+                                            onOpenPackets = { push(Route.Packets) },
                                             onChooseFolder = chooseFolder
                                         )
                                         Tab.MEMBERS -> MembersScreen(
@@ -397,7 +399,8 @@ fun AppRoot(
                                                 push(Route.ReportSetup(kind, viewModel.initialReportState(kind)))
                                             },
                                             onOpenQrPreview = { spec -> push(Route.QrCardsPreview(spec)) },
-                                            onOpenPulse = { push(Route.Insights) }
+                                            onOpenPulse = { push(Route.Insights) },
+                                            onOpenPackets = { push(Route.Packets) }
                                         )
                                         Tab.SETTINGS -> SettingsScreen(
                                             viewModel = viewModel,
@@ -615,6 +618,10 @@ fun AppRoot(
                             onOpenMember = { push(Route.MemberDetail(it)) },
                             onOpenCare = { push(Route.CareQueue) },
                             onOpenSettings = { goTab(Tab.SETTINGS) }
+                        )
+                        is Route.Packets -> PacketScreen(
+                            viewModel = viewModel,
+                            onBack = { pop() }
                         )
                     }
                 }

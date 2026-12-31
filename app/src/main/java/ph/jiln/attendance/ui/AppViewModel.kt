@@ -863,6 +863,66 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    /**
+     * Builds and saves a report packet to Exports/Packets. Used by the packet
+     * screen and by the Home nudge's one-tap "Make packet".
+     */
+    fun makePacket(
+        spec: ph.jiln.attendance.report.ReportPacketSpec,
+        markNudgeWeek: Boolean = true,
+        onDone: ((String) -> Unit)? = null
+    ) {
+        viewModelScope.launch {
+            _busy.value = true
+            runCatching {
+                withContext(Dispatchers.IO) {
+                    val fileName = repository.exportPacket(spec)
+                    if (markNudgeWeek) {
+                        runCatching {
+                            repository.settingsRepository.setPacketNudgeWeek(
+                                ph.jiln.attendance.report.PacketNudge.weekKey(spec.today)
+                            )
+                        }
+                    }
+                    fileName
+                }
+            }
+                .onSuccess { fileName ->
+                    _busy.value = false
+                    showMessage("Packet saved: $fileName")
+                    onDone?.invoke(fileName)
+                }
+                .onFailure { error ->
+                    _busy.value = false
+                    showMessage(error.message ?: "Packet export failed.")
+                }
+        }
+    }
+
+    /** Hides this week's packet nudge until next week. */
+    fun markPacketNudgeShown(today: java.time.LocalDate = java.time.LocalDate.now()) {
+        val week = ph.jiln.attendance.report.PacketNudge.weekKey(today)
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching { repository.settingsRepository.setPacketNudgeWeek(week) }
+        }
+    }
+
+    /** Builds a temp packet file for the share sheet; callback runs on main. */
+    fun preparePacketShare(
+        spec: ph.jiln.attendance.report.ReportPacketSpec,
+        callback: (File?, String?, String?) -> Unit
+    ) {
+        viewModelScope.launch {
+            _busy.value = true
+            val result = runCatching {
+                withContext(Dispatchers.IO) { repository.writePacketTempFile(spec) }
+            }
+            _busy.value = false
+            result.onSuccess { file -> callback(file, null, null) }
+                .onFailure { error -> callback(null, null, error.message ?: "Could not prepare packet.") }
+        }
+    }
+
     fun setWeeklyAttendanceGoal(goal: Int) {
         viewModelScope.launch(Dispatchers.IO) {
             runCatching { repository.settingsRepository.setWeeklyAttendanceGoal(goal) }

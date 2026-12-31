@@ -159,7 +159,8 @@ fun ExportScreen(
     onChooseFolder: () -> Unit,
     onOpenReport: (ph.jiln.attendance.report.ReportKind) -> Unit = {},
     onOpenQrPreview: (QrExportSpec) -> Unit = {},
-    onOpenPulse: () -> Unit = {}
+    onOpenPulse: () -> Unit = {},
+    onOpenPackets: () -> Unit = {}
 ) {
     val members by viewModel.members.collectAsState()
     val attendance by viewModel.attendance.collectAsState()
@@ -291,7 +292,7 @@ fun ExportScreen(
                 verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
                 if (selection.section == ExportSection.REPORTS) {
-                    ReportsCatalog(onOpen = onOpenReport, weeklyDay = weeklyDay, onOpenPulse = onOpenPulse)
+                    ReportsCatalog(onOpen = onOpenReport, weeklyDay = weeklyDay, onOpenPulse = onOpenPulse, onOpenPackets = onOpenPackets)
                 } else {
             SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
                 ExportMode.entries.forEachIndexed { index, option ->

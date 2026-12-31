@@ -70,6 +70,8 @@ import androidx.compose.material.icons.filled.TableChart
 import androidx.compose.material.icons.filled.ChevronLeft
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Description
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.automirrored.filled.Help
 import androidx.compose.material.icons.filled.People
@@ -140,6 +142,8 @@ import ph.jiln.attendance.report.ReportSetupState
 import ph.jiln.attendance.report.ReportSpec
 import ph.jiln.attendance.report.reportKindDescription
 import ph.jiln.attendance.report.reportKindTitle
+import ph.jiln.attendance.report.reportSetupIssue
+import ph.jiln.attendance.report.reportSetupSummary
 import java.io.FileOutputStream
 import java.time.DayOfWeek
 import java.time.LocalDate
@@ -154,8 +158,27 @@ import kotlin.math.roundToInt
 fun ReportsCatalog(
     onOpen: (ReportKind) -> Unit,
     weeklyDay: DayOfWeek = DayOfWeek.SUNDAY,
-    onOpenPulse: (() -> Unit)? = null
+    onOpenPulse: (() -> Unit)? = null,
+    onOpenPackets: (() -> Unit)? = null
 ) {
+    if (onOpenPackets != null) {
+        JilnCard(onClick = onOpenPackets, padding = 14.dp) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                IconTile(Icons.Filled.Description, size = 46.dp)
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    Text("Report packets", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        "Several reports in one PDF with a cover and contents: Monday Shepherd, Monthly Board or Quarterly Review.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Icon(Icons.Filled.ChevronRight, contentDescription = "Open report packets", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+    }
     if (onOpenPulse != null) {
         JilnCard(onClick = onOpenPulse, padding = 14.dp) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -270,6 +293,7 @@ fun ReportSetupScreen(
     var showEndPicker by remember { mutableStateOf(false) }
     var showProfileSheet by remember { mutableStateOf(false) }
     var showTypesSheet by remember { mutableStateOf(false) }
+    var showMoreOptions by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     LaunchedEffect(Unit) {
         presets = runCatching { viewModel.loadReportPresets() }.getOrDefault(emptyList())
@@ -381,7 +405,7 @@ fun ReportSetupScreen(
                 }
             }
 
-            if (kind == ReportKind.MEMBER_ATTENDANCE_SUMMARY) {
+            if (kind == ReportKind.MEMBER_ATTENDANCE_SUMMARY && showMoreOptions) {
                 JilnCard(padding = 0.dp) {
                     SettingsRow(
                         icon = Icons.Filled.People,
@@ -413,7 +437,7 @@ fun ReportSetupScreen(
                     }
                 }
             }
-            if (kind == ReportKind.GATHERING_SUMMARY) {
+            if (kind == ReportKind.GATHERING_SUMMARY && showMoreOptions) {
                 val selectedTypeNames = state.gatheringTypeUuids
                     ?.takeIf { it.isNotEmpty() }
                     ?.let { ids -> gatheringTypes.filter { it.uuid in ids }.map { it.name } }
@@ -428,7 +452,7 @@ fun ReportSetupScreen(
                     )
                 }
             }
-            if (kind == ReportKind.ROSTER) {
+            if (kind == ReportKind.ROSTER && showMoreOptions) {
                 JilnCard(padding = 0.dp) {
                     SettingsRow(
                         icon = Icons.Filled.People,
@@ -560,6 +584,7 @@ fun ReportSetupScreen(
                         }
                     }
                 }
+                if (showMoreOptions) {
                 val selectedTypeNames = state.gatheringTypeUuids
                     ?.takeIf { it.isNotEmpty() }
                     ?.let { ids -> gatheringTypes.filter { it.uuid in ids }.map { it.name } }
@@ -605,6 +630,25 @@ fun ReportSetupScreen(
                             )
                         )
                     }
+                }
+                }
+            }
+            // Rarely changed filters stay tucked under "More options".
+            val hasMoreOptions = kind == ReportKind.MEMBER_ATTENDANCE_SUMMARY ||
+                kind == ReportKind.GATHERING_SUMMARY || kind == ReportKind.ROSTER ||
+                kind == ReportKind.OVERALL
+            if (hasMoreOptions) {
+                TextButton(
+                    onClick = { showMoreOptions = !showMoreOptions },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Icon(
+                        if (showMoreOptions) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text(if (showMoreOptions) "Fewer options" else "More options")
                 }
             }
             // Saved presets (load with one tap) on every report page, kept per
@@ -765,6 +809,7 @@ fun ReportSetupScreen(
         // Pinned footer: Preview and Export stay at the bottom without covering
         // the scrolling content above.
         HorizontalDivider(thickness = 1.dp, color = MaterialTheme.colorScheme.outlineVariant)
+        val setupIssue = reportSetupIssue(kind, state)
         Column(
             Modifier
                 .fillMaxWidth()
@@ -772,24 +817,40 @@ fun ReportSetupScreen(
                 .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 10.dp)
         ) {
             Text(
+                reportSetupSummary(kind, state, weeklyDay),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
                 "${state.format.label} · ${spec.fileName(state.format)}",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
+            if (setupIssue != null) {
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    setupIssue,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error
+                )
+            }
             Spacer(Modifier.height(6.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 JilnSecondaryButton(
                     text = "Preview",
                     icon = Icons.Filled.Visibility,
+                    enabled = setupIssue == null,
                     onClick = { onPreview(spec) },
                     modifier = Modifier.weight(1f)
                 )
                 JilnPrimaryButton(
                     text = if (busy) "Preparing…" else "Export ${state.format.label}",
                     icon = if (busy) null else Icons.Filled.Description,
-                    enabled = !busy,
+                    enabled = !busy && setupIssue == null,
                     onClick = {
                         viewModel.exportReport(spec, state.format) { fileName -> lastExported = fileName }
                     },

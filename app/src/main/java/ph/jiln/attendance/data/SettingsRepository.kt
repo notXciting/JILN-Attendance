@@ -68,10 +68,19 @@ data class AppSettings(
     // and as goal KPIs. Never restored from a backup.
     val weeklyAttendanceGoal: Int = 0,
     val monthlyAttendanceGoal: Int = 0,
-    val rateTargetPercent: Int = 0
+    val rateTargetPercent: Int = 0,
+    // 5.1 report packets: the ISO week whose weekly packet nudge was handled
+    // (null = never) and the recipe the nudge suggests next time.
+    val packetNudgeWeek: String? = null,
+    val packetLastRecipe: String = ph.jiln.attendance.report.PacketRecipe.MONDAY_SHEPHERD.name
 ) {
     val goals: AttendanceGoals
         get() = AttendanceGoals(weeklyAttendanceGoal, monthlyAttendanceGoal, rateTargetPercent)
+
+    /** Recipe last used for a packet; falls back to the Monday Shepherd Packet. */
+    val packetRecipe: ph.jiln.attendance.report.PacketRecipe
+        get() = runCatching { ph.jiln.attendance.report.PacketRecipe.valueOf(packetLastRecipe) }
+            .getOrDefault(ph.jiln.attendance.report.PacketRecipe.MONDAY_SHEPHERD)
 
     val hasFolder: Boolean get() = folderUriString != null
 
@@ -124,6 +133,8 @@ class SettingsRepository(private val context: Context) {
         val WEEKLY_ATTENDANCE_GOAL = intPreferencesKey("weekly_attendance_goal")
         val MONTHLY_ATTENDANCE_GOAL = intPreferencesKey("monthly_attendance_goal")
         val RATE_TARGET_PERCENT = intPreferencesKey("rate_target_percent")
+        val PACKET_NUDGE_WEEK = stringPreferencesKey("packet_nudge_week")
+        val PACKET_LAST_RECIPE = stringPreferencesKey("packet_last_recipe")
     }
 
     val settings: Flow<AppSettings> = context.dataStore.data.map { prefs ->
@@ -160,7 +171,10 @@ class SettingsRepository(private val context: Context) {
             blockScreenshots = prefs[Keys.BLOCK_SCREENSHOTS] ?: false,
             weeklyAttendanceGoal = (prefs[Keys.WEEKLY_ATTENDANCE_GOAL] ?: 0).coerceIn(0, 100000),
             monthlyAttendanceGoal = (prefs[Keys.MONTHLY_ATTENDANCE_GOAL] ?: 0).coerceIn(0, 100000),
-            rateTargetPercent = (prefs[Keys.RATE_TARGET_PERCENT] ?: 0).coerceIn(0, 100)
+            rateTargetPercent = (prefs[Keys.RATE_TARGET_PERCENT] ?: 0).coerceIn(0, 100),
+            packetNudgeWeek = prefs[Keys.PACKET_NUDGE_WEEK],
+            packetLastRecipe = prefs[Keys.PACKET_LAST_RECIPE]
+                ?: ph.jiln.attendance.report.PacketRecipe.MONDAY_SHEPHERD.name
         )
     }
 
@@ -310,6 +324,16 @@ class SettingsRepository(private val context: Context) {
     /** Sets the attendance rate target percent (0 clears it). */
     suspend fun setRateTargetPercent(target: Int) {
         context.dataStore.edit { it[Keys.RATE_TARGET_PERCENT] = target.coerceIn(0, 100) }
+    }
+
+    /** Remembers that this week's packet nudge was handled (key from PacketNudge.weekKey). */
+    suspend fun setPacketNudgeWeek(weekKey: String) {
+        context.dataStore.edit { it[Keys.PACKET_NUDGE_WEEK] = weekKey }
+    }
+
+    /** Remembers the recipe the user last made, so the weekly nudge suggests it. */
+    suspend fun setPacketLastRecipe(recipe: ph.jiln.attendance.report.PacketRecipe) {
+        context.dataStore.edit { it[Keys.PACKET_LAST_RECIPE] = recipe.name }
     }
 
     // ---------- App lock / privacy / safe defaults (1.7) ----------

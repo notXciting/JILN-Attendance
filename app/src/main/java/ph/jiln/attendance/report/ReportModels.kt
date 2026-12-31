@@ -287,3 +287,75 @@ data class ReportDocument(
     fun mainTable(): TableSection? =
         sections.filterIsInstance<TableSection>().firstOrNull()
 }
+
+/**
+ * Validation problem for a report setup, or null when the setup can run.
+ * Only a custom Overall range can be invalid today (an end before its start).
+ */
+fun reportSetupIssue(kind: ReportKind, state: ReportSetupState): String? {
+    if (kind != ReportKind.OVERALL || state.overallPeriod != OverallPeriod.CUSTOM) return null
+    val start = state.startDate
+    val end = state.endDate
+    return if (start != null && end != null && end.isBefore(start)) {
+        "The end date is before the start date. Pick an end date on or after ${DateUtils.formatShort(start)}."
+    } else null
+}
+
+/**
+ * One-line live summary of what the current setup covers, shown above the
+ * Preview / Export footer on the report setup page.
+ */
+fun reportSetupSummary(
+    kind: ReportKind,
+    state: ReportSetupState,
+    weeklyDay: DayOfWeek = DayOfWeek.SUNDAY
+): String {
+    val month = state.month
+    val months = "${state.monthsBack} month${if (state.monthsBack == 1) "" else "s"}"
+    val profile = state.profileFilter?.let { "${it.code} — ${it.title}" } ?: "All profiles"
+    val guestText = if (state.includeGuests) "guests included" else "members only"
+    return when (kind) {
+        ReportKind.MONTHLY_SUMMARY -> DateUtils.formatMonthYear(month)
+        ReportKind.SUNDAY_SERVICE -> {
+            val day = state.effectiveWeeklyDay(weeklyDay)
+                ?: DateUtils.defaultWeeklyDay(month, weeklyDay) ?: month.atDay(1)
+            "${DateUtils.dayName(weeklyDay)} service · ${DateUtils.formatShort(day)}"
+        }
+        ReportKind.TRENDS -> "Last $months ending ${DateUtils.formatMonthYear(month)}"
+        ReportKind.ROSTER -> buildString {
+            append(profile)
+            append(if (state.includeArchived) " · archived included" else " · archived hidden")
+            append(" · as of today")
+        }
+        ReportKind.FOLLOW_UP ->
+            "Absent ${state.absentThreshold}+ ${DateUtils.dayNamePlural(weeklyDay)} in a row · as of today"
+        ReportKind.OVERALL -> {
+            val spec = ReportSpec(
+                kind = kind, month = month, sunday = state.effectiveWeeklyDay(weeklyDay),
+                weeklyServiceDay = weeklyDay, overallPeriod = state.overallPeriod,
+                startDate = state.startDate, endDate = state.endDate
+            )
+            val (from, to) = OverallReportBuilder.effectiveRange(spec)
+            val typeCount = state.gatheringTypeUuids?.size ?: 0
+            buildString {
+                append(state.overallPeriod.label)
+                append(" · ${DateUtils.formatShort(from)} – ${DateUtils.formatShort(to)}")
+                append(if (typeCount == 0) " · all types" else " · $typeCount type${if (typeCount == 1) "" else "s"}")
+                append(" · $guestText")
+            }
+        }
+        ReportKind.FIRST_TIMER_RETENTION -> "First visits in the last $months ending ${DateUtils.formatMonthYear(month)}"
+        ReportKind.MEMBER_ATTENDANCE_SUMMARY ->
+            "Last $months ending ${DateUtils.formatMonthYear(month)} · $profile · $guestText"
+        ReportKind.CARE_STATUS -> "All follow-up tasks and contact log · as of today"
+        ReportKind.BIRTHDAY_CALENDAR -> DateUtils.formatMonthYear(month)
+        ReportKind.DATA_QUALITY -> "Record checks · as of today"
+        ReportKind.GATHERING_SUMMARY -> {
+            val typeCount = state.gatheringTypeUuids?.size ?: 0
+            DateUtils.formatMonthYear(month) +
+                (if (typeCount == 0) " · all gathering types"
+                else " · $typeCount gathering type${if (typeCount == 1) "" else "s"}")
+        }
+        ReportKind.ANNUAL_YEARBOOK -> "Year ${month.year}"
+    }
+}

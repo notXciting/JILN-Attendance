@@ -337,8 +337,9 @@ phones.
 
 ### Reports
 
-- The Export tab's **Reports** section groups the six read-only reports into
-  **Attendance** and **People**:
+- The Export tab's **Reports** section groups the read-only reports into
+  **Attendance**, **People** and **Care & data**, with **Report packets** and
+  **Pulse** shortcuts at the top:
   - **Monthly Attendance Summary** — KPI tiles, a Sunday-by-Sunday table
     (present / absent / first-timers / visitors / rate), per-profile
     breakdown and a present-per-Sunday chart.
@@ -358,6 +359,31 @@ phones.
   - **Follow-up / Absentee Report** (People) — active members absent for at
     least 2–5 recorded Sundays in a row, with phone numbers (Sundays with no
     attendance recorded are skipped, not counted as absences).
+  - **Gathering & Service Summary** (Attendance) — every gathering in the
+    month with its type, time, present, guests, walk-ins, first-timers, rate
+    and notes; optionally filtered to chosen gathering types.
+  - **Annual Yearbook / Year in Review** (Attendance) — a chosen year's
+    monthly totals, growth, profile mix, top months and retention story.
+  - **First-Timer & Retention Report** (People) — first-visit cohorts by
+    month: first visits, returned within 30 days, 2+ visits, now members,
+    plus first-timers still awaiting a welcome visit.
+  - **Member Attendance Summary** (People) — each person's attended /
+    possible / rate / streak / last attended over 3, 6 or 12 months,
+    filterable by profile, with guests optionally included.
+  - **Birthday & Milestone Calendar** (People) — that month's birthdays and
+    joining anniversaries.
+  - **Care & Follow-up Status** (Care & data) — open, snoozed and done
+    follow-up tasks, the contact log summary and the oldest open tasks.
+  - **Data Quality Report** (Care & data) — missing phone or birthdate,
+    likely duplicates, guests with 3+ visits and active members without a QR.
+- **Report packets** — several reports in one paginated PDF: a cover page
+  (recipe, period, location, generated time, optional prepared-by, notes and
+  goal progress), a contents page with page numbers, then each report in its
+  usual layout with a small packet footer. Three recipes: **Monday Shepherd
+  Packet**, **Monthly Board Packet** and **Quarterly Review**. Saved to
+  `Exports/Packets/JILN_Packet_*.pdf`, shareable from the screen, and a weekly
+  in-app nudge on Home after the service day offers a one-tap packet of the
+  recipe used last (nothing runs in the background).
 - **Accuracy rules**:
   - Counts and averages include only gatherings with attendance recorded
     ("Gatherings" and the average ignore a gathering nobody was marked at).
@@ -385,12 +411,17 @@ phones.
     landscape** (preview, print job and PDF follow), rather than shrinking
     the text.
   - Table headers repeat on every page and a row is never split across pages.
-- **Presets** live on the **Overall Attendance Report** only: save the period
-  and filters as a named preset and load it with one tap. Relative periods
-  make a saved preset stay current; custom start/end dates apply only to a
-  custom range. The other report pages remember their **filters** between
-  visits (profile, archived, threshold, months, format, explanations…), but
-  dates always re-open on the **current period**.
+- **Presets** live on every report page: save the period and filters as a
+  named preset, then load, rename, duplicate or delete it. Presets saved
+  before 5.1 keep working as Overall Attendance Report presets. Relative
+  periods make a saved preset stay current; custom start/end dates apply
+  only to a custom range. Report pages also remember their **filters**
+  between visits (profile, archived, threshold, months, format,
+  explanations…), but dates always re-open on the **current period**.
+- **Setup page** — rare options sit under **More options**; a live one-line
+  summary says what the report covers (e.g. "Last 6 months ending March
+  2026 · All profiles · members only"), and a custom range whose end is
+  before its start is flagged before Preview/Export can run.
 - **File name** is shown once on each setup page — above the pinned Preview
   and Export buttons — never repeated in the settings cards.
 - Export as **PDF** (built with Android's built-in renderer — what you see

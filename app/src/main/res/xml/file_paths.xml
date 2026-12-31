@@ -2,4 +2,6 @@
 <paths>
     <!-- Temporary report copies written for the share sheet (cache only). -->
     <cache-path name="shared_reports" path="shared_reports/" />
+    <!-- Temporary report packet copies written for the share sheet (cache only). -->
+    <cache-path name="shared_packets" path="shared_packets/" />
 </paths>

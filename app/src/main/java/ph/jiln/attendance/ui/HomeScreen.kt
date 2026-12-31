@@ -28,6 +28,7 @@ import androidx.compose.material.icons.filled.Backup
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FileDownload
 import androidx.compose.material.icons.filled.Insights
@@ -86,6 +87,7 @@ fun HomeScreen(
     onOpenSearch: () -> Unit = {},
     onOpenCare: () -> Unit = {},
     onOpenInsights: () -> Unit = {},
+    onOpenPackets: () -> Unit = {},
     onChooseFolder: () -> Unit = onOpenSettings
 ) {
     val members by viewModel.members.collectAsState()
@@ -667,6 +669,65 @@ fun HomeScreen(
                     )
                 }
                 Icon(Icons.Filled.ChevronRight, contentDescription = "Open Pulse", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(22.dp))
+            }
+        }
+
+        // Weekly report packet nudge (5.1): appears once this week's service
+        // day has passed, with a one-tap generate of the recipe used last.
+        val packetRecipe = settings.packetRecipe
+        if (ph.jiln.attendance.report.PacketNudge.shouldShow(today, weeklyDay, settings.packetNudgeWeek)) {
+            JilnCard {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconTile(
+                        icon = Icons.Filled.Description,
+                        container = MaterialTheme.colorScheme.surfaceVariant,
+                        tint = MaterialTheme.colorScheme.primary
+                    )
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            "Time for this week's packet",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Spacer(Modifier.height(2.dp))
+                        Text(
+                            "${packetRecipe.label}: one PDF with a cover and contents, saved to Exports/Packets.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+                Spacer(Modifier.height(10.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    JilnPrimaryButton(
+                        text = "Make packet",
+                        modifier = Modifier.weight(1f),
+                        onClick = {
+                            viewModel.makePacket(
+                                ph.jiln.attendance.report.ReportPacketSpec(
+                                    recipe = packetRecipe,
+                                    today = today,
+                                    weeklyServiceDay = weeklyDay
+                                )
+                            )
+                        }
+                    )
+                    JilnSecondaryButton(
+                        text = "Options",
+                        onClick = {
+                            viewModel.markPacketNudgeShown(today)
+                            onOpenPackets()
+                        }
+                    )
+                }
+                TextButton(
+                    onClick = { viewModel.markPacketNudgeShown(today) },
+                    modifier = Modifier.align(Alignment.End)
+                ) { Text("Not this week", style = MaterialTheme.typography.labelLarge) }
             }
         }
 
