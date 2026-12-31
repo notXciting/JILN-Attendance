@@ -319,10 +319,14 @@ phones.
 - The Export screen keeps the selected mode (Monthly or Weekly), month, and
   Sunday after you open and close Preview. **Export DOCX** is disabled with
   an explanation when there are no members to export.
-- **Every export previews before saving (5.2):** report setup's Export button
-  opens the preview for the chosen format (PDF, CSV (Excel), XLSX (Excel))
-  and the preview screen has the **Export <format>** button; Pulse -> **Export
-  CSV** opens a scrollable preview of the aggregate CSV first; a gathering's
+- **Every export previews before saving (5.2, one button since 5.2.2):** each
+  export screen has a single primary **Preview & export ...** button (sheets:
+  **Preview & export DOCX**; report setup: **Preview & export PDF** / **CSV
+  (Excel)** / **XLSX (Excel)**; ID cards: **Preview & export PDF** and
+  **Preview & export PNG images**; report packets: **Preview & export
+  packet**). It opens the preview for that format and the preview screen's
+  own **Export** button is what writes the file; Pulse -> **Export CSV**
+  opens a scrollable preview of the aggregate CSV first; a gathering's
   **Preview & export list** opens the list preview with PDF / CSV / XLSX
   chips and an Export button; and ID card PNG images open the swipeable card
   preview described under QR ID cards. No file is written before you see it.
@@ -383,11 +387,11 @@ phones.
   intro reads "Members scan their card at the door. Anyone without one can be
   marked by hand."
 - The order on the screen is: intro, Layout, Who to print, Lost a card?,
-  Saving to, Preview cards — with the **Export** button pinned above the
-  bottom navigation beneath a short summary (e.g. "2 members, 1 page") and a
-  file-name caption under the preview. Nothing scrolls underneath the pinned
-  button.
-- **Export PNG images** now opens a **swipeable card preview first** - one
+  Saving to, then **Preview & export PNG images** — with **Preview & export
+  PDF** pinned above the bottom navigation beneath a short summary (e.g. "2
+  members, 1 page"). Both open a preview first and the preview's own **Export**
+  button saves; nothing scrolls underneath the pinned button.
+- **Preview & export PNG images** opens a **swipeable card preview first** - one
   page per member card in the chosen layout ("Card N of M - <name>"), swipe
   left/right to see every card before anything is saved - and the footer
   button **Export N PNG images** saves one image per selected member (same
@@ -447,10 +451,16 @@ phones.
   (recipe, period, location, generated time, optional prepared-by, notes and
   goal progress), a contents page with page numbers, then each report in its
   usual layout with a small packet footer. Three recipes: **Monday Shepherd
-  Packet**, **Monthly Board Packet** and **Quarterly Review**. Saved to
-  `Exports/Packets/JILN_Packet_*.pdf`, shareable from the screen, and a weekly
-  in-app nudge on Home after the service day offers a one-tap packet of the
-  recipe used last (nothing runs in the background).
+  Packet**, **Monthly Board Packet** and **Quarterly Review**. **Preview &
+  export packet** opens a full-screen preview of every page before anything is
+  saved: swipe, tap a page number in the strip, use the **Cover** / **Contents**
+  / numbered-report chips, or open the **All pages** grid of labelled
+  thumbnails; pages keep their own sizes (A4 portrait cover and contents,
+  landscape reports). **Export PDF** in the preview saves to
+  `Exports/Packets/JILN_Packet_*.pdf` and the caption shows the saved file
+  name; the packet can be shared (preview first) from the preview's header; a
+  weekly in-app nudge on Home after the service day offers **Preview & export**
+  for the recipe used last (nothing runs in the background).
 - **Accuracy rules**:
   - Counts and averages include only gatherings with attendance recorded
     ("Gatherings" and the average ignore a gathering nobody was marked at).
@@ -489,8 +499,8 @@ phones.
   summary says what the report covers (e.g. "Last 6 months ending March
   2026 · All profiles · members only"), and a custom range whose end is
   before its start is flagged before Preview/Export can run.
-- **File name** is shown once on each setup page — above the pinned Preview
-  and Export buttons — never repeated in the settings cards.
+- **File name** is shown once on each setup page — above the pinned **Preview
+  & export** button — never repeated in the settings cards.
 - Export as **PDF** (built with Android's built-in renderer — what you see
   in preview is what prints), **CSV** (UTF-8 with BOM, opens cleanly in
   Excel) or **XLSX** (a real Excel workbook: a Summary sheet plus one sheet
@@ -499,8 +509,9 @@ phones.
   Reports can also be **shared** (system share sheet) or **printed**
   directly from the preview.
 - The setup is kept: pressing Back from a preview returns to the exact same
-  setup (month, Sunday, options, format) on every report screen. The
-  Export/Preview buttons stay pinned at the bottom without covering content.
+  setup (month, Sunday, options, format) on every report screen. The single
+  **Preview & export** button stays pinned at the bottom without covering
+  content; the preview's own button saves the file and shows its name.
 - **"What the numbers mean"** explains every total and column in plain
   language. It is a scrollable popup on the preview (reachable to its last
   line at any text size) and, when "Include explanations in PDF" is on, a
@@ -730,7 +741,8 @@ yet", Trends "—" for best/lowest), overall report periods (weekly, monthly,
 yearly, custom, relative this/last month and this year) and presets, report
 headers and file names, report table layout fitting (wrapping rows,
 landscape switch, repeated headers), report glossary and KPI grid sizing,
-glossary dialog sizing, the preview zoom/pan maths, the backup JSON codec,
+glossary dialog sizing, the preview zoom/pan maths and the multi-page preview
+navigation (page shortcuts, the active section, page labels), the backup JSON codec,
 setup rules (one location per phone, name trimming, Start-button rule,
 empty backups skipped), remembered report filters, initials with
 generational suffixes, ID-card member selection and layout geometry, the ID

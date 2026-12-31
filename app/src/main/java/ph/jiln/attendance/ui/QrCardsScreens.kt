@@ -296,23 +296,20 @@ fun QrCardsExportPanel(
                 }
             }
 
-            // ---- Preview cards ---------------------------------------------------
+            // Both card exports open a preview first (the PDF pages, or one PNG
+            // per member) and nothing is written until Export is tapped there.
             JilnSecondaryButton(
-                text = "Preview cards",
+                text = "Preview & export PNG images",
                 icon = Icons.Filled.Visibility,
-                enabled = selectedMembers.isNotEmpty(),
-                onClick = { onPreview(spec) },
-                modifier = Modifier.fillMaxWidth()
-            )
-
-            // The PNG export is saved from the swipeable card preview, so the
-            // user sees every card before a file is written.
-            JilnSecondaryButton(
-                text = "Export PNG images (one per member)",
-                icon = Icons.Filled.Description,
                 enabled = !busy && selectedMembers.isNotEmpty(),
                 onClick = { onOpenQrImagePreview(spec) },
                 modifier = Modifier.fillMaxWidth()
+            )
+            Text(
+                "One PNG image per member, saved to Exports.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 4.dp)
             )
 
         }
@@ -332,9 +329,9 @@ fun QrCardsExportPanel(
             )
             Spacer(Modifier.height(6.dp))
             JilnPrimaryButton(
-                text = if (busy) "Preparing…" else "Export ${spec.layout.label} PDF",
-                icon = if (busy) null else Icons.Filled.Share,
-                enabled = !busy && selectedMembers.isNotEmpty() && settings.hasFolder,
+                text = if (busy) "Preparing…" else "Preview & export PDF",
+                icon = if (busy) null else Icons.Filled.Visibility,
+                enabled = !busy && selectedMembers.isNotEmpty(),
                 onClick = { onPreview(spec) },
                 modifier = Modifier.fillMaxWidth()
             )

@@ -88,6 +88,7 @@ fun HomeScreen(
     onOpenCare: () -> Unit = {},
     onOpenInsights: () -> Unit = {},
     onOpenPackets: () -> Unit = {},
+    onOpenPacketPreview: (ph.jiln.attendance.report.ReportPacketSpec) -> Unit = {},
     onChooseFolder: () -> Unit = onOpenSettings
 ) {
     val members by viewModel.members.collectAsState()
@@ -704,10 +705,10 @@ fun HomeScreen(
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     JilnPrimaryButton(
-                        text = "Make packet",
+                        text = "Preview & export",
                         modifier = Modifier.weight(1f),
                         onClick = {
-                            viewModel.makePacket(
+                            onOpenPacketPreview(
                                 ph.jiln.attendance.report.ReportPacketSpec(
                                     recipe = packetRecipe,
                                     today = today,

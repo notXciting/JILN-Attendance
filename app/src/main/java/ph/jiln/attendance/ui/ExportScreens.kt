@@ -176,7 +176,6 @@ fun ExportScreen(
     val mode = selection.mode
     val month = selection.month
     val selectedSunday = selection.sunday
-    var lastExported by remember { mutableStateOf<String?>(null) }
 
     val weeklyDay = settings.weeklyServiceDay
     val weeklyDayName = DateUtils.dayName(weeklyDay)
@@ -449,43 +448,15 @@ fun ExportScreen(
                 )
             }
 
-            JilnSecondaryButton(
-                text = "Preview sheet",
-                icon = Icons.Filled.Visibility,
+            // One button: the sheet preview shows every page first and its own
+            // footer button writes the DOCX, so nothing is saved unseen.
+            JilnPrimaryButton(
+                text = if (busy) "Preparing…" else "Preview & export DOCX",
+                icon = if (busy) null else Icons.Filled.Visibility,
+                enabled = !busy && rows.isNotEmpty(),
                 onClick = { onPreview(period) },
                 modifier = Modifier.fillMaxWidth()
             )
-
-            JilnPrimaryButton(
-                text = if (busy) "Exporting…" else "Export DOCX",
-                icon = if (busy) null else Icons.Filled.Description,
-                enabled = !busy && rows.isNotEmpty(),
-                onClick = { viewModel.export(period) { fileName -> lastExported = fileName } },
-                modifier = Modifier.fillMaxWidth()
-            )
-
-            if (lastExported != null) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(20.dp))
-                        .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f))
-                        .padding(16.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Icon(Icons.Filled.Description, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(30.dp))
-                    Spacer(Modifier.width(12.dp))
-                    Column {
-                        Text("Exported successfully", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
-                        Text(lastExported!!, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Text(
-                            "Find it in the Exports subfolder${settings.folderName?.let { " of $it" } ?: " you selected"}.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
-            }
 
             Text(
                 "The exported file uses your original sheet: same logo, 13×8.5 inch landscape page, colors, WEEK/ATTENDANCE and PROFILE columns, and NOTES footer.",
@@ -513,6 +484,7 @@ fun ExportPreviewScreen(
     val busy by viewModel.busy.collectAsState()
     var preparedPdf by remember(period) { mutableStateOf<ByteArray?>(null) }
     var shareDraft by remember(period) { mutableStateOf<ShareDraft?>(null) }
+    var savedName by remember(period) { mutableStateOf<String?>(null) }
 
     var rows by remember { mutableStateOf<List<SheetRow>>(emptyList()) }
     LaunchedEffect(period) {
@@ -574,6 +546,7 @@ fun ExportPreviewScreen(
         pagerState = pagerState,
         pageWidth = 936f,
         pageHeight = 612f,
+        caption = savedName?.let { "Saved: $it" } ?: "File: ${period.fileName}",
         topActions = {
             IconButton(onClick = { printSheet() }, enabled = rows.isNotEmpty() && !busy) {
                 Icon(
@@ -604,7 +577,7 @@ fun ExportPreviewScreen(
                     Text("Share", style = MaterialTheme.typography.labelLarge, maxLines = 1)
                 }
                 Button(
-                    onClick = { viewModel.export(period) },
+                    onClick = { viewModel.export(period) { fileName -> savedName = fileName } },
                     enabled = !busy && rows.isNotEmpty(),
                     modifier = Modifier.weight(1.4f),
                     shape = RoundedCornerShape(JilnTokens.Radius.lg),

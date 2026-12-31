@@ -112,6 +112,7 @@ sealed interface Route {
     data class Help(val topicId: String? = null) : Route
     data object CareQueue : Route
     data object Insights : Route
+    data class PacketPreview(val spec: ph.jiln.attendance.report.ReportPacketSpec) : Route
     data object Packets : Route
     data object Trash : Route
 }
@@ -195,6 +196,8 @@ fun AppRoot(
     val scrollMemory = remember { ScrollMemory() }
     val current = backStack.last()
     val currentRoute = current.route
+    // "Are you sure?" dialog state for leaving the app with a back gesture.
+    var exitConfirm by remember { mutableStateOf(false) }
     // Adaptive layout (5.2): phones keep the bottom bar; tablets, foldables
     // and landscape phones (600dp and wider) get a side navigation rail so
     // lists keep their full height.
@@ -215,6 +218,18 @@ fun AppRoot(
     }
 
     BackHandler(enabled = backStack.size > 1) { pop() }
+    // At the root of the app a back gesture used to close it straight away,
+    // and it is easy to trigger by accident: go back to Home from another tab
+    // first, and on Home ask before leaving.
+    BackHandler(enabled = settings.onboardingDone && backStack.size <= 1) {
+        if (exitConfirm) {
+            exitConfirm = false
+        } else if (tab != Tab.HOME) {
+            goTab(Tab.HOME)
+        } else {
+            exitConfirm = true
+        }
+    }
 
     // Light status-bar icons on dark screens (onboarding, previews, dark theme).
     val effectiveDark = isDarkTheme(
@@ -222,8 +237,9 @@ fun AppRoot(
     )
     val isDarkScreen = !settings.onboardingDone || effectiveDark ||
         currentRoute is Route.ExportPreview || currentRoute is Route.ReportPreview ||
-        currentRoute is Route.ScanQr || currentRoute is Route.QrCardsPreview ||
-        currentRoute is Route.QrImagePreview || currentRoute is Route.EventListPreview
+        currentRoute is Route.PacketPreview || currentRoute is Route.ScanQr ||
+        currentRoute is Route.QrCardsPreview || currentRoute is Route.QrImagePreview ||
+        currentRoute is Route.EventListPreview
     SideEffect {
         val activity = context as? Activity
         if (activity != null) {
@@ -311,7 +327,8 @@ fun AppRoot(
             currentRoute is Route.QrImagePreview ||
             currentRoute is Route.EventListPreview ||
             currentRoute is Route.ExportPreview ||
-            currentRoute is Route.ReportPreview
+            currentRoute is Route.ReportPreview ||
+            currentRoute is Route.PacketPreview
         Row(Modifier.fillMaxSize()) {
         if (currentRoute is Route.Main && wideLayout) {
             RailBar(
@@ -395,6 +412,7 @@ fun AppRoot(
                                             onOpenCare = { push(Route.CareQueue) },
                                             onOpenInsights = { push(Route.Insights) },
                                             onOpenPackets = { push(Route.Packets) },
+                                            onOpenPacketPreview = { spec -> push(Route.PacketPreview(spec)) },
                                             onChooseFolder = chooseFolder
                                             )
                                         }
@@ -668,6 +686,12 @@ fun AppRoot(
                         )
                         is Route.Packets -> PacketScreen(
                             viewModel = viewModel,
+                            onBack = { pop() },
+                            onPreview = { spec -> push(Route.PacketPreview(spec)) }
+                        )
+                        is Route.PacketPreview -> PacketPreviewScreen(
+                            viewModel = viewModel,
+                            spec = route.spec,
                             onBack = { pop() }
                         )
                     }
@@ -691,6 +715,40 @@ fun AppRoot(
             versionCode = ph.jiln.attendance.data.WhatsNew.VERSION_CODE,
             onDismiss = {
                 viewModel.markWhatsNewSeen(ph.jiln.attendance.data.WhatsNew.VERSION_CODE)
+            }
+        )
+    }
+    // "Are you sure?" before leaving the app: a stray back gesture used to
+    // minimise it straight away.
+    if (exitConfirm) {
+        AlertDialog(
+            onDismissRequest = { exitConfirm = false },
+            title = {
+                Text(
+                    "Exit JILN Attendance?",
+                    style = MaterialTheme.typography.titleLarge,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+            },
+            text = {
+                Text(
+                    "Are you sure you want to exit the app? Everything you marked is already saved on this phone.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    exitConfirm = false
+                    (context as? Activity)?.finish()
+                }) {
+                    Text("Exit")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { exitConfirm = false }) {
+                    Text("Stay")
+                }
             }
         )
     }

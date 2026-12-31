@@ -866,9 +866,15 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    /** Builds a packet's pages in memory for the preview (no PDF written yet). */
+    suspend fun loadPacket(
+        spec: ph.jiln.attendance.report.ReportPacketSpec
+    ): ph.jiln.attendance.report.PacketDraft =
+        withContext(Dispatchers.IO) { repository.buildPacketDraft(spec) }
+
     /**
-     * Builds and saves a report packet to Exports/Packets. Used by the packet
-     * screen and by the Home nudge's one-tap "Make packet".
+     * Builds and saves a report packet to Exports/Packets. Only the packet
+     * preview's Export PDF button calls this.
      */
     fun makePacket(
         spec: ph.jiln.attendance.report.ReportPacketSpec,

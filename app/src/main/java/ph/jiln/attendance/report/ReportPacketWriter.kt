@@ -364,6 +364,28 @@ class PacketBuild(
     val bytes: ByteArray
 )
 
+/**
+ * A packet's pages before any PDF bytes exist: what the packet preview paints
+ * page by page. [toBuild] writes the PDF from exactly these pages, so the
+ * preview and the exported file always match.
+ */
+class PacketDraft(
+    val spec: ReportPacketSpec,
+    val documents: List<ReportDocument>,
+    val plan: ReportPacketPlan,
+    val cover: PacketCover,
+    /** Name the export writes in Exports/Packets, e.g. "JILN_Packet_Monday_Shepherd_<loc>_<date>.pdf". */
+    val fileName: String
+) {
+    /** Painter for the preview pages; pass the app logo bitmap when there is one. */
+    fun painter(logo: Bitmap? = null): ReportPacketPainter =
+        ReportPacketPainter(plan, cover, documents, logo)
+
+    /** The PDF bytes for this draft, from the same pages the preview shows. */
+    fun toBuild(logo: Bitmap? = null): PacketBuild =
+        PacketBuild(spec, documents, plan, cover, ReportPacketWriter.write(plan, cover, documents, logo))
+}
+
 /** Writes a report packet to one multi-page PDF (mixed page sizes allowed). */
 object ReportPacketWriter {
 

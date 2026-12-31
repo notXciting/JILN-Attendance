@@ -2140,13 +2140,14 @@ class AppRepository(private val context: Context) {
     }
 
     /**
-     * Builds a packet in memory: the recipe's reports (each through the same
-     * builders as a standalone report), their page plan, the cover and the
-     * combined PDF bytes.
+     * Builds a packet's pages in memory without writing any PDF: the recipe's
+     * reports (each through the same builders as a standalone report), their
+     * page plan, the cover and the file name the export will use. The packet
+     * preview draws these pages; Export PDF then writes them.
      */
-    suspend fun buildPacket(
+    suspend fun buildPacketDraft(
         spec: ph.jiln.attendance.report.ReportPacketSpec
-    ): ph.jiln.attendance.report.PacketBuild {
+    ): ph.jiln.attendance.report.PacketDraft {
         val resolved = resolvePacketSpec(spec)
         val documents = ph.jiln.attendance.report.ReportPacketBuilder.specs(resolved).map { buildReport(it) }
         val logo = loadLogoBitmap()
@@ -2174,9 +2175,23 @@ class AppRepository(private val context: Context) {
                 )
             }
         )
-        val bytes = ph.jiln.attendance.report.ReportPacketWriter.write(plan, cover, documents, logo)
-        return ph.jiln.attendance.report.PacketBuild(resolved, documents, plan, cover, bytes)
+        return ph.jiln.attendance.report.PacketDraft(
+            spec = resolved,
+            documents = documents,
+            plan = plan,
+            cover = cover,
+            fileName = resolved.fileName(location)
+        )
     }
+
+    /**
+     * Builds a packet in memory: the recipe's reports, their page plan, the
+     * cover and the combined PDF bytes.
+     */
+    suspend fun buildPacket(
+        spec: ph.jiln.attendance.report.ReportPacketSpec
+    ): ph.jiln.attendance.report.PacketBuild =
+        buildPacketDraft(spec).toBuild(loadLogoBitmap())
 
     /** Writes the packet PDF to Exports/Packets and returns its file name. */
     suspend fun exportPacket(spec: ph.jiln.attendance.report.ReportPacketSpec): String {
@@ -2185,25 +2200,27 @@ class AppRepository(private val context: Context) {
             ?: throw BackupException("No export folder selected yet. Choose a folder in Settings.")
         val tree = FolderAccess.tree(context, folderUri)
             ?: throw BackupException("The selected folder is no longer available. Please choose it again in Settings.")
-        val built = buildPacket(spec)
+        val draft = buildPacketDraft(spec)
+        val built = draft.toBuild(loadLogoBitmap())
         val exportsDir = FolderAccess.childDirectory(context, tree, BackupManager.EXPORTS_DIR)
         val packetsDir = FolderAccess.childDirectory(context, exportsDir, BackupManager.PACKETS_DIR)
-        val location = database.locationDao().getAllOnce().firstOrNull()?.name
-        val fileName = built.spec.fileName(location)
-        val uri = FolderAccess.createOrReplaceFile(context, packetsDir, "application/pdf", fileName)
+        val uri = FolderAccess.createOrReplaceFile(context, packetsDir, "application/pdf", draft.fileName)
         FolderAccess.writeBytes(context, uri, built.bytes)
-        runCatching { settingsRepository.setPacketLastRecipe(built.spec.recipe) }
-        return fileName
+        runCatching { settingsRepository.setPacketLastRecipe(draft.spec.recipe) }
+        return draft.fileName
     }
 
     /** Temp copy of a packet PDF for the share sheet (cache only). */
     suspend fun writePacketTempFile(spec: ph.jiln.attendance.report.ReportPacketSpec): File {
-        val built = buildPacket(spec)
-        val location = database.locationDao().getAllOnce().firstOrNull()?.name
+        val draft = buildPacketDraft(spec)
         val dir = File(context.cacheDir, "shared_packets")
         if (!dir.exists()) dir.mkdirs()
-        val file = File(dir, built.spec.fileName(location))
-        file.writeBytes(built.bytes)
+        val file = File(dir, draft.fileName)
+        file.writeBytes(
+            ph.jiln.attendance.report.ReportPacketWriter.write(
+                draft.plan, draft.cover, draft.documents, loadLogoBitmap()
+            )
+        )
         return file
     }
 
