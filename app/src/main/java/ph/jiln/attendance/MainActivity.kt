@@ -1,5 +1,6 @@
 package ph.jiln.attendance
 
+import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -7,6 +8,9 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import ph.jiln.attendance.data.ShortcutRoutes
 import ph.jiln.attendance.ui.AppRoot
 import ph.jiln.attendance.ui.AppViewModel
 import ph.jiln.attendance.ui.JilnTheme
@@ -15,9 +19,21 @@ class MainActivity : ComponentActivity() {
 
     private val viewModel: AppViewModel by viewModels()
 
+    /**
+     * Launcher shortcuts (long-press the app icon) arrive as an intent with a
+     * `jiln://shortcut/…` data URI. A fresh launch queues the target for
+     * AppRoot, which routes once settings are loaded and then clears it;
+     * re-creating the activity (rotation, process death) keeps the existing
+     * back stack instead of re-running the shortcut.
+     */
+    private var pendingShortcut by mutableStateOf<ShortcutRoutes.Target?>(null)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        if (savedInstanceState == null) {
+            pendingShortcut = ShortcutRoutes.targetForData(intent?.dataString)
+        }
         setContent {
             val settings by viewModel.settings.collectAsState()
             val current = settings
@@ -27,9 +43,20 @@ class MainActivity : ComponentActivity() {
                 textScale = current?.textSize?.scale ?: 1f,
                 uiScale = current?.uiSize?.scale ?: 1f
             ) {
-                AppRoot(viewModel)
+                AppRoot(
+                    viewModel = viewModel,
+                    shortcut = pendingShortcut,
+                    onShortcutConsumed = { pendingShortcut = null }
+                )
             }
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        val target = ShortcutRoutes.targetForData(intent.dataString)
+        if (target != null) pendingShortcut = target
     }
 
     override fun onStop() {

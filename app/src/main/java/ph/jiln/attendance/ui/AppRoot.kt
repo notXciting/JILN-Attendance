@@ -61,8 +61,10 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import ph.jiln.attendance.data.FolderAccess
+import ph.jiln.attendance.data.ShortcutRoutes
 import ph.jiln.attendance.export.ExportPeriod
 import ph.jiln.attendance.export.QrExportSpec
+import java.time.LocalDate
 
 enum class Tab(val label: String) {
     HOME("Home"),
@@ -109,7 +111,11 @@ sealed interface Route {
 private data class NavEntry(val id: Long, val route: Route, val depth: Int)
 
 @Composable
-fun AppRoot(viewModel: AppViewModel) {
+fun AppRoot(
+    viewModel: AppViewModel,
+    shortcut: ShortcutRoutes.Target? = null,
+    onShortcutConsumed: () -> Unit = {}
+) {
     val settingsOrNull by viewModel.settings.collectAsState()
     val settings = settingsOrNull
     if (settings == null) {
@@ -124,6 +130,7 @@ fun AppRoot(viewModel: AppViewModel) {
         return
     }
     val gatherings by viewModel.gatherings.collectAsState()
+    val locations by viewModel.locations.collectAsState()
     val message by viewModel.message.collectAsState()
     val passwordKept by viewModel.backupPasswordKept.collectAsState()
     val snackbarHostState = remember { SnackbarHostState() }
@@ -219,6 +226,31 @@ fun AppRoot(viewModel: AppViewModel) {
             )
         }
         return
+    }
+
+    // Launcher shortcut (long-press the app icon): route once, then clear it
+    // so re-entering Home later does not replay the shortcut.
+    LaunchedEffect(shortcut) {
+        val target = shortcut ?: return@LaunchedEffect
+        when (target) {
+            ShortcutRoutes.Target.TAKE_ATTENDANCE -> goTab(Tab.ATTENDANCE)
+            ShortcutRoutes.Target.SCAN_QR -> {
+                val gathering = ShortcutRoutes.scanTarget(
+                    gatherings = gatherings,
+                    locationUuid = locations.firstOrNull()?.uuid,
+                    todayEpochDay = LocalDate.now().toEpochDay()
+                )
+                if (gathering != null) {
+                    attendanceSelection = AttendancePreset.selectionFor(gathering)
+                    push(Route.ScanQr(gathering.uuid, gathering.title))
+                } else {
+                    // No gathering yet: open Attendance so the leader can add one.
+                    goTab(Tab.ATTENDANCE)
+                }
+            }
+            ShortcutRoutes.Target.ADD_MEMBER -> push(Route.AddMember())
+        }
+        onShortcutConsumed()
     }
 
     Scaffold(

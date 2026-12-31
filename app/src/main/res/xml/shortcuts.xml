@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Static launcher shortcuts (long-press the app icon). Each shortcut opens
+     MainActivity with a jiln://shortcut/... data URI that MainActivity turns
+     into a ShortcutRoutes.Target and AppRoot routes from there. Nothing here
+     needs a permission or a network connection. -->
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="take_attendance"
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_attendance"
+        android:shortcutShortLabel="@string/shortcut_take_attendance"
+        android:shortcutLongLabel="@string/shortcut_take_attendance_long"
+        android:shortcutDisabledMessage="@string/shortcut_disabled">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="ph.jiln.attendance"
+            android:targetClass="ph.jiln.attendance.MainActivity"
+            android:data="jiln://shortcut/attendance" />
+    </shortcut>
+    <shortcut
+        android:shortcutId="scan_qr"
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_scan"
+        android:shortcutShortLabel="@string/shortcut_scan_qr"
+        android:shortcutLongLabel="@string/shortcut_scan_qr_long"
+        android:shortcutDisabledMessage="@string/shortcut_disabled">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="ph.jiln.attendance"
+            android:targetClass="ph.jiln.attendance.MainActivity"
+            android:data="jiln://shortcut/scan" />
+    </shortcut>
+    <shortcut
+        android:shortcutId="add_member"
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_add_member"
+        android:shortcutShortLabel="@string/shortcut_add_member"
+        android:shortcutLongLabel="@string/shortcut_add_member_long"
+        android:shortcutDisabledMessage="@string/shortcut_disabled">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="ph.jiln.attendance"
+            android:targetClass="ph.jiln.attendance.MainActivity"
+            android:data="jiln://shortcut/add-member" />
+    </shortcut>
+</shortcuts>

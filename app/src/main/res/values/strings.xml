@@ -1,4 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">JILN Attendance</string>
+
+    <!-- Launcher shortcuts (long-press the app icon). -->
+    <string name="shortcut_take_attendance">Take attendance</string>
+    <string name="shortcut_take_attendance_long">Take attendance</string>
+    <string name="shortcut_scan_qr">Scan QR</string>
+    <string name="shortcut_scan_qr_long">Scan at the door</string>
+    <string name="shortcut_add_member">Add member</string>
+    <string name="shortcut_add_member_long">Add a member or guest</string>
+    <string name="shortcut_disabled">This shortcut is unavailable in this profile.</string>
 </resources>
