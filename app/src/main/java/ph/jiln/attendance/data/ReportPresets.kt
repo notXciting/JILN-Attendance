@@ -12,8 +12,13 @@ import java.time.YearMonth
 /** Encodes/decodes a ReportSetupState into the local report_presets table. */
 object ReportPresetCodec {
 
-    fun encode(state: ReportSetupState): String {
+    /** Stored-JSON version: 1 = the original Overall-only rows, 2 adds kind + schema. */
+    const val SCHEMA = 2
+
+    fun encode(state: ReportSetupState, kind: ReportKind = ReportKind.OVERALL): String {
         val o = JSONObject()
+        o.put("schema", SCHEMA)
+        o.put("kind", kind.name)
         o.put("month", state.month.toString())
         o.put("sunday", state.sunday?.toString() ?: JSONObject.NULL)
         o.put("monthsBack", state.monthsBack)
@@ -28,6 +33,13 @@ object ReportPresetCodec {
         o.put("includeGuests", state.includeGuests)
         o.put("includeGlossary", state.includeGlossary)
         return o.toString()
+    }
+
+    /** Which report page a preset belongs to. Rows saved before schema 2 were Overall presets. */
+    fun kindOf(json: String): ReportKind {
+        val o = runCatching { JSONObject(json) }.getOrNull() ?: return ReportKind.OVERALL
+        val name = o.optString("kind", "")
+        return ReportKind.entries.firstOrNull { it.name == name } ?: ReportKind.OVERALL
     }
 
     fun decode(json: String): ReportSetupState {
@@ -88,7 +100,7 @@ object ReportFilterMemory {
 
     fun encodeMap(states: Map<ReportKind, ReportSetupState>): String {
         val o = JSONObject()
-        for ((kind, state) in states) o.put(kind.name, ReportPresetCodec.encode(state))
+        for ((kind, state) in states) o.put(kind.name, ReportPresetCodec.encode(state, kind))
         return o.toString()
     }
 

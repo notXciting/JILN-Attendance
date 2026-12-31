@@ -887,12 +887,29 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     fun saveReportPreset(
         name: String,
         state: ph.jiln.attendance.report.ReportSetupState,
+        kind: ph.jiln.attendance.report.ReportKind = ph.jiln.attendance.report.ReportKind.OVERALL,
         onDone: (() -> Unit)? = null
     ) {
         viewModelScope.launch {
-            runCatching { withContext(Dispatchers.IO) { repository.saveReportPreset(name, state) } }
+            runCatching { withContext(Dispatchers.IO) { repository.saveReportPreset(name, state, kind) } }
                 .onSuccess { showMessage("Report preset saved."); onDone?.invoke() }
                 .onFailure { showMessage(it.message ?: "Could not save preset.") }
+        }
+    }
+
+    fun renameReportPreset(uuid: String, name: String, onDone: (() -> Unit)? = null) {
+        viewModelScope.launch {
+            runCatching { withContext(Dispatchers.IO) { repository.renameReportPreset(uuid, name) } }
+                .onSuccess { showMessage("Preset renamed."); onDone?.invoke() }
+                .onFailure { showMessage(it.message ?: "Could not rename preset.") }
+        }
+    }
+
+    fun duplicateReportPreset(uuid: String, onDone: (() -> Unit)? = null) {
+        viewModelScope.launch {
+            runCatching { withContext(Dispatchers.IO) { repository.duplicateReportPreset(uuid) } }
+                .onSuccess { onDone?.invoke() }
+                .onFailure { showMessage(it.message ?: "Could not duplicate preset.") }
         }
     }
 

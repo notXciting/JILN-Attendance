@@ -67,6 +67,7 @@ import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.automirrored.filled.Help
 import androidx.compose.material.icons.filled.People
 import androidx.compose.material.icons.filled.Print
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Share
@@ -239,6 +240,9 @@ fun ReportSetupScreen(
     var presets by remember { mutableStateOf<List<ph.jiln.attendance.data.ReportPreset>>(emptyList()) }
     var showSavePreset by remember { mutableStateOf(false) }
     var presetName by remember { mutableStateOf("") }
+    var presetMenuFor by remember { mutableStateOf<ph.jiln.attendance.data.ReportPreset?>(null) }
+    var presetRenameFor by remember { mutableStateOf<ph.jiln.attendance.data.ReportPreset?>(null) }
+    var renameText by remember { mutableStateOf("") }
     var showStartPicker by remember { mutableStateOf(false) }
     var showEndPicker by remember { mutableStateOf(false) }
     var showProfileSheet by remember { mutableStateOf(false) }
@@ -527,19 +531,21 @@ fun ReportSetupScreen(
                     }
                 }
             }
-            // Saved presets (load with one tap) + a compact "Save preset" link.
-            // Overall report only; the other report pages remember their last
-            // filters themselves and always open on the current period.
-            if (kind == ReportKind.OVERALL) JilnCard {
+            // Saved presets (load with one tap) on every report page, kept per
+            // report kind: save, load, rename, duplicate or delete.
+            val kindPresets = presets.filter {
+                ph.jiln.attendance.data.ReportPresetCodec.kindOf(it.specJson) == kind
+            }
+            JilnCard {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     SectionLabel("Presets", modifier = Modifier.weight(1f))
                     TextButton(onClick = { presetName = ""; showSavePreset = true }) {
                         Text("Save preset", style = MaterialTheme.typography.labelLarge)
                     }
                 }
-                if (presets.isEmpty()) {
+                if (kindPresets.isEmpty()) {
                     Text(
-                        "Save your period and filters as a named preset to reuse later. Relative periods like “This month” always follow today's date.",
+                        "Save this page's period and filters as a named preset to reuse later. Relative periods like “This month” always follow today's date.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -549,7 +555,7 @@ fun ReportSetupScreen(
                         horizontalArrangement = Arrangement.spacedBy(4.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        for (preset in presets) {
+                        for (preset in kindPresets) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 FilterChip(
                                     selected = false,
@@ -559,14 +565,10 @@ fun ReportSetupScreen(
                                     label = { Text(preset.name) },
                                     shape = RoundedCornerShape(JilnTokens.PillPercent)
                                 )
-                                IconButton(onClick = {
-                                    viewModel.deleteReportPreset(preset.uuid) {
-                                        presets = presets.filter { it.uuid != preset.uuid }
-                                    }
-                                }) {
+                                IconButton(onClick = { presetMenuFor = preset }) {
                                     Icon(
-                                        Icons.Filled.Close,
-                                        contentDescription = "Delete preset ${preset.name}",
+                                        Icons.Filled.MoreVert,
+                                        contentDescription = "Preset options for ${preset.name}",
                                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                         modifier = Modifier.size(18.dp)
                                     )
@@ -721,7 +723,7 @@ fun ReportSetupScreen(
         }
     }
 
-    if (kind == ReportKind.OVERALL && showSavePreset) {
+    if (showSavePreset) {
         androidx.compose.material3.AlertDialog(
             onDismissRequest = { showSavePreset = false },
             title = { Text("Save report preset", color = MaterialTheme.colorScheme.primary) },
@@ -738,7 +740,7 @@ fun ReportSetupScreen(
                 TextButton(onClick = {
                     val name = presetName.trim()
                     if (name.isNotEmpty()) {
-                        viewModel.saveReportPreset(name, state) {
+                        viewModel.saveReportPreset(name, state, kind) {
                             showSavePreset = false
                             scope.launch {
                                 presets = runCatching { viewModel.loadReportPresets() }.getOrDefault(emptyList())
@@ -749,6 +751,81 @@ fun ReportSetupScreen(
             },
             dismissButton = {
                 TextButton(onClick = { showSavePreset = false }) { Text("Cancel") }
+            }
+        )
+    }
+
+    presetMenuFor?.let { preset ->
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { presetMenuFor = null },
+            title = { Text(preset.name, color = MaterialTheme.colorScheme.primary) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    TextButton(
+                        onClick = {
+                            presetMenuFor = null
+                            renameText = preset.name
+                            presetRenameFor = preset
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text("Rename") }
+                    TextButton(
+                        onClick = {
+                            presetMenuFor = null
+                            viewModel.duplicateReportPreset(preset.uuid) {
+                                scope.launch {
+                                    presets = runCatching { viewModel.loadReportPresets() }.getOrDefault(emptyList())
+                                }
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text("Duplicate") }
+                    TextButton(
+                        onClick = {
+                            presetMenuFor = null
+                            viewModel.deleteReportPreset(preset.uuid) {
+                                presets = presets.filter { it.uuid != preset.uuid }
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text("Delete", color = MaterialTheme.colorScheme.error) }
+                }
+            },
+            confirmButton = {},
+            dismissButton = {
+                TextButton(onClick = { presetMenuFor = null }) { Text("Cancel") }
+            }
+        )
+    }
+
+    presetRenameFor?.let { preset ->
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { presetRenameFor = null },
+            title = { Text("Rename preset", color = MaterialTheme.colorScheme.primary) },
+            text = {
+                androidx.compose.material3.OutlinedTextField(
+                    value = renameText,
+                    onValueChange = { renameText = it },
+                    label = { Text("Preset name") },
+                    singleLine = true,
+                    shape = RoundedCornerShape(14.dp)
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    val name = renameText.trim()
+                    if (name.isNotEmpty()) {
+                        viewModel.renameReportPreset(preset.uuid, name) {
+                            presetRenameFor = null
+                            scope.launch {
+                                presets = runCatching { viewModel.loadReportPresets() }.getOrDefault(emptyList())
+                            }
+                        }
+                    }
+                }) { Text("Rename", fontWeight = FontWeight.Bold) }
+            },
+            dismissButton = {
+                TextButton(onClick = { presetRenameFor = null }) { Text("Cancel") }
             }
         )
     }

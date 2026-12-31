@@ -2026,12 +2026,16 @@ class AppRepository(private val context: Context) {
 
     suspend fun listReportPresets(): List<ReportPreset> = database.reportPresetDao().getAllOnce()
 
-    suspend fun saveReportPreset(name: String, state: ph.jiln.attendance.report.ReportSetupState): ReportPreset {
+    suspend fun saveReportPreset(
+        name: String,
+        state: ph.jiln.attendance.report.ReportSetupState,
+        kind: ph.jiln.attendance.report.ReportKind = ph.jiln.attendance.report.ReportKind.OVERALL
+    ): ReportPreset {
         val now = System.currentTimeMillis()
         val preset = ReportPreset(
             uuid = SyncIds.newPresetUuid(),
             name = name.trim().ifBlank { "Preset" },
-            specJson = ReportPresetCodec.encode(state),
+            specJson = ReportPresetCodec.encode(state, kind),
             createdAt = now,
             updatedAt = now
         )
@@ -2041,6 +2045,29 @@ class AppRepository(private val context: Context) {
 
     suspend fun deleteReportPreset(uuid: String) {
         database.reportPresetDao().deleteByUuid(uuid)
+    }
+
+    /** Renames a saved preset in place, keeping its filters. */
+    suspend fun renameReportPreset(uuid: String, name: String): ReportPreset? {
+        val existing = listReportPresets().firstOrNull { it.uuid == uuid } ?: return null
+        val updated = existing.copy(name = name.trim().ifBlank { "Preset" }, updatedAt = System.currentTimeMillis())
+        database.reportPresetDao().upsert(updated)
+        return updated
+    }
+
+    /** Copies a saved preset under a new name ("Copy of ..."). */
+    suspend fun duplicateReportPreset(uuid: String): ReportPreset? {
+        val existing = listReportPresets().firstOrNull { it.uuid == uuid } ?: return null
+        val now = System.currentTimeMillis()
+        val copy = ReportPreset(
+            uuid = SyncIds.newPresetUuid(),
+            name = "Copy of ${existing.name}".take(60),
+            specJson = existing.specJson,
+            createdAt = now,
+            updatedAt = now
+        )
+        database.reportPresetDao().upsert(copy)
+        return copy
     }
 
     private fun loadLogoBitmap(): android.graphics.Bitmap? =
