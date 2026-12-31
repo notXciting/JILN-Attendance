@@ -130,7 +130,10 @@ import ph.jiln.attendance.report.ReportLocationLabel
 import ph.jiln.attendance.report.ReportPainter
 import ph.jiln.attendance.report.ReportSetupState
 import ph.jiln.attendance.report.ReportSpec
+import ph.jiln.attendance.report.reportKindDescription
+import ph.jiln.attendance.report.reportKindTitle
 import java.io.FileOutputStream
+import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.YearMonth
 import kotlin.math.roundToInt
@@ -140,7 +143,7 @@ import kotlin.math.roundToInt
 // ---------------------------------------------------------------------------
 
 @Composable
-fun ReportsCatalog(onOpen: (ReportKind) -> Unit) {
+fun ReportsCatalog(onOpen: (ReportKind) -> Unit, weeklyDay: DayOfWeek = DayOfWeek.SUNDAY) {
     // Two groups, in display order: attendance numbers first, then people lists.
     val groups = listOf(
         "Attendance" to listOf(
@@ -159,16 +162,16 @@ fun ReportsCatalog(onOpen: (ReportKind) -> Unit) {
                     IconTile(reportKindIcon(kind), size = 46.dp)
                     Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f)) {
-                        Text(kind.title, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
+                        Text(reportKindTitle(kind, weeklyDay), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
                         Spacer(Modifier.height(2.dp))
                         Text(
-                            kind.description,
+                            reportKindDescription(kind, weeklyDay),
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                     Icon(
-                        Icons.Filled.ChevronRight, contentDescription = "Open ${kind.title}",
+                        Icons.Filled.ChevronRight, contentDescription = "Open ${reportKindTitle(kind, weeklyDay)}",
                         tint = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
@@ -252,7 +255,7 @@ fun ReportSetupScreen(
     }
 
     Column(Modifier.fillMaxSize()) {
-        ScreenTopBar(title = kind.title, onBack = onBack)
+        ScreenTopBar(title = reportKindTitle(kind, weeklyDay), onBack = onBack)
         Column(
             Modifier
                 .weight(1f)
@@ -262,7 +265,7 @@ fun ReportSetupScreen(
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
             Text(
-                kind.description,
+                reportKindDescription(kind, weeklyDay),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )

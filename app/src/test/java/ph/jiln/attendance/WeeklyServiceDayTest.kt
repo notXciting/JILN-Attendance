@@ -25,6 +25,8 @@ import ph.jiln.attendance.report.ReportKind
 import ph.jiln.attendance.report.ReportSetupState
 import ph.jiln.attendance.report.ReportSpec
 import ph.jiln.attendance.report.TableSection
+import ph.jiln.attendance.report.reportKindDescription
+import ph.jiln.attendance.report.reportKindTitle
 import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.YearMonth
@@ -228,5 +230,18 @@ class WeeklyServiceDayTest {
         val absent = items.first { it.kind == CareKind.ABSENT_STREAK }
         assertEquals("bob", absent.personUuid)
         assertTrue(absent.detail, absent.detail.contains("Missed 3 recorded services in a row"))
+    }
+
+    // ----------------------------------------------------------------- catalog wording
+
+    @Test
+    fun reportCatalogFollowsWeeklyDay() {
+        assertEquals("Sunday Service Report", reportKindTitle(ReportKind.SUNDAY_SERVICE, DayOfWeek.SUNDAY))
+        assertEquals("Wednesday Service Report", reportKindTitle(ReportKind.SUNDAY_SERVICE, DayOfWeek.WEDNESDAY))
+        assertEquals(ReportKind.MONTHLY_SUMMARY.title, reportKindTitle(ReportKind.MONTHLY_SUMMARY, DayOfWeek.WEDNESDAY))
+        assertTrue(reportKindDescription(ReportKind.SUNDAY_SERVICE, DayOfWeek.WEDNESDAY).contains("one Wednesday"))
+        assertTrue(reportKindDescription(ReportKind.TRENDS, DayOfWeek.WEDNESDAY).contains("average per service"))
+        assertTrue(reportKindDescription(ReportKind.MONTHLY_SUMMARY, DayOfWeek.WEDNESDAY).contains("week-by-week"))
+        assertEquals(ReportKind.TRENDS.description, reportKindDescription(ReportKind.TRENDS, DayOfWeek.SUNDAY))
     }
 }

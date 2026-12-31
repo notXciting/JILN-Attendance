@@ -45,6 +45,35 @@ enum class ReportKind(
     )
 }
 
+/**
+ * Title for a report kind. The weekly service report follows the configured
+ * weekly service day ("Wednesday Service Report"); every other kind is fixed.
+ */
+fun reportKindTitle(kind: ReportKind, weeklyDay: DayOfWeek): String =
+    if (kind == ReportKind.SUNDAY_SERVICE && weeklyDay != DayOfWeek.SUNDAY) {
+        "${DateUtils.dayName(weeklyDay)} Service Report"
+    } else {
+        kind.title
+    }
+
+/**
+ * Description for a report kind, following the configured weekly service day.
+ * With the default Sunday it is the unchanged enum text.
+ */
+fun reportKindDescription(kind: ReportKind, weeklyDay: DayOfWeek): String {
+    if (weeklyDay == DayOfWeek.SUNDAY) return kind.description
+    val day = DateUtils.dayName(weeklyDay)
+    return when (kind) {
+        ReportKind.MONTHLY_SUMMARY ->
+            "KPI tiles, a week-by-week table, per-profile breakdown and a chart for one month."
+        ReportKind.SUNDAY_SERVICE ->
+            "Totals for one $day: attendance rate, profile breakdown, first-timers and visitors, and the absentee list."
+        ReportKind.TRENDS ->
+            "Last 6 or 12 months at a glance: average per service, unique attendees, rate and trend chart."
+        else -> kind.description
+    }
+}
+
 enum class OverallPeriod(val label: String) {
     /** Relative periods follow today's date, so presets that use them stay current. */
     THIS_MONTH("This month"),

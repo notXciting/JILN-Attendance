@@ -290,7 +290,7 @@ fun ExportScreen(
                 verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
                 if (selection.section == ExportSection.REPORTS) {
-                    ReportsCatalog(onOpen = onOpenReport)
+                    ReportsCatalog(onOpen = onOpenReport, weeklyDay = weeklyDay)
                 } else {
             SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
                 ExportMode.entries.forEachIndexed { index, option ->
