@@ -157,12 +157,12 @@ phones.
   headline, period, key numbers, a bar chart, highlights and a
   location/date footer) and opens the Android share sheet. Report previews
   have **no** share-card button since 5.2.5: they keep **Print** and
-  **Share** (the report PDF) and **Export**. Cards are **aggregate-only by
-  default**: no member names, phones or birthdates. A privacy dialog (also
-  Settings -> Security & privacy -> **Names on share cards**, default off)
-  can allow a few names; when on, only the Pulse regular attenders are
-  named - never phone numbers or notes. (`ShareCardBuilder.forReport` still
-  exists for the pure card tests.)
+  **Share** (the report PDF) and **Export**, and the report-card code was
+  deleted in 5.2.6 (`ShareCardBuilder.forReport` is gone). Cards are
+  **aggregate-only by default**: no member names, phones or birthdates. A
+  privacy dialog (also Settings -> Security & privacy -> **Names on the
+  Pulse card**, default off) can allow a few names; when on, only the Pulse
+  regular attenders are named - never phone numbers or notes.
 - **Public copy** switch on every report setup page: hides personal-detail
   columns (phone, mobile, birthday/birthdate, age, address, email, notes,
   next step, summary) from the preview, PDF, CSV and XLSX, labels the subtitle

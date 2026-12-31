@@ -19,12 +19,6 @@ import ph.jiln.attendance.export.ShareCardBuilder
 import ph.jiln.attendance.export.ShareCardContent
 import ph.jiln.attendance.export.ShareCardRenderer
 import ph.jiln.attendance.export.ShareCardPlanner
-import ph.jiln.attendance.report.ChartSection
-import ph.jiln.attendance.report.Kpi
-import ph.jiln.attendance.report.KpiSection
-import ph.jiln.attendance.report.ReportDocument
-import ph.jiln.attendance.report.ReportKind
-import ph.jiln.attendance.report.TableSection
 import java.time.DayOfWeek
 import java.time.LocalDate
 
@@ -143,80 +137,6 @@ class ShareCardTest {
         assertEquals("0", card.kpis[2].value)
         assertTrue(card.bars.isEmpty())
         assertTrue(card.aggregateOnly)
-    }
-
-    private fun rosterDocument() = ReportDocument(
-        kind = ReportKind.ROSTER,
-        title = "Member Roster / Directory",
-        subtitle = "All profiles · March 2026 · Sto. Domingo",
-        generatedAtMillis = generatedAt,
-        sections = listOf(
-            KpiSection(listOf(Kpi("Members", "3"), Kpi("Active", "2"), Kpi("Guests", "1"), Kpi("Archived", "0"), Kpi("Extra", "9"))),
-            ChartSection("Attendance by month", listOf("Jan", "Feb", "Mar"), listOf(10.0, -1.0, 12.5)),
-            TableSection(
-                headers = listOf("Name", "Phone", "Profile"),
-                rows = listOf(
-                    listOf("Ana Reyes", "09171234567", "YA"),
-                    listOf("Bob Tan", "09180000000", "YA"),
-                    listOf("1", "row numbering is not a name", ""),
-                    listOf("Cara Lim", "09191112222", "W"),
-                    listOf("Dan Cruz", "09195556666", "M")
-                )
-            )
-        )
-    )
-
-    @Test
-    fun `report card takes title kpis and chart and hides names by default`() {
-        val doc = rosterDocument()
-        val card = ShareCardBuilder.forReport(doc, "Sto. Domingo", allowNames = false, generatedAtMillis = generatedAt)
-        assertEquals("Member Roster / Directory", card.title)
-        assertEquals(doc.subtitle, card.subtitle)
-        // At most four KPI tiles.
-        assertEquals(listOf("Members", "Active", "Guests", "Archived"), card.kpis.map { it.label })
-        // Only the valid, non-negative chart values survive (the -1 is dropped).
-        assertEquals("Attendance by month", card.barsTitle)
-        assertEquals(listOf("Jan", "Mar"), card.bars.map { it.label })
-        assertEquals(listOf(10.0, 12.5), card.bars.map { it.value })
-        assertTrue(card.aggregateOnly)
-        assertTrue(card.highlights.isEmpty())
-        val text = allText(card)
-        for (person in people) {
-            assertFalse(text.contains(person.name))
-            assertFalse(text.contains(person.phone))
-        }
-    }
-
-    @Test
-    fun `report card names people only for people listings and never carries phones`() {
-        val doc = rosterDocument()
-        val allowed = ShareCardBuilder.forReport(doc, "Sto. Domingo", allowNames = true, generatedAtMillis = generatedAt)
-        assertFalse(allowed.aggregateOnly)
-        // First column only, digits-only cells skipped, at most three names.
-        assertEquals(listOf("Ana Reyes", "Bob Tan", "Cara Lim"), allowed.highlights)
-        val text = allText(allowed)
-        for (person in people) assertFalse("card leaks phone", text.contains(person.phone))
-        // A numbers-only report stays aggregate even with names allowed.
-        val summary = doc.copy(kind = ReportKind.MONTHLY_SUMMARY)
-        val summaryCard = ShareCardBuilder.forReport(summary, "Sto. Domingo", allowNames = true, generatedAtMillis = generatedAt)
-        assertTrue(summaryCard.aggregateOnly)
-        assertTrue(summaryCard.highlights.isEmpty())
-    }
-
-    @Test
-    fun `report card without kpis or chart still builds`() {
-        val doc = ReportDocument(
-            kind = ReportKind.DATA_QUALITY,
-            title = "Data Quality Report",
-            subtitle = "Record checks · as of today",
-            generatedAtMillis = generatedAt,
-            sections = listOf(ph.jiln.attendance.report.ParagraphSection("Nothing to flag."))
-        )
-        val card = ShareCardBuilder.forReport(doc, "Topas Sogod", allowNames = true, generatedAtMillis = generatedAt)
-        assertTrue(card.kpis.isEmpty())
-        assertTrue(card.bars.isEmpty())
-        assertTrue(card.aggregateOnly)
-        assertEquals("Topas Sogod", card.location)
     }
 
     @Test

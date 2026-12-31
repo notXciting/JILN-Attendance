@@ -2256,22 +2256,6 @@ class AppRepository(private val context: Context) {
         return writeShareCardFile(content, "JILN_Pulse_Card_$today.png")
     }
 
-    /**
-     * Share card PNG for a built report: its title, first KPI row and chart,
-     * with names only from people-listing reports and only when allowed.
-     */
-    suspend fun writeReportShareCard(spec: ReportSpec, allowNames: Boolean = false): File {
-        val resolved = resolveReportSpec(spec)
-        val document = buildReport(resolved)
-        val content = ph.jiln.attendance.export.ShareCardBuilder.forReport(
-            document = document,
-            locationLabel = resolved.locationLabel ?: "Location",
-            allowNames = allowNames,
-            generatedAtMillis = System.currentTimeMillis()
-        )
-        return writeShareCardFile(content, "JILN_Report_Card_${resolved.kind.fileLabel}_${LocalDate.now()}.png")
-    }
-
     /** Pulse (5.1) CSV: aggregate numbers to the Exports subfolder of the chosen folder. */
     suspend fun exportInsightsCsv(today: LocalDate = LocalDate.now()): String {
         val current = settingsRepository.settings.first()

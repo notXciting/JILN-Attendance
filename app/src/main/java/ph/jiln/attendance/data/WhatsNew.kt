@@ -5,11 +5,11 @@ package ph.jiln.attendance.data
  * a newer version code than [AppSettings.lastSeenWhatsNew] (5.5).
  */
 object WhatsNew {
-    const val VERSION_CODE = 22
-    const val VERSION_NAME = "5.2.5"
+    const val VERSION_CODE = 23
+    const val VERSION_NAME = "5.2.6"
 
     val ITEMS: List<String> = listOf(
-        "The share-card picture button is gone from every report preview. Report previews keep Print and Share, and every export keeps its Preview & export button. The Pulse share card (PNG) is unchanged.",
+        "The share-card picture button is gone from every report, and its code was deleted too. Report previews keep Print and Share and their Preview & export button. Pulse keeps its own Share card (PNG).",
         "Report presets only appear where they help: Overall, Roster, Follow-up, Member Attendance Summary and Gathering & Service Summary keep them; single-period reports like Monthly Attendance Summary no longer show a preset card.",
         "Every export previews first from one button: sheets, reports, ID cards and report packets open the preview, and the file is only saved from there.",
         "Report packets preview page by page: swipe, tap a page number, jump with the Cover / Contents / report chips, or pick from the all-pages grid.",

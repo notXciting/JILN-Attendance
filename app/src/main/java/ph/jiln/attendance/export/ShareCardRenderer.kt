@@ -11,12 +11,7 @@ import android.text.TextPaint
 import ph.jiln.attendance.data.DateUtils
 import ph.jiln.attendance.data.EngagementSegment
 import ph.jiln.attendance.data.Insights
-import ph.jiln.attendance.report.ChartSection
 import ph.jiln.attendance.report.Kpi
-import ph.jiln.attendance.report.KpiSection
-import ph.jiln.attendance.report.ReportDocument
-import ph.jiln.attendance.report.ReportKind
-import ph.jiln.attendance.report.TableSection
 import java.io.ByteArrayOutputStream
 import java.time.Instant
 import java.time.LocalDate
@@ -28,8 +23,8 @@ import java.util.Locale
 data class ShareCardBar(val label: String, val value: Double)
 
 /**
- * Renderer-neutral content of a share card. Built from Pulse insights or a
- * report document; the Android renderer draws it to a 1080 x 1350 PNG.
+ * Renderer-neutral content of a share card. Built from Pulse insights; the
+ * Android renderer draws it to a 1080 x 1350 PNG.
  * Individual names appear only in [highlights] and only when the user opted
  * in — the card never carries phones, birthdates or notes.
  */
@@ -50,7 +45,7 @@ data class ShareCardContent(
     val aggregateOnly: Boolean = true
 )
 
-/** Pure builders: insights / report document -> share card content. */
+/** Pure builder: Pulse insights -> share card content. */
 object ShareCardBuilder {
 
     /**
@@ -104,55 +99,6 @@ object ShareCardBuilder {
             aggregateOnly = names.isEmpty()
         )
     }
-
-    /**
-     * Card for a built report document: its title, first KPI row and first
-     * chart. Names are taken from the first table's first column only for
-     * people-listing reports and only with [allowNames].
-     */
-    fun forReport(
-        document: ReportDocument,
-        locationLabel: String,
-        allowNames: Boolean = false,
-        generatedAtMillis: Long
-    ): ShareCardContent {
-        val kpis = document.sections.filterIsInstance<KpiSection>().firstOrNull()?.items.orEmpty().take(4)
-        val chart = document.sections.filterIsInstance<ChartSection>().firstOrNull()
-        val bars = chart?.let { section ->
-            section.labels.zip(section.values).mapNotNull { (label, value) ->
-                if (value.isFinite() && value >= 0.0) ShareCardBar(label, value) else null
-            }
-        }.orEmpty().takeLast(12)
-        val names = if (allowNames && document.kind in PEOPLE_LISTING) {
-            document.sections.filterIsInstance<TableSection>().firstOrNull()
-                ?.rows.orEmpty()
-                .mapNotNull { it.firstOrNull()?.trim()?.takeIf { cell -> cell.isNotEmpty() && !cell.all { ch -> ch.isDigit() || ch == '.' } } }
-                .distinct()
-                .take(3)
-        } else emptyList()
-        return ShareCardContent(
-            title = document.title,
-            subtitle = document.subtitle,
-            period = "",
-            kpis = kpis,
-            barsTitle = chart?.title ?: "",
-            bars = bars,
-            highlightsTitle = "Highlights",
-            highlights = names,
-            location = locationLabel.ifBlank { "Location" },
-            generatedAtMillis = generatedAtMillis,
-            aggregateOnly = names.isEmpty()
-        )
-    }
-
-    private val PEOPLE_LISTING = setOf(
-        ReportKind.ROSTER,
-        ReportKind.FOLLOW_UP,
-        ReportKind.MEMBER_ATTENDANCE_SUMMARY,
-        ReportKind.FIRST_TIMER_RETENTION,
-        ReportKind.BIRTHDAY_CALENDAR,
-        ReportKind.CARE_STATUS
-    )
 
     private fun oneDecimal(value: Double): String =
         if (kotlin.math.abs(value - kotlin.math.round(value)) < 0.05) kotlin.math.round(value).toInt().toString()

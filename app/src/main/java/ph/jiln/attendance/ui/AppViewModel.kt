@@ -1059,19 +1059,6 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    /** Builds a temp share card PNG for a report; callback runs on main. */
-    fun prepareReportCardShare(spec: ReportSpec, allowNames: Boolean, callback: (File?, String?) -> Unit) {
-        viewModelScope.launch {
-            _busy.value = true
-            val result = runCatching {
-                withContext(Dispatchers.IO) { repository.writeReportShareCard(spec, allowNames) }
-            }
-            _busy.value = false
-            result.onSuccess { file -> callback(file, null) }
-                .onFailure { error -> callback(null, error.message ?: "Could not make the share card.") }
-        }
-    }
-
     fun setShareCardAllowNames(enabled: Boolean) {
         viewModelScope.launch(Dispatchers.IO) {
             runCatching { repository.settingsRepository.setShareCardAllowNames(enabled) }
