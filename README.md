@@ -394,8 +394,10 @@ phones.
 - **File name** is shown once on each setup page — above the pinned Preview
   and Export buttons — never repeated in the settings cards.
 - Export as **PDF** (built with Android's built-in renderer — what you see
-  in preview is what prints) or **CSV** (UTF-8 with BOM, opens cleanly in
-  Excel), saved as `JILN_Report_*.pdf/csv` in the same `Exports/` folder.
+  in preview is what prints), **CSV** (UTF-8 with BOM, opens cleanly in
+  Excel) or **XLSX** (a real Excel workbook: a Summary sheet plus one sheet
+  per table, written by a built-in OOXML writer with no extra library),
+  saved as `JILN_Report_*.pdf/csv/xlsx` in the same `Exports/` folder.
   Reports can also be **shared** (system share sheet) or **printed**
   directly from the preview.
 - The setup is kept: pressing Back from a preview returns to the exact same
@@ -596,7 +598,8 @@ app/src/main/java/ph/jiln/attendance/
 │             30-per-page, stickers) and PNG image writer
 ├── report/   Report models, builders (per-report and overall, including
 │             relative periods), KPI grid, glossary, table layout fitting,
-│             painter (wrapping tables, landscape switch), PDF + CSV writers
+│             painter (wrapping tables, landscape switch), PDF + CSV writers,
+│             XLSX workbook writer (OOXML via ZipOutputStream)
 └── ui/       Compose screens: setup, home, members, attendance (+ QR
               scanner), export + preview, QR cards, reports (+ glossary
               dialog), manage (types), appearance, settings, backups, theme,

@@ -32,6 +32,7 @@ import ph.jiln.attendance.report.ReportExtras
 import ph.jiln.attendance.report.ReportFormat
 import ph.jiln.attendance.report.ReportLocationLabel
 import ph.jiln.attendance.report.ReportSpec
+import ph.jiln.attendance.report.ReportXlsx
 import java.io.File
 import java.time.LocalDate
 import java.util.concurrent.atomic.AtomicBoolean
@@ -2007,6 +2008,7 @@ class AppRepository(private val context: Context) {
         val bytes = when (format) {
             ReportFormat.PDF -> PdfWriter.write(document, loadLogoBitmap())
             ReportFormat.CSV -> ReportCsv.write(document)
+            ReportFormat.XLSX -> ReportXlsx.write(document)
         }
         val gathering = database.gatheringDao().getByUuid(gatheringUuid)
         val safeTitle = (gathering?.title ?: "Event").trim().replace(Regex("[^A-Za-z0-9]+"), "_").trim('_')
@@ -2053,6 +2055,7 @@ class AppRepository(private val context: Context) {
         return when (format) {
             ReportFormat.PDF -> PdfWriter.write(document, loadLogoBitmap())
             ReportFormat.CSV -> ReportCsv.write(document)
+            ReportFormat.XLSX -> ReportXlsx.write(document)
         }
     }
 

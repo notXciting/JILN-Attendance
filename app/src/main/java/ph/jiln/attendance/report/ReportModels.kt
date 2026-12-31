@@ -90,7 +90,8 @@ enum class OverallPeriod(val label: String) {
 
 enum class ReportFormat(val label: String, val extension: String, val mimeType: String) {
     PDF("PDF", "pdf", "application/pdf"),
-    CSV("CSV (Excel)", "csv", "text/csv")
+    CSV("CSV (Excel)", "csv", "text/csv"),
+    XLSX("XLSX (Excel)", "xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
 }
 
 /**

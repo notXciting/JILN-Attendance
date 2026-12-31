@@ -472,6 +472,14 @@ fun GatheringsScreen(
                                         },
                                         shape = RoundedCornerShape(10.dp)
                                     ) { Text("List CSV", style = MaterialTheme.typography.labelSmall) }
+                                    OutlinedButton(
+                                        onClick = {
+                                            viewModel.exportEventList(
+                                                g.uuid, ph.jiln.attendance.report.ReportFormat.XLSX
+                                            )
+                                        },
+                                        shape = RoundedCornerShape(10.dp)
+                                    ) { Text("List XLSX", style = MaterialTheme.typography.labelSmall) }
                                 }
                             }
                         }

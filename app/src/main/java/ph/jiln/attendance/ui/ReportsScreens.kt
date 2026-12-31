@@ -598,11 +598,14 @@ fun ReportSetupScreen(
                 val reportHasCharts = kind == ReportKind.MONTHLY_SUMMARY ||
                     kind == ReportKind.TRENDS || kind == ReportKind.OVERALL
                 Text(
-                    if (state.format == ReportFormat.PDF) {
-                        if (reportHasCharts) "PDF prints exactly like the preview (A4, charts included)."
-                        else "PDF prints exactly like the preview (A4)."
-                    } else {
-                        "CSV contains the report's main table for Excel or Google Sheets."
+                    when (state.format) {
+                        ReportFormat.PDF ->
+                            if (reportHasCharts) "PDF prints exactly like the preview (A4, charts included)."
+                            else "PDF prints exactly like the preview (A4)."
+                        ReportFormat.CSV ->
+                            "CSV contains the report's main table for Excel or Google Sheets."
+                        ReportFormat.XLSX ->
+                            "XLSX opens in Excel or Google Sheets: a Summary sheet plus one sheet per table."
                     },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant

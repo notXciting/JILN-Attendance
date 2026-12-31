@@ -136,7 +136,7 @@ tests. Manual emulator checks done for this document are marked (emu).
 | 17 | Gathering types | Add/edit a type (name, Sunday-service flag); remove with confirmation | Settings → Gathering types | `ui/ManageScreens.kt` | None | Working |
 | 18 | Location rename | Rename this phone's single location; every sheet, report and file name uses the new name | Settings → This phone's location → Rename location | `ui/SettingsScreen.kt`, `data/AppRepository.kt` (`renameLocation`) | None; rename checked (emu) | Working |
 | 19 | Sunday sheet export | Monthly or weekly sheet from the church template, location in heading/file name, week ticks, multi-page, full-screen preview with zoom/page swipe, DOCX export | Export tab → Sheets | `ui/ExportScreens.kt`, `export/AttendanceSheet.kt`, `data/AppRepository.kt` | `AttendanceSheetTest`, `ProfileAndQrTest`; preview and DOCX export checked (emu) | Working |
-| 20 | Reports | Six kinds (Monthly, Sunday, Roster, Trends, Follow-up, Overall); setup options per kind; presets; A4 preview with zoom and glossary; PDF/CSV export; share; print | Export tab → Reports | `ui/ReportsScreens.kt`, `report/*`, `data/ReportPresets.kt`, `data/AppRepository.kt` | `ReportBuilderTest`, `ReportGlossaryAndKpiGridTest`, `ReportServingTest`, `ReportRateBasisTest`, `ReportLocationLabelTest`, `Phase3To6Test`; preview and PDF export checked (emu) | Working |
+| 20 | Reports | Six kinds (Monthly, Sunday, Roster, Trends, Follow-up, Overall); setup options per kind; presets; A4 preview with zoom and glossary; PDF/CSV/XLSX export; share; print | Export tab → Reports | `ui/ReportsScreens.kt`, `report/*`, `data/ReportPresets.kt`, `data/AppRepository.kt` | `ReportBuilderTest`, `ReportGlossaryAndKpiGridTest`, `ReportServingTest`, `ReportRateBasisTest`, `ReportLocationLabelTest`, `Phase3To6Test`, `XlsxWriterTest`; preview and PDF export checked (emu) | Working |
 | 21 | Overall report periods | Weekly, monthly, yearly or custom range, with gathering-type, guest and serving filters | Export → Reports → Overall | `ui/ReportsScreens.kt`, `report/OverallReportBuilder.kt` | `Phase3To6Test` (ranges, filters) | Working |
 | 22 | Report presets | Save the setup under a name; load or delete later | Report setup → Report presets | `ui/ReportsScreens.kt`, `data/ReportPresets.kt`, `data/AppRepository.kt` | `Phase3To6Test` (codec) | Working |
 | 23 | ID cards and stickers | Layout and profile filter; **Choose members** (search, checkboxes, Select all, Clear, count); preview, PDF, PNG images, print, share | Export → ID cards | `ui/QrCardsScreens.kt`, `export/QrCards.kt`, `export/QrCardPdfWriter.kt` | Selection/layout/file names (`ProfileAndQrTest`); chooser, PDF and PNG checked (emu) | Working |
@@ -147,7 +147,7 @@ tests. Manual emulator checks done for this document are marked (emu).
 | 28 | Appearance | Theme (system/light/dark), text size, UI size, accent, tab-label mode, live preview, reset | Settings → Customize appearance | `ui/AppearanceScreen.kt`, `ui/Theme.kt`, `data/Appearance.kt` | `AppearanceTest` | Working |
 | 29 | Settings hub | Appearance, this phone's location, gatherings/types, duplicates, backup folder, restore, data summary, privacy, about | Settings tab | `ui/SettingsScreen.kt` | None (manual) | Working |
 | 30 | Database migration and safety copy | Existing databases upgrade 1→2→3; the old file is copied to internal storage before Room opens; copies pruned to 3 | On app start | `data/Entities.kt`, `data/DbSafetyCopier.kt`, `data/AppRepository.kt` | `MigrationTest` (device), `DbSafetyCopierTest` | Working |
-| 31 | Event name list | Export the marked members/guests with roles and phones for one gathering as PDF or CSV | Gatherings list → List PDF / List CSV | `data/AppRepository.kt` (`buildEventList`) | None | Working |
+| 31 | Event name list | Export the marked members/guests with roles and phones for one gathering as PDF, CSV or XLSX | Gatherings list → List PDF / List CSV | `data/AppRepository.kt` (`buildEventList`) | None | Working |
 | 32 | Share and print | System share sheet for reports, QR card PDFs (via FileProvider); system print for reports and cards | Previews | `ui/ReportsScreens.kt`, `ui/QrCardsScreens.kt`, `AndroidManifest.xml` | None | Working |
 | 33 | Dialogs | Delete/archive/convert/promote/regenerate/clear confirms; duplicate warning; restore confirm; duplicates list; save preset; date pickers; glossary; QR export confirms; rename location | Inside the screens above | `ui/*.kt`, `ui/Components.kt` | None (manual) | Working |
 | 34 | Preview zoom / pan / pager | Pinch zoom, double-tap, one-finger pan, page swipe | Sheet, report, card previews | `ui/ExportScreens.kt`, `ui/ReportsScreens.kt`, `ui/QrCardsScreens.kt`, `ui/PreviewZoomMath.kt` | `PreviewZoomMathTest` | Working |
@@ -311,7 +311,7 @@ flowchart TD
     G --> T["Delete gathering"]
     T --> U["Confirm dialog"]
     U -->|"Remove"| V["Tombstone gathering and each of its attendance marks"]
-    G --> W["Non-Sunday gathering: List PDF or List CSV"]
+    G --> W["Non-Sunday gathering: List PDF, List CSV or List XLSX"]
 ```
 
 ### 3.5 Attendance marking (Present vs Serving)
@@ -383,7 +383,7 @@ flowchart TD
     B -->|"Reports"| I["Pick a report kind"]
     I --> J["Setup: period, filters, format, glossary toggle, preset"]
     J --> K["Preview report: A4 pages, zoom, glossary dialog"]
-    K --> L["Export PDF or CSV, share or print"]
+    K --> L["Export PDF, CSV or XLSX, share or print"]
     L --> M{"Folder usable?"}
     M -->|"no"| N["Error message"]
     M -->|"yes"| O["Write file into Exports"]
