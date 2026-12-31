@@ -193,7 +193,9 @@ object SearchEngine {
         gatherings: List<Gathering>,
         reports: List<SearchCatalog.ReportKindEntry> = emptyList(),
         helpTopics: List<HelpTopic> = HelpTopics.all,
-        limit: Int = 30
+        limit: Int = 30,
+        /** Privacy mode: mask the phone number shown in a member result. */
+        maskPhones: Boolean = false
     ): List<SearchResult> {
         val q = normalize(query)
         if (q.isEmpty()) return emptyList()
@@ -227,7 +229,8 @@ object SearchEngine {
                 title = person.name,
                 subtitle = listOfNotNull(
                     person.profileDisplayCode.takeIf { it.isNotBlank() },
-                    person.phone.takeIf { it.isNotBlank() },
+                    person.phone.takeIf { it.isNotBlank() }
+                        ?.let { if (maskPhones) PrivacyMask.phone(it) else it },
                     if (person.isArchived) "Archived $status" else status
                 ).joinToString(" · "),
                 score = score,

@@ -367,6 +367,18 @@ class V5EnginesTest {
     }
 
     @Test
+    fun searchMasksThePhoneInResultSubtitleWhenPrivacyModeIsOn() {
+        val ana = member("p1", "Ana Reyes", phone = "0917 123 4567")
+        val plain = SearchEngine.search("0917", listOf(ana), emptyList()).first()
+        assertTrue(plain.subtitle.contains("0917 123 4567"))
+        val masked = SearchEngine.search("0917", listOf(ana), emptyList(), maskPhones = true).first()
+        assertFalse(masked.subtitle.contains("0917"))
+        assertTrue(masked.subtitle.contains("4567"))
+        // Search by digits still works while masked.
+        assertEquals("Ana Reyes", masked.title)
+    }
+
+    @Test
     fun searchFindsGatheringsReportsSettingsAndHelp() {
         val gatheringDate = LocalDate.of(2026, 3, 15)
         val gatherings = listOf(gathering("g1", gatheringDate))

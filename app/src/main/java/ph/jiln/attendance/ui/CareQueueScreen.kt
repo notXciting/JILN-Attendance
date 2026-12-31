@@ -40,6 +40,7 @@ import ph.jiln.attendance.data.CareSettings
 import ph.jiln.attendance.data.ContactMethod
 import ph.jiln.attendance.data.FollowUpStatus
 import ph.jiln.attendance.data.Person
+import ph.jiln.attendance.data.PrivacyMask
 import java.time.LocalDate
 
 private enum class CareBucket(val label: String) {
@@ -219,6 +220,7 @@ fun CareQueueScreen(
                         card = card,
                         person = person,
                         bucket = bucket,
+                        privacy = settings.privacyMode,
                         onOpen = { onOpenMember(card.personUuid) },
                         onCall = { dial(person?.phone.orEmpty()) },
                         onText = { text(person?.phone.orEmpty()) },
@@ -257,6 +259,7 @@ private fun CareCardView(
     card: CareCard,
     person: Person?,
     bucket: CareBucket,
+    privacy: Boolean = false,
     onOpen: () -> Unit,
     onCall: () -> Unit,
     onText: () -> Unit,
@@ -299,7 +302,13 @@ private fun CareCardView(
         val phone = person?.phone?.trim().orEmpty()
         Spacer(Modifier.height(4.dp))
         Text(
-            text = phone.ifEmpty { "No phone number saved" },
+            // Privacy mode masks the number on the card; Call / Text still
+            // dial the real saved number.
+            text = when {
+                phone.isEmpty() -> "No phone number saved"
+                privacy -> PrivacyMask.phone(phone)
+                else -> phone
+            },
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )

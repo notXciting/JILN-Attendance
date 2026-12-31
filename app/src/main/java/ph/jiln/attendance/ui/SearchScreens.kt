@@ -55,19 +55,22 @@ fun GlobalSearchScreen(
 ) {
     val people by viewModel.members.collectAsState()
     val gatherings by viewModel.gatherings.collectAsState()
+    val searchSettings by viewModel.settings.collectAsState()
+    val privacyMode = searchSettings?.privacyMode == true
     val reportEntries = remember {
         ReportKind.entries.map {
             SearchCatalog.ReportKindEntry(it.name, it.title, it.description)
         }
     }
-    val results = remember(query, people, gatherings) {
+    val results = remember(query, people, gatherings, privacyMode) {
         SearchEngine.search(
             query = query,
             members = people,
             gatherings = gatherings,
             reports = reportEntries,
             helpTopics = HelpTopics.all,
-            limit = 40
+            limit = 40,
+            maskPhones = privacyMode
         )
     }
     val personByUuid = remember(people) { people.associateBy { it.uuid } }

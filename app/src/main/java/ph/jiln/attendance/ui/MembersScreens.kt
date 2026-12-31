@@ -139,6 +139,10 @@ fun MembersScreen(
     val trashed by viewModel.trashedPeople.collectAsState()
     val attendance by viewModel.attendance.collectAsState()
     val gatherings by viewModel.gatherings.collectAsState()
+    // Privacy mode (1.7): the member list masks phone numbers the same way
+    // the member page does, so the full number is never shown in the list.
+    val listSettings by viewModel.settings.collectAsState()
+    val privacyMode = listSettings?.privacyMode == true
     // Saveable so the list comes back with the same search, filters and
     // scroll position after opening a member or another screen.
     var query by rememberSaveable { mutableStateOf(initialQuery) }
@@ -353,7 +357,12 @@ fun MembersScreen(
                     modifier = Modifier.weight(1f)
                 ) {
                     items(visible, key = { it.uuid }) { member ->
-                        MemberCard(member = member, today = today, compact = compact) { onOpenMember(member.uuid) }
+                        MemberCard(
+                            member = member,
+                            today = today,
+                            compact = compact,
+                            privacy = privacyMode
+                        ) { onOpenMember(member.uuid) }
                     }
                     item { Spacer(Modifier.height(84.dp)) }
                 }
@@ -375,11 +384,19 @@ fun MembersScreen(
 }
 
 @Composable
-private fun MemberCard(member: Person, today: LocalDate, compact: Boolean = false, onClick: () -> Unit) {
+private fun MemberCard(
+    member: Person,
+    today: LocalDate,
+    compact: Boolean = false,
+    privacy: Boolean = false,
+    onClick: () -> Unit
+) {
     val age = DateUtils.ageOf(member, today)
     val subtitle = buildList {
         age?.let { add("Age $it") }
-        if (member.phone.isNotBlank()) add(member.phone)
+        if (member.phone.isNotBlank()) {
+            add(if (privacy) PrivacyMask.phone(member.phone) else member.phone)
+        }
     }.joinToString(" · ")
 
     JilnCard(onClick = onClick, padding = if (compact) 10.dp else 14.dp) {
