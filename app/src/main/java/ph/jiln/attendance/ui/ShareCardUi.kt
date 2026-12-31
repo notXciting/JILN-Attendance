@@ -343,7 +343,7 @@ fun ShareCardPreviewDialog(
         }
     }
 
-    val bitmap = remember(stamp) {
+    val bitmap = remember(stamp, allowNames, file?.absolutePath) {
         file?.let { f -> runCatching { BitmapFactory.decodeFile(f.absolutePath) }.getOrNull() }
     }
 

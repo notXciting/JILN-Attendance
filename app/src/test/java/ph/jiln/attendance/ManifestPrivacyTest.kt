@@ -43,16 +43,15 @@ class ManifestPrivacyTest {
         assertTrue(stripped.contains("INTERNET"))
         assertTrue(stripped.contains("ACCESS_NETWORK_STATE"))
 
-        // Q1 boundary: opt-in on-device permissions only. Local notifications
-        // are requested at runtime only after a reminder is turned on, and the
-        // boot receiver only re-arms that daily local alarm. No network
-        // permission is ever declared live.
+        // On-device reminders and the home-screen widget were removed in
+        // 5.2.1, so the merged manifest is back to camera + biometrics and no
+        // notification or boot permission is declared.
         val allowed = setOf(
             "CAMERA",
             "INTERNET",
             "ACCESS_NETWORK_STATE",
-            "POST_NOTIFICATIONS",
-            "RECEIVE_BOOT_COMPLETED"
+            "USE_BIOMETRIC",
+            "USE_FINGERPRINT"
         )
         val unexpected = permissions.filter { it !in allowed }
         assertTrue("Unexpected permission(s): $unexpected", unexpected.isEmpty())

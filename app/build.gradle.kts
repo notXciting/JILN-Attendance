@@ -22,8 +22,8 @@ android {
         applicationId = "ph.jiln.attendance"
         minSdk = 26
         targetSdk = 35
-        versionCode = 17
-        versionName = "5.2.0"
+        versionCode = 18
+        versionName = "5.2.1"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 

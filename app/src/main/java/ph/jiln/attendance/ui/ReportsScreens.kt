@@ -876,24 +876,15 @@ fun ReportSetupScreen(
                 )
             }
             Spacer(Modifier.height(6.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                JilnSecondaryButton(
-                    text = "Preview",
-                    icon = Icons.Filled.Visibility,
-                    enabled = setupIssue == null,
-                    onClick = { onPreview(spec, state.format) },
-                    modifier = Modifier.weight(1f)
-                )
-                JilnPrimaryButton(
-                    text = if (busy) "Preparing…" else "Export ${state.format.label}",
-                    icon = if (busy) null else Icons.Filled.Description,
-                    enabled = !busy && setupIssue == null,
-                    // Every export previews first: this opens the preview for the
-                    // chosen format, and the preview's own button saves the file.
-                    onClick = { onPreview(spec, state.format) },
-                    modifier = Modifier.weight(1.3f)
-                )
-            }
+            // Exporting opens the preview for the chosen format; the preview's
+            // own button saves the file, so there is no separate Preview button.
+            JilnPrimaryButton(
+                text = if (busy) "Preparing…" else "Preview & export ${state.format.label}",
+                icon = if (busy) null else Icons.Filled.Description,
+                enabled = !busy && setupIssue == null,
+                onClick = { onPreview(spec, state.format) },
+                modifier = Modifier.fillMaxWidth()
+            )
         }
     }
 

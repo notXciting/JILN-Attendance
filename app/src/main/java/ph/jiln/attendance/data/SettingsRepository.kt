@@ -79,12 +79,6 @@ data class AppSettings(
     // (0 = none). Device-local; never restored from a backup.
     val useMaterialYou: Boolean = false,
     val customAccentSeed: Int = 0,
-    // 5.2 opt-in on-device reminders (Q1): everything off by default.
-    val notifyServiceReminder: Boolean = false,
-    val notifyBirthdays: Boolean = false,
-    val notifyBackupOverdue: Boolean = false,
-    val notifyPacketReminder: Boolean = false,
-    val notifyTimeMinutes: Int = NotificationPlanner.DEFAULT_TIME_MINUTES,
     // 5.2 onboarding sample data (clearly marked DEMO, removable in one tap),
     // the "What's new" marker and the display language (Q3: English only).
     val demoActive: Boolean = false,
@@ -155,11 +149,6 @@ class SettingsRepository(private val context: Context) {
         val SHARE_CARD_ALLOW_NAMES = booleanPreferencesKey("share_card_allow_names")
         val USE_MATERIAL_YOU = booleanPreferencesKey("use_material_you")
         val CUSTOM_ACCENT_SEED = intPreferencesKey("custom_accent_seed")
-        val NOTIFY_SERVICE = booleanPreferencesKey("notify_service")
-        val NOTIFY_BIRTHDAYS = booleanPreferencesKey("notify_birthdays")
-        val NOTIFY_BACKUP = booleanPreferencesKey("notify_backup_overdue")
-        val NOTIFY_PACKET = booleanPreferencesKey("notify_packet")
-        val NOTIFY_TIME = intPreferencesKey("notify_time_minutes")
         val DEMO_ACTIVE = booleanPreferencesKey("demo_active")
         val LAST_SEEN_WHATS_NEW = intPreferencesKey("last_seen_whats_new")
         val LANGUAGE_TAG = stringPreferencesKey("language_tag")
@@ -206,12 +195,6 @@ class SettingsRepository(private val context: Context) {
             shareCardAllowNames = prefs[Keys.SHARE_CARD_ALLOW_NAMES] ?: false,
             useMaterialYou = prefs[Keys.USE_MATERIAL_YOU] ?: false,
             customAccentSeed = prefs[Keys.CUSTOM_ACCENT_SEED] ?: 0,
-            notifyServiceReminder = prefs[Keys.NOTIFY_SERVICE] ?: false,
-            notifyBirthdays = prefs[Keys.NOTIFY_BIRTHDAYS] ?: false,
-            notifyBackupOverdue = prefs[Keys.NOTIFY_BACKUP] ?: false,
-            notifyPacketReminder = prefs[Keys.NOTIFY_PACKET] ?: false,
-            notifyTimeMinutes = (prefs[Keys.NOTIFY_TIME] ?: NotificationPlanner.DEFAULT_TIME_MINUTES)
-                .coerceIn(0, 24 * 60 - 1),
             demoActive = prefs[Keys.DEMO_ACTIVE] ?: false,
             lastSeenWhatsNew = prefs[Keys.LAST_SEEN_WHATS_NEW] ?: 0,
             languageTag = prefs[Keys.LANGUAGE_TAG] ?: AppLanguage.ENGLISH.tag
@@ -381,7 +364,7 @@ class SettingsRepository(private val context: Context) {
         context.dataStore.edit { it[Keys.SHARE_CARD_ALLOW_NAMES] = enabled }
     }
 
-    // ---------- 5.2 appearance, reminders, demo, what's new, language ----------
+    // ---------- 5.2 appearance, demo, what's new, language ----------
 
     /** Material You (wallpaper) colors, Android 12 and newer. Off by default. */
     suspend fun setUseMaterialYou(enabled: Boolean) {
@@ -393,27 +376,6 @@ class SettingsRepository(private val context: Context) {
         context.dataStore.edit {
             it[Keys.CUSTOM_ACCENT_SEED] = if (seedArgb == 0) 0 else AccentPalette.normalize(seedArgb)
         }
-    }
-
-    suspend fun setNotifyServiceReminder(enabled: Boolean) {
-        context.dataStore.edit { it[Keys.NOTIFY_SERVICE] = enabled }
-    }
-
-    suspend fun setNotifyBirthdays(enabled: Boolean) {
-        context.dataStore.edit { it[Keys.NOTIFY_BIRTHDAYS] = enabled }
-    }
-
-    suspend fun setNotifyBackupOverdue(enabled: Boolean) {
-        context.dataStore.edit { it[Keys.NOTIFY_BACKUP] = enabled }
-    }
-
-    suspend fun setNotifyPacketReminder(enabled: Boolean) {
-        context.dataStore.edit { it[Keys.NOTIFY_PACKET] = enabled }
-    }
-
-    /** Time of day the daily reminder check runs, as minutes after midnight. */
-    suspend fun setNotifyTimeMinutes(minutes: Int) {
-        context.dataStore.edit { it[Keys.NOTIFY_TIME] = minutes.coerceIn(0, 24 * 60 - 1) }
     }
 
     /** True while the optional DEMO sample data is on this phone. */

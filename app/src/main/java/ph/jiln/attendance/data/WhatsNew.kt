@@ -5,17 +5,16 @@ package ph.jiln.attendance.data
  * a newer version code than [AppSettings.lastSeenWhatsNew] (5.5).
  */
 object WhatsNew {
-    const val VERSION_CODE = 17
-    const val VERSION_NAME = "5.2.0"
+    const val VERSION_CODE = 18
+    const val VERSION_NAME = "5.2.1"
 
     val ITEMS: List<String> = listOf(
         "Material You: use your wallpaper colors, or pick your own custom accent.",
         "Tablets, foldables and landscape screens get a side navigation rail instead of the bottom bar.",
-        "New home-screen widget: this service's count and the next gathering at a glance.",
-        "Opt-in reminders on this phone: service day, birthdays, overdue backup and the weekly packet. Off by default.",
-        "Share previews: every shared card, text, PDF, QR set and backup file is shown before it is sent.",
+        "Every export previews first: reports, Pulse CSV, gathering lists, and ID card images swipe through each member's card.",
+        "Share previews: shared cards and text are drawn on screen before anything leaves the phone.",
         "Public copy is only offered on reports that hold member details.",
-        "Onboarding offers “Explore with sample data” — clearly marked DEMO and removable in one tap.",
+        "Onboarding offers \"Explore with sample data\" - clearly marked DEMO and removable in one tap.",
         "Redacted diagnostics export, an app language selector (English for now) and new help topics."
     )
 

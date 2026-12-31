@@ -49,23 +49,6 @@ fun DemoBanner(active: Boolean, onRemove: () -> Unit) {
     }
 }
 
-/** How to add the home-screen widget (5.2). */
-@Composable
-fun WidgetInfoCard() {
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text(
-            "Put \"This service\" on your home screen: touch and hold an empty spot on the home screen, tap Widgets, find JILN Attendance (This service) and place it.",
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurface
-        )
-        Text(
-            "It shows this service's count and the next gathering. It reads only the copy kept on this phone and never uses the internet. Tap it to open Attendance.",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-    }
-}
-
 /** Export diagnostics (redacted ZIP shared by hand) — 5.5. */
 @Composable
 fun DiagnosticsCard(onExport: () -> Unit) {

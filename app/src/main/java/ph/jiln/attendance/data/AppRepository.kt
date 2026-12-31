@@ -2527,8 +2527,16 @@ class AppRepository(private val context: Context) {
         val locUuid = location.uuid
         val now = System.currentTimeMillis()
         val peopleNow = database.personDao().getActiveOnce()
+        val membersNow = DemoData.MEMBERS
+        // Older builds shipped shorter demo names ("Demo Member Â· Juan");
+        // those rows are still DEMO, so replace them with the full records.
+        val staleDemo = peopleNow.filter { DemoData.isDemoPerson(it) && membersNow.none { m -> m.name == it.name } }
+        for (person in staleDemo) {
+            deletePerson(person.uuid)
+            removePersonForever(person.uuid)
+        }
         val memberUuids = mutableListOf<String>()
-        for (member in DemoData.MEMBERS) {
+        for (member in membersNow) {
             val existing = peopleNow.firstOrNull { DemoData.isDemoPerson(it) && it.name == member.name }
             if (existing != null) {
                 memberUuids += existing.uuid
@@ -2540,10 +2548,14 @@ class AppRepository(private val context: Context) {
                     uuid = SyncIds.newUuid(),
                     name = member.name,
                     phone = member.phone,
+                    birthdateEpochDay = DemoData.birthdateEpochDay(member, today),
                     manualAge = member.age,
+                    gender = member.gender.takeIf { it.isNotBlank() },
                     profile = profile.code,
                     status = if (profile.isGuest) PersonStatus.GUEST.name else PersonStatus.MEMBER.name,
-                    notes = DemoData.NOTE_TAG,
+                    homeLocationUuid = locUuid,
+                    preferredName = member.nickname.takeIf { it.isNotBlank() },
+                    notes = DemoData.NOTE_TAG + " " + member.note,
                     createdAt = now,
                     updatedAt = now
                 )
@@ -2557,23 +2569,28 @@ class AppRepository(private val context: Context) {
             if (cursor.dayOfWeek == serviceDay) dates += cursor
             cursor = cursor.minusDays(1)
         }
+        val existingDemoDates = database.gatheringDao().getAllOnce()
+            .filter { it.deletedAt == null && DemoData.isDemoGathering(it) }
+            .map { it.dateEpochDay }
+            .toSet()
         dates.reversed().forEachIndexed { index, date ->
+            if (date.toEpochDay() in existingDemoDates) return@forEachIndexed
             val gatheringUuid = saveGathering(
                 Gathering(
                     uuid = "",
                     typeUuid = SyncIds.sundayServiceTypeUuid,
                     locationUuid = locUuid,
                     dateEpochDay = date.toEpochDay(),
-                    timeMinutes = null,
+                    timeMinutes = DemoData.SERVICE_TIME_MINUTES,
                     title = DemoData.TITLE_PREFIX + DateUtils.weeklyServiceTitle(date),
                     notes = DemoData.NOTE_TAG,
                     createdAt = now,
                     updatedAt = now
                 )
             )
-            memberUuids.forEachIndexed { personIndex, personUuid ->
-                val isVisitor = DemoData.MEMBERS.getOrNull(personIndex)?.profileCode == Profile.FT.code
-                if (!isVisitor || index == 0) {
+            membersNow.forEachIndexed { memberIndex, member ->
+                if (index in member.attended) {
+                    val personUuid = memberUuids.getOrNull(memberIndex) ?: return@forEachIndexed
                     setAttendanceInGathering(personUuid, gatheringUuid, true)
                 }
             }
@@ -2581,7 +2598,6 @@ class AppRepository(private val context: Context) {
         settingsRepository.setDemoActive(true)
         markDirtyAndScheduleBackup()
     }
-
     /** Removes every DEMO record; real members and gatherings are untouched. */
     suspend fun clearDemoData() {
         val demoPeople = database.personDao().getActiveOnce().filter { DemoData.isDemoPerson(it) }

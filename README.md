@@ -188,20 +188,8 @@ phones.
   keeps every text/background pair readable (at least 4.5:1 contrast, tested
   for light and dark).
 
-### Reminders, home-screen widget & sample data (new in 5.2)
+### Sample data, language & What's new (new in 5.2)
 
-- **Reminders & notifications** (Settings, off by default, on this phone
-  only - no server, no accounts, no internet): weekly service-day reminder,
-  birthday reminders, backup-overdue reminder (after 7 days without a
-  backup), weekly packet reminder (Mondays), a reminder time (6:00 AM,
-  8:00 AM, 6:00 PM, 8:00 PM) and **Send a test reminder**. Turning a switch
-  on asks Android for notification permission the first time. The
-  notification permission is only declared for this opt-in feature, and the
-  app still declares no internet permission.
-- **Home screen widget** "JILN Attendance (This service)": this service's
-  count, present/marked and the next gathering, refreshed from the app's own
-  data (no network). Tap it to open Attendance. Settings explains how to
-  place it.
 - **Sample data:** Settings -> Sample data & language -> **Add sample data**
   adds a few clearly tagged DEMO people and gatherings so you can try the
   app; a banner on Home reminds you while it is on and **Remove** deletes
@@ -764,13 +752,14 @@ gated to the reports that actually carry personal columns: numbers-only
 reports never offer it.)
 
 The 5.2 suites add the accent palette (custom seed derivation and 4.5:1
-contrast for every light/dark pair), the reminder planner (which reminder is
-due, quiet/off by default, local-only text), the widget model (this
-service's count and next gathering), the demo data tags (DEMO removal never
+contrast for every light/dark pair), the demo data tags (DEMO removal never
 touches real rows), localization groundwork (known language tags, English
 available now), What's new, diagnostics (counts only, no names/phones/tokens)
-and a manifest check confirming only the opt-in notification and boot
-permissions join the camera.
+and a manifest check confirming the camera is the only live permission.
+
+On-device reminders and the home-screen widget were tried in 5.2.0 and
+removed again for 5.2.1 after device testing, so the manifest is back to
+just the camera.
 
 `app/src/androidTest` adds Compose UI and render checks for setup flow and
 insets, report and sheet page rendering (long names, three-digit counts,

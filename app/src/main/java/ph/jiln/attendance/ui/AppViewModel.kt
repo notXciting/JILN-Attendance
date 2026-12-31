@@ -123,16 +123,6 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 for ((kind, state) in loaded) if (!reportFilters.containsKey(kind)) reportFilters[kind] = state
             }
         }
-        // Wave 5: keep the local reminder alarm and the home-screen widget in
-        // step with the saved settings and this phone's data.
-        viewModelScope.launch(Dispatchers.IO) {
-            runCatching {
-                val current = repository.settingsRepository.settings.first()
-                ph.jiln.attendance.notify.ReminderScheduler.schedule(getApplication(), current)
-            }
-            refreshWidget()
-        }
-        watchForWidgetRefresh()
     }
 
     fun clearMessage() {
@@ -1310,7 +1300,6 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch(Dispatchers.IO) {
             runCatching { repository.settingsRepository.markAppLockActive(now) }
         }
-        refreshWidget()
     }
 
     /** Called when the app returns to the foreground; locks once the timeout has passed. */
@@ -1492,67 +1481,12 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    // ---------- Wave 5: opt-in on-device reminders (Q1) ----------
-
-    private fun updateReminders(block: suspend (ph.jiln.attendance.data.SettingsRepository) -> Unit) {
-        viewModelScope.launch(Dispatchers.IO) {
-            runCatching {
-                val repo = repository.settingsRepository
-                block(repo)
-                ph.jiln.attendance.notify.ReminderScheduler.schedule(
-                    getApplication(),
-                    repo.settings.first()
-                )
-            }
-        }
-    }
-
-    fun setNotifyServiceReminder(enabled: Boolean) =
-        updateReminders { it.setNotifyServiceReminder(enabled) }
-
-    fun setNotifyBirthdays(enabled: Boolean) =
-        updateReminders { it.setNotifyBirthdays(enabled) }
-
-    fun setNotifyBackupOverdue(enabled: Boolean) =
-        updateReminders { it.setNotifyBackupOverdue(enabled) }
-
-    fun setNotifyPacketReminder(enabled: Boolean) =
-        updateReminders { it.setNotifyPacketReminder(enabled) }
-
-    fun setNotifyTimeMinutes(minutes: Int) =
-        updateReminders { it.setNotifyTimeMinutes(minutes) }
-
-    fun sendTestReminder() {
-        viewModelScope.launch(Dispatchers.IO) {
-            runCatching { ph.jiln.attendance.notify.ReminderNotifier.postTest(getApplication()) }
-        }
-    }
-
-    /** Recomputes the home-screen widget snapshot from the current data. */
-    fun refreshWidget() {
-        viewModelScope.launch(Dispatchers.IO) {
-            runCatching {
-                val current = settings.value ?: return@runCatching
-                val snapshot = ph.jiln.attendance.data.WidgetModel.build(
-                    today = java.time.LocalDate.now(),
-                    weeklyServiceDay = current.weeklyServiceDay,
-                    people = people.value,
-                    gatherings = gatherings.value,
-                    attendance = attendance.value
-                )
-                ph.jiln.attendance.data.WidgetState.write(getApplication(), snapshot)
-                ph.jiln.attendance.notify.SundayWidgetProvider.refresh(getApplication())
-            }
-        }
-    }
-
     // ---------- Wave 5: sample data, language and What's new ----------
 
     fun startDemoData() {
         viewModelScope.launch(Dispatchers.IO) {
             runCatching { repository.seedDemoData() }
             withContext(Dispatchers.Main) { showMessage("Sample data added - all tagged DEMO.") }
-            refreshWidget()
         }
     }
 
@@ -1560,7 +1494,6 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch(Dispatchers.IO) {
             runCatching { repository.clearDemoData() }
             withContext(Dispatchers.Main) { showMessage("Sample data removed.") }
-            refreshWidget()
         }
     }
 
@@ -1590,7 +1523,6 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 }
             }.onFailure { showMessage(it.message ?: "Could not add sample data.") }
             _busy.value = false
-            refreshWidget()
         }
     }
 
@@ -1637,16 +1569,6 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                     onSuccess = { callback(it, null) },
                     onFailure = { callback(null, it.message ?: "Could not prepare diagnostics.") }
                 )
-            }
-        }
-    }
-
-    /** Re-extracts the widget snapshot whenever this phone's data changes. */
-    private fun watchForWidgetRefresh() {
-        viewModelScope.launch(Dispatchers.IO) {
-            runCatching {
-                kotlinx.coroutines.flow.combine(people, gatherings, attendance) { _, _, _ -> Unit }
-                    .collect { refreshWidget() }
             }
         }
     }

@@ -129,6 +129,7 @@ fun SettingsScreen(
     var showAppLockDisable by remember { mutableStateOf(false) }
     var recoveryCodeToShow by remember { mutableStateOf<String?>(null) }
     var diagShare by remember { mutableStateOf<ShareDraft?>(null) }
+    var showWhatsNew by remember { mutableStateOf(false) }
 
     fun loadDuplicates() {
         viewModel.loadDuplicateCandidates { list ->
@@ -599,18 +600,6 @@ fun SettingsScreen(
             }
         }
 
-        // ---- Reminders & notifications (5.2, opt-in, on this phone only) -----
-        SectionLabel("Reminders & notifications", Modifier.padding(start = 4.dp, top = 6.dp))
-        JilnCard {
-            RemindersSettingsCard(viewModel = viewModel, settings = settings)
-        }
-
-        // ---- Home screen widget (5.2) -----------------------------------------
-        SectionLabel("Home screen widget", Modifier.padding(start = 4.dp, top = 6.dp))
-        JilnCard {
-            WidgetInfoCard()
-        }
-
         // ---- Sample data & language (5.5 / Q3) --------------------------------
         SectionLabel("Sample data & language", Modifier.padding(start = 4.dp, top = 6.dp))
         JilnCard {
@@ -639,6 +628,14 @@ fun SettingsScreen(
         }
         // ---- About -----------------------------------------------------------
         SectionLabel("About", Modifier.padding(start = 4.dp, top = 6.dp))
+        JilnCard {
+            SettingsRow(
+                icon = Icons.Filled.Info,
+                title = "What's new in ${ph.jiln.attendance.BuildConfig.VERSION_NAME}",
+                subtitle = "See what changed in this update",
+                onClick = { showWhatsNew = true }
+            )
+        }
         JilnCard {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 IconTile(
@@ -725,6 +722,13 @@ fun SettingsScreen(
             )
         }
         Spacer(Modifier.height(8.dp))
+    }
+
+    if (showWhatsNew) {
+        WhatsNewDialog(
+            versionCode = ph.jiln.attendance.data.WhatsNew.VERSION_CODE,
+            onDismiss = { showWhatsNew = false }
+        )
     }
 
     diagShare?.let { draft ->

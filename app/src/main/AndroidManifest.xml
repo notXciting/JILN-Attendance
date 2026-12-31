@@ -8,11 +8,6 @@
          Vibration feedback reuses the view haptic API, so no VIBRATE
          permission is needed either. -->
     <uses-permission android:name="android.permission.CAMERA" />
-    <!-- Opt-in local reminders (Q1): notifications are requested at runtime only
-         after the user turns a reminder on; the boot receiver only re-arms the
-         daily local alarm. No network permission is added. -->
-    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
-    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-feature
         android:name="android.hardware.camera.any"
         android:required="false" />
@@ -53,31 +48,6 @@
                 android:name="android.app.shortcuts"
                 android:resource="@xml/shortcuts" />
         </activity>
-
-        <!-- Home-screen widget (5.2): renders the local snapshot only. -->
-        <receiver
-            android:name=".notify.SundayWidgetProvider"
-            android:exported="false"
-            android:label="@string/widget_name">
-            <intent-filter>
-                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
-            </intent-filter>
-            <meta-data
-                android:name="android.appwidget.provider"
-                android:resource="@xml/sunday_widget_info" />
-        </receiver>
-
-        <!-- Opt-in on-device reminders (Q1): daily local alarm + boot re-arm. -->
-        <receiver
-            android:name=".notify.ReminderReceiver"
-            android:exported="false" />
-        <receiver
-            android:name=".notify.BootReceiver"
-            android:exported="true">
-            <intent-filter>
-                <action android:name="android.intent.action.BOOT_COMPLETED" />
-            </intent-filter>
-        </receiver>
 
         <!-- Shares temporary report copies (cache) with other apps. No storage
              permission needed and nothing leaves the device except through the

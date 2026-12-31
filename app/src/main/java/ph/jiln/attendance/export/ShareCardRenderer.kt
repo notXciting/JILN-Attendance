@@ -159,6 +159,69 @@ object ShareCardBuilder {
         else "%.1f".format(Locale.US, value)
 }
 
+/** What the renderer will draw below the tiles: chart height and name lines. */
+data class ShareCardPlan(
+    /** Height of the bar chart in card pixels; 0 when the chart is skipped. */
+    val chartHeight: Float,
+    /** How many highlight (name) lines are drawn; 0 when there are none. */
+    val highlightLines: Int
+)
+
+/**
+ * Pure layout arithmetic for a share card, kept free of Android types so it can
+ * be unit-tested. When names are allowed they always get their space: the bar
+ * chart shrinks (and, only when it cannot shrink any further, drops) so an
+ * opt-in name is never silently left off the card.
+ */
+object ShareCardPlanner {
+
+    const val FOOTER_HEIGHT = 170f
+    const val CHART_TITLE_HEIGHT = 70f
+    const val CHART_AXIS_HEIGHT = 78f
+    const val CHART_MIN_HEIGHT = 100f
+    const val CHART_MAX_HEIGHT = 230f
+    const val HIGHLIGHT_TITLE_HEIGHT = 46f
+    const val HIGHLIGHT_LINE_HEIGHT = 44f
+    const val HIGHLIGHT_GAP = 14f
+    const val MAX_HIGHLIGHTS = 4
+
+    fun footerTop(cardHeight: Int): Float = cardHeight - FOOTER_HEIGHT
+
+    fun plan(
+        top: Float,
+        footerTop: Float,
+        hasBars: Boolean,
+        barsTitle: String,
+        highlights: Int,
+        hasHighlightsTitle: Boolean = true
+    ): ShareCardPlan {
+        val room = (footerTop - top).coerceAtLeast(0f)
+        val wanted = highlights.coerceIn(0, MAX_HIGHLIGHTS)
+        val canChart = hasBars && barsTitle.isNotBlank()
+        if (wanted == 0) {
+            val chart = if (canChart) {
+                (room - CHART_TITLE_HEIGHT - CHART_AXIS_HEIGHT).coerceIn(0f, CHART_MAX_HEIGHT)
+            } else 0f
+            return ShareCardPlan(if (chart >= CHART_MIN_HEIGHT) chart else 0f, 0)
+        }
+        val titleH = if (hasHighlightsTitle) HIGHLIGHT_TITLE_HEIGHT else 0f
+        val namesNeeded = titleH + wanted * HIGHLIGHT_LINE_HEIGHT + HIGHLIGHT_GAP
+        var chart = 0f
+        if (canChart) {
+            val forChart = room - namesNeeded - CHART_TITLE_HEIGHT - CHART_AXIS_HEIGHT
+            if (forChart >= CHART_MIN_HEIGHT) chart = forChart.coerceAtMost(CHART_MAX_HEIGHT)
+        }
+        val chartUsed = if (chart > 0f) CHART_TITLE_HEIGHT + chart + CHART_AXIS_HEIGHT else 0f
+        var lines = ((room - chartUsed - titleH - HIGHLIGHT_GAP) / HIGHLIGHT_LINE_HEIGHT).toInt()
+        if (lines <= 0 && chart > 0f) {
+            // Names matter more than the chart: drop it so they still appear.
+            chart = 0f
+            lines = ((room - titleH - HIGHLIGHT_GAP) / HIGHLIGHT_LINE_HEIGHT).toInt()
+        }
+        return ShareCardPlan(chart, lines.coerceIn(0, wanted))
+    }
+}
+
 /** Draws a [ShareCardContent] to a 1080 x 1350 PNG with Android Canvas. */
 object ShareCardRenderer {
 
@@ -167,6 +230,10 @@ object ShareCardRenderer {
 
     private const val PAD = 84f
     private const val MARGIN = 84f
+
+    private const val HEADER_HEIGHT = 250f
+    private const val GOLD_HEIGHT = 8f
+    private const val CONTENT_TOP = 322f
 
     private val NAVY = 0xFF001F5B.toInt()
     private val NAVY_TEXT = 0xFF0B1A3A.toInt()
@@ -193,75 +260,91 @@ object ShareCardRenderer {
         canvas.drawColor(WHITE)
 
         // Header band with gold rule.
-        canvas.drawRect(0f, 0f, width, 250f, fill(NAVY))
-        canvas.drawRect(0f, 250f, width, 258f, fill(GOLD))
+        canvas.drawRect(0f, 0f, width, HEADER_HEIGHT, fill(NAVY))
+        canvas.drawRect(0f, HEADER_HEIGHT, width, HEADER_HEIGHT + GOLD_HEIGHT, fill(GOLD))
+
+        // Logo chip: the wide JILN wordmark keeps its own proportions
+        // (never squashed) and sits in a white rounded chip top-right.
         var titleRight = width - MARGIN
         if (logo != null) {
-            val box = 140f
-            val ratio = logo.width / logo.height.coerceAtLeast(1).toFloat()
-            val boxW = (box * ratio).coerceIn(90f, 220f)
-            val rect = RectF(titleRight - boxW, 56f, titleRight, 56f + box)
-            canvas.drawRoundRect(rect, 14f, 14f, fill(WHITE))
-            val logoH = box - 20f
-            val logoW = minOf(logoH * ratio, boxW - 20f)
-            val dst = RectF(rect.left + 10f, rect.top + 10f, rect.left + 10f + logoW, rect.top + 10f + logoH)
+            val ratio = logo.width.toFloat() / logo.height.coerceAtLeast(1).toFloat()
+            val logoBoxH = 72f
+            var logoW = logoBoxH * ratio
+            val maxLogoW = 430f
+            if (logoW > maxLogoW) logoW = maxLogoW
+            val logoH = logoW / ratio
+            val chipPad = 16f
+            val chipW = logoW + chipPad * 2
+            val chipH = logoH + chipPad * 2
+            val chipTop = 38f + (104f - chipH) / 2f
+            val chip = RectF(width - MARGIN - chipW, chipTop, width - MARGIN, chipTop + chipH)
+            canvas.drawRoundRect(chip, 16f, 16f, fill(WHITE))
+            val dst = RectF(
+                chip.left + chipPad,
+                chip.top + (chipH - logoH) / 2f,
+                chip.left + chipPad + logoW,
+                chip.top + (chipH - logoH) / 2f + logoH
+            )
             canvas.drawBitmap(logo, null, dst, Paint(Paint.ANTI_ALIAS_FLAG).apply { isFilterBitmap = true })
-            titleRight = rect.left - 28f
+            titleRight = chip.left - 28f
         }
-        val kicker = text(28f, WHITE, bold = true).apply { letterSpacing = 0.14f }
-        canvas.drawText(content.kicker, PAD, 104f, kicker)
-        val titleLayout = layout(content.title, 62f, WHITE, titleRight - PAD, bold = true, maxLines = 2)
-        drawLayout(canvas, titleLayout, PAD, 132f)
+        val kicker = text(26f, WHITE, bold = true).apply { letterSpacing = 0.14f }
+        canvas.drawText(content.kicker, PAD, 74f, kicker)
+        val titleLayout = fitTitle(content.title, (titleRight - PAD).coerceAtLeast(220f), HEADER_HEIGHT - 96f - 14f, WHITE)
+        drawLayout(canvas, titleLayout, PAD, 96f)
 
-        var y = 320f
-        val footerTop = HEIGHT - 150f
+        var y = CONTENT_TOP
+        val footerTop = ShareCardPlanner.footerTop(HEIGHT)
 
         if (content.subtitle.isNotBlank()) {
-            val sub = layout(content.subtitle, 40f, NAVY_TEXT, contentW, bold = true, maxLines = 4)
+            val sub = layout(content.subtitle, 38f, NAVY_TEXT, contentW, bold = true, maxLines = 3)
             drawLayout(canvas, sub, PAD, y)
-            y += sub.height + 22f
+            y += sub.height + 20f
         }
         if (content.period.isNotBlank()) {
-            val period = layout(content.period, 32f, MUTED, contentW, maxLines = 2)
+            val period = layout(content.period, 30f, MUTED, contentW, maxLines = 2)
             drawLayout(canvas, period, PAD, y)
-            y += period.height + 40f
+            y += period.height + 34f
         }
 
-        // KPI tiles (up to 4; 3 across otherwise).
+        // KPI tiles: up to four in one row, labels and values fitted to the tile.
         val tiles = content.kpis.take(4)
         if (tiles.isNotEmpty()) {
-            val gap = 24f
-            val tileH = 168f
-            val cols = if (tiles.size == 4) 2 else tiles.size
+            val gap = 20f
+            val tileH = 148f
+            val cols = tiles.size
             val tileW = (contentW - gap * (cols - 1)) / cols
             for ((index, kpi) in tiles.withIndex()) {
-                val col = index % cols
-                val row = index / cols
-                val left = PAD + col * (tileW + gap)
-                val top = y + row * (tileH + gap)
+                val left = PAD + index * (tileW + gap)
+                val top = y
                 val rect = RectF(left, top, left + tileW, top + tileH)
                 canvas.drawRoundRect(rect, 20f, 20f, fill(TILE))
                 canvas.drawRoundRect(rect, 20f, 20f, stroke(BORDER, 2f))
-                var label = kpi.label.uppercase(Locale.US)
-                val labelPaint = text(24f, MUTED, bold = true)
-                while (label.length > 1 && labelPaint.measureText(label) > tileW - 36f) label = label.dropLast(1)
-                canvas.drawText(label, left + 18f, top + 46f, labelPaint)
-                var value = kpi.value
-                val valuePaint = text(58f, NAVY_TEXT, bold = true)
-                while (value.length > 1 && valuePaint.measureText(value) > tileW - 36f) value = value.dropLast(1)
-                canvas.drawText(value, left + 18f, top + 124f, valuePaint)
+                val inner = tileW - 32f
+                val labelPaint = fittedPaint(kpi.label.uppercase(Locale.US), 21f, 14f, MUTED, inner, bold = true)
+                canvas.drawText(ellipsize(kpi.label.uppercase(Locale.US), labelPaint, inner), left + 16f, top + 44f, labelPaint)
+                val valuePaint = fittedPaint(kpi.value, 52f, 22f, NAVY_TEXT, inner, bold = true)
+                canvas.drawText(ellipsize(kpi.value, valuePaint, inner), left + 16f, top + 112f, valuePaint)
             }
-            val rows = (tiles.size + cols - 1) / cols
-            y += rows * tileH + (rows - 1) * gap + 44f
+            y += tileH + 40f
         }
 
-        // Bar chart.
+        // Bar chart, shrunk to leave room for opt-in names.
         val bars = content.bars.filter { it.value.isFinite() && it.value > 0.0 }.takeLast(12)
-        if (bars.isNotEmpty() && content.barsTitle.isNotBlank() && y + 360f < footerTop) {
+        val highlights = content.highlights.take(ShareCardPlanner.MAX_HIGHLIGHTS)
+        val plan = ShareCardPlanner.plan(
+            top = y,
+            footerTop = footerTop,
+            hasBars = bars.isNotEmpty(),
+            barsTitle = content.barsTitle,
+            highlights = highlights.size,
+            hasHighlightsTitle = content.highlightsTitle.isNotBlank()
+        )
+        if (plan.chartHeight > 0f) {
             canvas.drawText(content.barsTitle, PAD, y + 26f, text(30f, NAVY_TEXT, bold = true))
-            y += 54f
-            val chartH = 230f
-            val baseline = y + chartH
+            val chartTop = y + ShareCardPlanner.CHART_TITLE_HEIGHT
+            val chartH = plan.chartHeight
+            val baseline = chartTop + chartH
             val maxValue = bars.maxOf { it.value }
             val slot = contentW / bars.size
             val barW = (slot * 0.56f).coerceAtLeast(14f)
@@ -276,40 +359,48 @@ object ShareCardRenderer {
                 val vw = valuePaint.measureText(valueText)
                 if (vw < slot - 4f) canvas.drawText(valueText, cx - vw / 2f, baseline - h - 12f, valuePaint)
                 val lw = labelPaint.measureText(bar.label)
-                if (lw < slot + 10f) canvas.drawText(bar.label, cx - lw / 2f, baseline + 34f, labelPaint)
+                if (lw < slot + 10f) canvas.drawText(bar.label, cx - lw / 2f, baseline + 32f, labelPaint)
             }
             canvas.drawRect(PAD, baseline, width - PAD, baseline + 2f, fill(BORDER))
-            y = baseline + 78f
+            y = baseline + ShareCardPlanner.CHART_AXIS_HEIGHT
         }
 
         // Optional individual names (only when the user opted in).
-        if (content.highlights.isNotEmpty() && y + 120f < footerTop) {
+        if (plan.highlightLines > 0) {
             if (content.highlightsTitle.isNotBlank()) {
-                canvas.drawText(content.highlightsTitle, PAD, y + 26f, text(30f, NAVY_TEXT, bold = true))
-                y += 50f
+                canvas.drawText(content.highlightsTitle, PAD, y + 28f, text(30f, NAVY_TEXT, bold = true))
+                y += ShareCardPlanner.HIGHLIGHT_TITLE_HEIGHT
             }
-            for (name in content.highlights.take(4)) {
-                if (y + 40f > footerTop) break
-                canvas.drawText("•", PAD, y + 26f, text(30f, GOLD, bold = true))
-                canvas.drawText(name.take(60), PAD + 30f, y + 26f, text(32f, BODY))
-                y += 46f
+            for (name in highlights.take(plan.highlightLines)) {
+                canvas.drawText("•", PAD, y + 30f, text(30f, GOLD, bold = true))
+                canvas.drawText(name.take(60), PAD + 30f, y + 30f, text(30f, BODY))
+                y += ShareCardPlanner.HIGHLIGHT_LINE_HEIGHT
             }
         }
 
-        // Footer.
+        // Footer: three clean lines, each fitted so nothing overlaps.
         canvas.drawRect(MARGIN, footerTop, width - MARGIN, footerTop + 2f, fill(BORDER))
         val footnote = if (content.aggregateOnly) {
             "Aggregate summary · no names or contact details"
         } else {
             "Includes names chosen by the sender"
         }
-        canvas.drawText(footnote, MARGIN, footerTop + 46f, text(26f, MUTED))
+        val notePaint = fittedPaint(footnote, 26f, 18f, MUTED, contentW)
+        canvas.drawText(ellipsize(footnote, notePaint, contentW), MARGIN, footerTop + 46f, notePaint)
+
         val generated = DateTimeFormatter.ofPattern("MMM d, yyyy", Locale.US)
             .format(Instant.ofEpochMilli(content.generatedAtMillis).atZone(ZoneId.systemDefault()))
         val right = "${content.location} · $generated"
-        val rightPaint = text(26f, MUTED)
-        canvas.drawText(right, width - MARGIN - rightPaint.measureText(right), footerTop + 46f, rightPaint)
-        canvas.drawText("JILN Attendance · offline on this phone", MARGIN, footerTop + 86f, text(24f, MUTED))
+        val rightPaint = fittedPaint(right, 24f, 16f, MUTED, contentW * 0.58f)
+        val rightW = rightPaint.measureText(right).coerceAtMost(contentW * 0.58f)
+        canvas.drawText(ellipsize(right, rightPaint, contentW * 0.58f), width - MARGIN - rightW, footerTop + 92f, rightPaint)
+
+        val leftPaint = text(24f, MUTED)
+        var left = "JILN Attendance · offline on this phone"
+        val leftRoom = contentW - rightW - 24f
+        if (leftPaint.measureText(left) > leftRoom) left = "JILN Attendance"
+        if (leftPaint.measureText(left) > leftRoom) leftPaint.textSize = 20f
+        canvas.drawText(ellipsize(left, leftPaint, leftRoom.coerceAtLeast(60f)), MARGIN, footerTop + 92f, leftPaint)
     }
 
     private fun oneDecimal(value: Double): String =
@@ -334,6 +425,37 @@ object ShareCardRenderer {
             typeface = if (bold) Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
             else Typeface.SANS_SERIF
         }
+
+    /** Largest [baseSize] (down to [minSize]) at which [value] fits [maxWidth]. */
+    private fun fittedPaint(value: String, baseSize: Float, minSize: Float, color: Int, maxWidth: Float, bold: Boolean = false): Paint {
+        val paint = text(baseSize, color, bold)
+        var size = baseSize
+        while (size > minSize && paint.measureText(value) > maxWidth) {
+            size -= 1f
+            paint.textSize = size
+        }
+        return paint
+    }
+
+    /** Shortens [value] with an ellipsis until it fits [maxWidth]. */
+    private fun ellipsize(value: String, paint: Paint, maxWidth: Float): String {
+        if (paint.measureText(value) <= maxWidth) return value
+        var end = value.length
+        while (end > 1 && paint.measureText(value.substring(0, end) + "…") > maxWidth) end--
+        return value.substring(0, end).trimEnd() + "…"
+    }
+
+    /** Title that fits two lines inside [maxHeight], shrinking the size if needed. */
+    private fun fitTitle(title: String, width: Float, maxHeight: Float, color: Int): StaticLayout {
+        var chosen: StaticLayout? = null
+        for (size in floatArrayOf(58f, 54f, 50f, 46f, 42f, 38f, 34f, 30f)) {
+            val l = layout(title, size, color, width, bold = true, maxLines = 2)
+            chosen = l
+            val truncated = l.lineCount > 0 && l.getEllipsisCount(l.lineCount - 1) > 0
+            if (!truncated && l.height <= maxHeight) return l
+        }
+        return chosen!!
+    }
 
     private fun layout(
         text: String,

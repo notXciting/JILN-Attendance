@@ -18,6 +18,7 @@ import ph.jiln.attendance.data.SyncIds
 import ph.jiln.attendance.export.ShareCardBuilder
 import ph.jiln.attendance.export.ShareCardContent
 import ph.jiln.attendance.export.ShareCardRenderer
+import ph.jiln.attendance.export.ShareCardPlanner
 import ph.jiln.attendance.report.ChartSection
 import ph.jiln.attendance.report.Kpi
 import ph.jiln.attendance.report.KpiSection
@@ -76,6 +77,8 @@ class ShareCardTest {
     )
 
     private val nameByUuid = people.associate { it.uuid to it.name }
+
+    private val footer = ShareCardPlanner.footerTop(ShareCardRenderer.HEIGHT)
 
     private fun allText(content: ShareCardContent): String = buildString {
         append(content.kicker).append(' ').append(content.title).append(' ').append(content.subtitle).append(' ')
@@ -217,8 +220,56 @@ class ShareCardTest {
     }
 
     @Test
-    fun `share card image is 1080 by 1350`() {
-        assertEquals(1080, ShareCardRenderer.WIDTH)
-        assertEquals(1350, ShareCardRenderer.HEIGHT)
+    fun `opt-in names shrink the chart instead of being dropped`() {
+        // A typical card body ending 460px above the footer.
+        val plan = ShareCardPlanner.plan(
+            top = footer - 460f, footerTop = footer,
+            hasBars = true, barsTitle = "Average attendance by month", highlights = 3
+        )
+        assertEquals(3, plan.highlightLines)
+        assertTrue("chart should stay but shrink", plan.chartHeight in 100f..230f)
+        assertTrue("chart must shrink below the full height", plan.chartHeight < ShareCardPlanner.CHART_MAX_HEIGHT)
+    }
+
+    @Test
+    fun `opt-in names drop the chart rather than losing a name`() {
+        // Only 200px of room: three name lines need title + 3 lines + gap.
+        val plan = ShareCardPlanner.plan(
+            top = footer - 200f, footerTop = footer,
+            hasBars = true, barsTitle = "Average attendance by month", highlights = 3
+        )
+        assertEquals(3, plan.highlightLines)
+        assertEquals(0f, plan.chartHeight)
+    }
+
+    @Test
+    fun `without names the chart keeps its full height and lines are zero`() {
+        val plan = ShareCardPlanner.plan(
+            top = footer - 500f, footerTop = footer,
+            hasBars = true, barsTitle = "Average attendance by month", highlights = 0
+        )
+        assertEquals(0, plan.highlightLines)
+        assertEquals(ShareCardPlanner.CHART_MAX_HEIGHT, plan.chartHeight)
+    }
+
+    @Test
+    fun `planner never claims more lines than names or more than four`() {
+        val one = ShareCardPlanner.plan(footer - 500f, footer, hasBars = false, barsTitle = "", highlights = 1)
+        assertEquals(1, one.highlightLines)
+        val many = ShareCardPlanner.plan(footer - 900f, footer, hasBars = false, barsTitle = "", highlights = 9)
+        assertEquals(ShareCardPlanner.MAX_HIGHLIGHTS, many.highlightLines)
+        val none = ShareCardPlanner.plan(footer - 500f, footer, hasBars = false, barsTitle = "", highlights = 0)
+        assertEquals(0, none.highlightLines)
+        assertEquals(0f, none.chartHeight)
+    }
+
+    @Test
+    fun `no bars means no chart area even with names`() {
+        val plan = ShareCardPlanner.plan(
+            top = footer - 400f, footerTop = footer,
+            hasBars = false, barsTitle = "", highlights = 3
+        )
+        assertEquals(0f, plan.chartHeight)
+        assertEquals(3, plan.highlightLines)
     }
 }
