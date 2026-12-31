@@ -1107,8 +1107,27 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     init {
         viewModelScope.launch {
             val s = runCatching { repository.settings.first() }.getOrNull()
-            if (s != null && AppLockRules.lockedOnLaunch(s.appLockEnabled, s.hasAppLockPin)) {
-                _locked.value = true
+            if (s != null) {
+                // A timed timeout ("After 1 minute" / "After 5 minutes") is
+                // measured from the persisted last-active time, so closing the
+                // app and opening it again quickly does not ask for the PIN.
+                val timed = s.appLockTimeout != LockTimeout.IMMEDIATE &&
+                    s.appLockTimeout != LockTimeout.NEVER
+                val lastActive = if (timed) {
+                    runCatching { repository.settingsRepository.lastAppLockActiveAt() }.getOrNull()
+                } else {
+                    null
+                }
+                if (AppLockRules.lockedOnLaunch(
+                        s.appLockEnabled,
+                        s.hasAppLockPin,
+                        s.appLockTimeout,
+                        lastActive,
+                        System.currentTimeMillis()
+                    )
+                ) {
+                    _locked.value = true
+                }
             }
             _appLockReady.value = true
         }
@@ -1116,7 +1135,13 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     /** Called when the app goes to the background (MainActivity.onStop). */
     fun onAppBackgrounded() {
-        leftForegroundAt = System.currentTimeMillis()
+        val now = System.currentTimeMillis()
+        leftForegroundAt = now
+        // Persist the moment as well, so a cold start (process gone) still
+        // honours a timed timeout instead of locking immediately.
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching { repository.settingsRepository.markAppLockActive(now) }
+        }
     }
 
     /** Called when the app returns to the foreground; locks once the timeout has passed. */
@@ -1132,6 +1157,10 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     fun markUnlocked() {
         _locked.value = false
+        // Restart the idle timer for timed timeouts (it survives process death).
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching { repository.settingsRepository.markAppLockActive() }
+        }
     }
 
     fun lockNow() {
@@ -1144,7 +1173,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             val ok = withContext(Dispatchers.IO) {
                 runCatching { repository.settingsRepository.verifyAppLockPin(pin) }.getOrDefault(false)
             }
-            if (ok) _locked.value = false
+            if (ok) markUnlocked()
             withContext(Dispatchers.Main) { onDone(ok) }
         }
     }
@@ -1156,7 +1185,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 runCatching { repository.settingsRepository.verifyAppLockRecoveryCode(code) }
                     .getOrDefault(false)
             }
-            if (ok) _locked.value = false
+            if (ok) markUnlocked()
             withContext(Dispatchers.Main) { onDone(ok) }
         }
     }
@@ -1175,6 +1204,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                     sr.setAppLockPin(pin)
                     sr.setAppLockRecoveryCode(code)
                     sr.setAppLockTimeout(timeout)
+                    sr.markAppLockActive()
                     sr.setAppLockEnabled(true)
                 }.isSuccess
             }

@@ -100,6 +100,9 @@ fun LockScreen(viewModel: AppViewModel) {
     var recoveryMode by remember { mutableStateOf(false) }
     var recoveryText by remember { mutableStateOf("") }
 
+    // Android 11+ can show the strong biometric (fingerprint) together with
+    // the phone's own PIN / pattern / password in one prompt; older versions
+    // pair a weaker biometric with the device credential the same way.
     val authenticators = remember {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             BiometricManager.Authenticators.BIOMETRIC_STRONG or
@@ -108,6 +111,15 @@ fun LockScreen(viewModel: AppViewModel) {
             BiometricManager.Authenticators.BIOMETRIC_WEAK or
                 BiometricManager.Authenticators.DEVICE_CREDENTIAL
         }
+    }
+    // From Android 11 a phone with a screen lock can be prompted with the
+    // device credential alone, even when no strong biometric is enrolled.
+    val credentialOnly = remember {
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && runCatching {
+            BiometricManager.from(context).canAuthenticate(
+                BiometricManager.Authenticators.DEVICE_CREDENTIAL
+            ) == BiometricManager.BIOMETRIC_SUCCESS
+        }.getOrDefault(false)
     }
     val biometricReady = remember(context) {
         runCatching {
@@ -175,7 +187,17 @@ fun LockScreen(viewModel: AppViewModel) {
             error = "Use your PIN to unlock."
             return
         }
-        if (biometricReady) {
+        // One system prompt: fingerprint when the phone has it, with the
+        // phone's PIN / pattern / password as the always-available backup.
+        // Android 11+ can also show the device credential on its own.
+        val promptAuthenticators = when {
+            biometricReady -> authenticators
+            credentialOnly -> BiometricManager.Authenticators.DEVICE_CREDENTIAL
+            else -> null
+        }
+        if (promptAuthenticators != null) {
+            val credentialOnlyPrompt =
+                promptAuthenticators == BiometricManager.Authenticators.DEVICE_CREDENTIAL
             val prompt = BiometricPrompt(
                 fragmentActivity,
                 ContextCompat.getMainExecutor(context),
@@ -197,12 +219,17 @@ fun LockScreen(viewModel: AppViewModel) {
             )
             val info = BiometricPrompt.PromptInfo.Builder()
                 .setTitle("Unlock JILN Attendance")
-                .setSubtitle("Use your fingerprint or phone screen lock")
-                .setAllowedAuthenticators(authenticators)
+                .setSubtitle(
+                    if (credentialOnlyPrompt) "Confirm your phone screen lock"
+                    else "Use your fingerprint or phone screen lock"
+                )
+                .setAllowedAuthenticators(promptAuthenticators)
                 .build()
             runCatching { prompt.authenticate(info) }
                 .onFailure { error = "Screen lock is not available. Use your PIN." }
         } else if (deviceSecure) {
+            // Android 10 and older without a usable biometric: the system
+            // "confirm your screen lock" screen.
             val keyguard = context.getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager
             @Suppress("DEPRECATION")
             val intent = keyguard?.createConfirmDeviceCredentialIntent(
@@ -287,7 +314,7 @@ fun LockScreen(viewModel: AppViewModel) {
                 ) {
                     Text(if (busy) "Checking…" else "Unlock", fontWeight = FontWeight.Bold)
                 }
-                if (biometricReady || deviceSecure) {
+                if (biometricReady || credentialOnly || deviceSecure) {
                     Spacer(Modifier.height(10.dp))
                     OutlinedButton(
                         onClick = { launchDeviceLock() },

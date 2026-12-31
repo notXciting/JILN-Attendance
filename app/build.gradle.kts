@@ -102,6 +102,9 @@ dependencies {
     // App lock (Wave 1.7): unlock with the phone's own fingerprint / screen
     // lock. Biometrics are opt-in; the app PIN and recovery code always work.
     implementation("androidx.biometric:biometric:1.1.0")
+    // MainActivity extends FragmentActivity so BiometricPrompt can show the
+    // system fingerprint / screen-lock prompt.
+    implementation("androidx.fragment:fragment-ktx:1.8.3")
 
     // QR check-in: CameraX preview + bundled (offline) ML Kit barcode
     // scanning; ZXing only encodes the printable cards/stickers.

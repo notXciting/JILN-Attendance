@@ -159,6 +159,40 @@ class Wave1SecurityTest {
         assertEquals(LockTimeout.NEVER, LockTimeout.fromName(" Never "))
     }
 
+    @Test fun lock_timedColdStartHonoursShortAbsence() {
+        // "After 1 minute": closing the app and reopening it 20 s later stays
+        // unlocked; reopening after the minute has passed asks for the PIN.
+        assertFalse(AppLockRules.lockedOnLaunch(true, true, LockTimeout.ONE_MINUTE, 1_000L, 21_000L))
+        assertTrue(AppLockRules.lockedOnLaunch(true, true, LockTimeout.ONE_MINUTE, 1_000L, 61_000L))
+        assertFalse(AppLockRules.lockedOnLaunch(true, true, LockTimeout.FIVE_MINUTES, 1_000L, 200_000L))
+        assertTrue(AppLockRules.lockedOnLaunch(true, true, LockTimeout.FIVE_MINUTES, 1_000L, 301_000L))
+    }
+
+    @Test fun lock_timedColdStartLocksWhenThereIsNoLastActiveTime() {
+        assertTrue(AppLockRules.lockedOnLaunch(true, true, LockTimeout.ONE_MINUTE, null, 5_000L))
+        assertTrue(AppLockRules.lockedOnLaunch(true, true, LockTimeout.FIVE_MINUTES, null, 5_000L))
+    }
+
+    @Test fun lock_immediateAndColdStartOnlyAlwaysLockOnLaunch() {
+        assertTrue(AppLockRules.lockedOnLaunch(true, true, LockTimeout.IMMEDIATE, 1_000L, 2_000L))
+        assertTrue(AppLockRules.lockedOnLaunch(true, true, LockTimeout.NEVER, 1_000L, 2_000L))
+        assertFalse(AppLockRules.lockedOnLaunch(false, true, LockTimeout.IMMEDIATE, 1_000L, 2_000L))
+        assertFalse(AppLockRules.lockedOnLaunch(true, false, LockTimeout.IMMEDIATE, 1_000L, 2_000L))
+    }
+
+    @Test fun lock_hostActivityCanShowBiometricPrompt() {
+        // BiometricPrompt needs a FragmentActivity; with plain ComponentActivity
+        // "Use fingerprint or phone screen lock" only said "Use your PIN to unlock."
+        val source = listOf(
+            "src/main/java/ph/jiln/attendance/MainActivity.kt",
+            "app/src/main/java/ph/jiln/attendance/MainActivity.kt"
+        ).map { File(it) }.firstOrNull { it.exists() }?.readText() ?: return
+        assertTrue(
+            "MainActivity must extend FragmentActivity for BiometricPrompt",
+            source.contains("class MainActivity : FragmentActivity()")
+        )
+    }
+
     // ---------- Privacy mode ----------
 
     @Test fun privacy_masksAllButLastFourDigits() {

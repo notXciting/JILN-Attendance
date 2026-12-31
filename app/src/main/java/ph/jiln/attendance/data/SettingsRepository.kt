@@ -97,6 +97,8 @@ class SettingsRepository(private val context: Context) {
         /** SecretStore envelope of the salted recovery-code verifier. */
         val APP_LOCK_RECOVERY = stringPreferencesKey("app_lock_recovery")
         val APP_LOCK_TIMEOUT = stringPreferencesKey("app_lock_timeout")
+        /** Last time the lock timer restarted: an unlock or leaving the app (ms since epoch). */
+        val APP_LOCK_LAST_ACTIVE = longPreferencesKey("app_lock_last_active")
         val PRIVACY_MODE = booleanPreferencesKey("privacy_mode")
         val BLOCK_SCREENSHOTS = booleanPreferencesKey("block_screenshots")
     }
@@ -273,6 +275,15 @@ class SettingsRepository(private val context: Context) {
         context.dataStore.edit { it[Keys.APP_LOCK_TIMEOUT] = timeout.name }
     }
 
+    /** Records when the lock timer last restarted (an unlock or leaving the app). */
+    suspend fun markAppLockActive(at: Long = System.currentTimeMillis()) {
+        context.dataStore.edit { it[Keys.APP_LOCK_LAST_ACTIVE] = at }
+    }
+
+    /** The persisted [markAppLockActive] time, or null when it was never recorded. */
+    suspend fun lastAppLockActiveAt(): Long? =
+        context.dataStore.data.first()[Keys.APP_LOCK_LAST_ACTIVE]
+
     /**
      * Stores a fresh salted verifier for [pin], never the PIN itself. The
      * verifier is hashed with PBKDF2 and then wrapped by [SecretStore] so the
@@ -310,6 +321,7 @@ class SettingsRepository(private val context: Context) {
             it.remove(Keys.APP_LOCK_PIN)
             it.remove(Keys.APP_LOCK_RECOVERY)
             it.remove(Keys.APP_LOCK_TIMEOUT)
+            it.remove(Keys.APP_LOCK_LAST_ACTIVE)
         }
     }
 

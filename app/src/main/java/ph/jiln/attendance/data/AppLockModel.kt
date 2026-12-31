@@ -111,8 +111,26 @@ object RecoveryCode {
 /** When the app should ask for the PIN again. Pure rules, no clock reads. */
 object AppLockRules {
 
-    /** Cold start: lock whenever the app lock is on and a PIN has been set. */
-    fun lockedOnLaunch(enabled: Boolean, hasPin: Boolean): Boolean = enabled && hasPin
+    /**
+     * Cold start decision. IMMEDIATE and NEVER ("Only on cold start") always
+     * lock on a fresh start. A timed option (1 or 5 minutes) locks only when
+     * the app has been out of use for at least that long since it was last
+     * unlocked or backgrounded ([lastActiveMillis], persisted across process
+     * restarts), so closing and reopening quickly does not lock early.
+     */
+    fun lockedOnLaunch(
+        enabled: Boolean,
+        hasPin: Boolean,
+        timeout: LockTimeout = LockTimeout.IMMEDIATE,
+        lastActiveMillis: Long? = null,
+        nowMillis: Long = 0L
+    ): Boolean {
+        if (!enabled || !hasPin) return false
+        return when (timeout) {
+            LockTimeout.IMMEDIATE, LockTimeout.NEVER -> true
+            else -> lastActiveMillis == null || nowMillis - lastActiveMillis >= timeout.millis
+        }
+    }
 
     /**
      * Resume after the app spent time in the background since [leftAtMillis].
