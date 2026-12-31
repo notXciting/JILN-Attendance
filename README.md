@@ -15,7 +15,7 @@ there is no phone-to-phone sync, so backups are how data moves between
 phones.
 
 - Package: `ph.jiln.attendance`
-- Latest release: **v5.0.0** — app version **5.2.6** (`versionCode 23`; see [Releases](https://github.com/notXciting/JILN-Attendance/releases))
+- Latest release: **v5.0.0** — see [Releases](https://github.com/notXciting/JILN-Attendance/releases)
 - Minimum Android: 8.0 (API 26)
 
 ## Download & install
@@ -85,7 +85,7 @@ phones.
   no attendance recorded.
 - **Backup card**: shows the date and time of the last backup with **Back up
   now**; replaced by the backup-folder reminder above when no folder is set.
-- **Back exits safely (5.2.2):** Back on any other tab returns to Home;
+- **Back exits safely:** Back on any other tab returns to Home;
   pressing Back on Home asks **"Exit JILN Attendance?"** with **Exit** and
   **Stay**, so a stray back gesture never minimises the app.
 
@@ -134,7 +134,7 @@ phones.
 - Other gatherings (Prayer Meeting, Tithers Night, events) stay extras with
   their own dates; existing data needs no migration.
 
-### Pulse insights (new in 5.1)
+### Pulse insights (new in 5.0)
 
 - **Pulse** is the attendance insights page: open it from the Home Month
   pulse card, from Home's Attendance goals card, or from Export -> Reports.
@@ -157,16 +157,15 @@ phones.
   builds a 1080 x 1350 summary image and opens a preview dialog before the
   share sheet.
 
-### Share cards & public copies (new in 5.1)
+### Share cards & public copies (new in 5.0)
 
 - **Share card (PNG)** is offered on **Pulse only**: it builds a summary
   image (1080 x 1350 - logo in a white chip at its true aspect top-right,
   title, headline, period, key numbers, a bar chart that shrinks when names
   are listed, highlights and a three-line location/date footer) and opens a
   **preview dialog** before the Android share sheet. Report previews have
-  **no** share-card button since 5.2.5 - they keep **Print**, **Share** (the
-  report PDF) and **Export** - and the report-card code was deleted in 5.2.6
-  (`ShareCardBuilder.forReport` is gone). Cards are **aggregate-only by
+  **no** share-card button - they keep **Print**, **Share** (the report PDF)
+  and **Export**. Cards are **aggregate-only by
   default**: no member names, phones or birthdates. Settings -> Security &
   privacy -> **Names on the Pulse card** (default off) can let the Pulse card
   list up to four regular attenders; never phone numbers or notes.
@@ -182,7 +181,7 @@ phones.
   Service Summary); numbers-only reports (for example Monthly Attendance
   Summary or Attendance Trends) never show it.
 
-### Adaptive layout, Material You & custom accents (new in 5.2)
+### Adaptive layout, Material You & custom accents (new in 5.0)
 
 - **Adaptive layout:** phones keep the bottom tab bar; tablets, foldables and
   any screen 600 dp or wider get a **navigation rail** beside the content,
@@ -197,7 +196,7 @@ phones.
   keeps every text/background pair readable (at least 4.5:1 contrast, tested
   for light and dark).
 
-### Sample data, language & What's new (new in 5.2)
+### Sample data, language & What's new (new in 5.0)
 
 - **Sample data:** Settings -> Sample data & language -> **Add sample data**
   adds clearly tagged DEMO people and gatherings with realistic profiles
@@ -218,8 +217,8 @@ phones.
 - **Help & guides** includes troubleshooting topics for lost backup access,
   a denied camera and restoring an older backup.
 - **Attendance:** only **Present** and **Absent** now - the Excused status
-  was removed in 5.2.0; old Excused rows read as Absent. The selected-date
-  header stays visible while the attendance list scrolls.
+  was removed; old Excused rows read as Absent. The selected-date header
+  stays visible while the attendance list scrolls.
 
 ### Members
 
@@ -284,8 +283,8 @@ phones.
   member headcount and progress.
 - **Attendance 2.0 (new in 5.0):** long-press a row (or tap its status icon)
   for the quick sheet: **Present**, **Not marked** and a short **Note**.
-  Attendance is **Present** or **Absent** only since 5.2.0 - the old Excused
-  status was removed and old Excused rows read as Absent. QR check-ins show
+  Attendance is **Present** or **Absent** only - the old Excused status was
+  removed and old Excused rows read as Absent. QR check-ins show
   their check-in time. Every marking action (single, bulk, mark all, clear)
   is one step on a multi-level **Undo** stack, so a mis-tap at the door can
   be walked back several actions.
@@ -333,7 +332,7 @@ phones.
 - The Export screen keeps the selected mode (Monthly or Weekly), month, and
   Sunday after you open and close Preview. **Export DOCX** is disabled with
   an explanation when there are no members to export.
-- **Every export previews before saving (5.2, one button since 5.2.2):** each
+- **Every export previews before saving - one button per export:** each
   export screen has a single primary **Preview & export ...** button (sheets:
   **Preview & export DOCX**; report setup: **Preview & export PDF** / **CSV
   (Excel)** / **XLSX (Excel)**; ID cards: **Preview & export PDF** and
@@ -503,7 +502,7 @@ phones.
     the text.
   - Table headers repeat on every page and a row is never split across pages.
 - **Presets** are offered on the report pages that have filters worth
-  reusing (since 5.2.3): Overall Attendance Report, Member Roster,
+  reusing: Overall Attendance Report, Member Roster,
   Follow-up / Absentee, Member Attendance Summary and Gathering & Service
   Summary. Save the period and filters as a named preset, then load,
   rename, duplicate or delete it. Single-period reports (Monthly Attendance
@@ -512,7 +511,7 @@ phones.
   card: there is nothing to remember beyond the month or year, and each
   page already remembers its filters between visits. A preset saved
   earlier for a report that no longer shows presets stays stored but is
-  not listed. Presets saved before 5.1 keep working as Overall Attendance
+  not listed. Earlier presets keep working as Overall Attendance
   Report presets. Relative periods make a saved preset stay current;
   custom start/end dates apply only to a custom range. Report pages also remember their **filters**
   between visits (profile, archived, threshold, months, format,
@@ -732,7 +731,7 @@ app/src/main/java/ph/jiln/attendance/
 │             30-per-page, stickers), PNG image writer, Pulse share card
 │             builder and Canvas PNG renderer
 ├── report/   Report models, builders (per-report and overall, including
-│             relative periods and the seven 5.1 report kinds), KPI grid,
+│             relative periods and the seven insight report kinds), KPI grid,
 │             glossary, table layout fitting, painter (wrapping tables,
 │             landscape switch), PDF + CSV writers, XLSX workbook writer
 │             (OOXML via ZipOutputStream), report packets (cover, contents,
@@ -780,18 +779,18 @@ a manifest privacy guard that fails if `INTERNET` or
 `ACCESS_NETWORK_STATE` is ever declared, and that no notification, boot or
 other unexpected permission appears.
 
-The 5.1 suites add the Pulse engine (rate bases, windows, deltas, segments,
+The Pulse and reporting suites add the Pulse engine (rate bases, windows, deltas, segments,
 cohorts, profile mix, goals), the seven insight report kinds (legacy inputs,
 CSV/XLSX for every kind, glossary wording), report presets (kind + audience
 round trip, old rows), the setup summary and validation helpers, report
 packets (recipes, contents rows, page spans), the XLSX workbook writer, and
 share cards / public copies (aggregate-only default, names only when allowed,
 no phone or birthdate on a card; public-copy redaction removes phone, age,
-birthday and notes from every output). (In 5.2 the Public copy switch is
+birthday and notes from every output). (The Public copy switch is
 gated to the reports that actually carry personal columns: numbers-only
 reports never offer it.)
 
-The 5.2 suites add the accent palette (custom seed derivation and 4.5:1
+Further suites add the accent palette (custom seed derivation and 4.5:1
 contrast for every light/dark pair), the demo data tags (DEMO removal never
 touches real rows), localization groundwork (known language tags, English
 available now), What's new, diagnostics (counts only, no names/phones/tokens),
@@ -800,9 +799,8 @@ report share-card removal guard (no report screen calls the share-card
 dialog), the Pulse share-card layout plan, and a manifest check confirming
 only camera, biometrics and fingerprint are declared.
 
-On-device reminders and the home-screen widget were tried in 5.2.0 and
-removed again for 5.2.1 after device testing, so the manifest has no
-notification or boot permissions.
+The app has no on-device reminders or home-screen widget, so the manifest
+declares no notification or boot permissions.
 
 `app/src/androidTest` adds Compose UI and render checks for setup flow and
 insets, report and sheet page rendering (long names, three-digit counts,

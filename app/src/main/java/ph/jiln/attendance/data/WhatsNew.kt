@@ -6,19 +6,19 @@ package ph.jiln.attendance.data
  */
 object WhatsNew {
     const val VERSION_CODE = 23
-    const val VERSION_NAME = "5.2.6"
+    const val VERSION_NAME = "5.0.0"
 
     val ITEMS: List<String> = listOf(
-        "The share-card picture button is gone from every report, and its code was deleted too. Report previews keep Print and Share and their Preview & export button. Pulse keeps its own Share card (PNG).",
-        "Report presets only appear where they help: Overall, Roster, Follow-up, Member Attendance Summary and Gathering & Service Summary keep them; single-period reports like Monthly Attendance Summary no longer show a preset card.",
-        "Every export previews first from one button: sheets, reports, ID cards and report packets open the preview, and the file is only saved from there.",
+        "Home is now a command center: today's gathering, Care today, the month pulse chart, a Get started checklist and quick actions.",
+        "A Care queue builds follow-up suggestions from attendance history - first-timers, returning guests, absent members and birthdays - with Call, Text, Log contact, Snooze and Done.",
+        "Attendance and Scanner 2.0: notes and check-in times, walk-ins, Select mode, multi-step Undo, Review & finish service, and continuous door scanning with a live Checked in strip.",
+        "Every export previews before saving from one Preview & export button - attendance sheets, reports, ID cards, report packets and the Pulse CSV.",
         "Report packets preview page by page: swipe, tap a page number, jump with the Cover / Contents / report chips, or pick from the all-pages grid.",
+        "Pulse insights, engagement groups and attendance goals; new reports (First-Timer & Retention, Member Attendance Summary, Care & Follow-up Status, Birthday & Milestone Calendar, Data Quality, Gathering & Service Summary, Annual Yearbook) and XLSX export.",
+        "Material You wallpaper colors or a custom accent, and a side navigation rail on tablets, foldables and landscape screens.",
         "Leaving the app now asks \"Exit JILN Attendance?\" first - a stray back gesture no longer minimises it.",
-        "Material You: use your wallpaper colors, or pick your own custom accent.",
-        "Tablets, foldables and landscape screens get a side navigation rail instead of the bottom bar.",
-        "Share previews: shared cards and text are drawn on screen before anything leaves the phone.",
-        "Public copy is only offered on reports that hold member details.",
-        "Onboarding offers \"Explore with sample data\" - clearly marked DEMO and removable in one tap."
+        "Sample data (DEMO) with realistic people and services - start with \"Explore with sample data\" and remove it in one tap.",
+        "App lock with PIN or fingerprint, privacy mode, share previews, Public copy only where member details exist, help & guides, global search and redacted diagnostics."
     )
 
     /** True when the dialog should be shown once after an update. */

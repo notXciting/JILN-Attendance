@@ -73,7 +73,7 @@ stays at version 7; backups stay at their existing version.
 | Item | Value | Where |
 |---|---|---|
 | App name / package | JILN Attendance / `ph.jiln.attendance` | `app/build.gradle.kts` |
-| Version | `5.2.6` (versionCode 23) | `app/build.gradle.kts` |
+| Version | `5.0.0` (versionCode 23) | `app/build.gradle.kts` |
 | Min / target / compile SDK | 26 (Android 8.0) / 35 / 35 | `app/build.gradle.kts` |
 | Language / UI | Kotlin 2.0.21, Jetpack Compose (Material 3) | `build.gradle.kts` |
 | Build plugins | Android Gradle Plugin 8.13.0, KSP 2.0.21-1.0.28 | root `build.gradle.kts` |
