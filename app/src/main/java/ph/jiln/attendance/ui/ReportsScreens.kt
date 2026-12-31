@@ -143,7 +143,29 @@ import kotlin.math.roundToInt
 // ---------------------------------------------------------------------------
 
 @Composable
-fun ReportsCatalog(onOpen: (ReportKind) -> Unit, weeklyDay: DayOfWeek = DayOfWeek.SUNDAY) {
+fun ReportsCatalog(
+    onOpen: (ReportKind) -> Unit,
+    weeklyDay: DayOfWeek = DayOfWeek.SUNDAY,
+    onOpenPulse: (() -> Unit)? = null
+) {
+    if (onOpenPulse != null) {
+        JilnCard(onClick = onOpenPulse, padding = 14.dp) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                IconTile(reportKindIcon(ReportKind.OVERALL), size = 46.dp)
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    Text("Pulse", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        "Attendance insights: trends, engagement groups, newcomer cohorts and care pulse.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Icon(Icons.Filled.ChevronRight, contentDescription = "Open Pulse", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+    }
     // Two groups, in display order: attendance numbers first, then people lists.
     val groups = listOf(
         "Attendance" to listOf(

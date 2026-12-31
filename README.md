@@ -129,6 +129,28 @@ phones.
 - Other gatherings (Prayer Meeting, Tithers Night, events) stay extras with
   their own dates; existing data needs no migration.
 
+### Pulse insights (new in 5.1)
+
+- **Pulse** is the attendance insights page: open it from the Home Month
+  pulse card, from Home's Attendance goals card, from Export -> Reports, or
+  from Settings -> Attendance goals.
+- Every number is deterministic, local and explained in plain language, with a
+  "How this is calculated" glossary: average attendance and rate over the
+  last recorded services (with delta vs the previous window), the last 12
+  months by month with best and lowest month, last 12 services, newcomer
+  cohorts by first-visit month, profile mix, and care pulse (open tasks,
+  contacted in the last 7 days, first-timers awaiting welcome).
+- **Engagement groups** (Regular, Occasional, At risk, Inactive) are based on
+  the last recorded services; tap a group to see who is in it and open a
+  member.
+- **Attendance goals** (Settings -> Attendance goals; optional, 0 = off):
+  weekly present per service, monthly total attendances and an attendance
+  rate target. Progress bars show on Home and Pulse; goals are device-local
+  and never restored from a backup.
+- **Share summary** sends aggregate-only text (no names or phone numbers) to
+  the Android share sheet; **Export CSV** saves the Pulse tables to the
+  Exports subfolder of the folder chosen in Settings.
+
 ### Members
 
 - Clean, **card-based** member list (never a table) with search, profile

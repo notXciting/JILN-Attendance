@@ -63,8 +63,16 @@ data class AppSettings(
     /** True when a one-time recovery code verifier is stored. */
     val hasRecoveryCode: Boolean = false,
     val privacyMode: Boolean = false,
-    val blockScreenshots: Boolean = false
+    val blockScreenshots: Boolean = false,
+    // 5.1 attendance goals (0 = not set). Device-local; shown on Home, Pulse
+    // and as goal KPIs. Never restored from a backup.
+    val weeklyAttendanceGoal: Int = 0,
+    val monthlyAttendanceGoal: Int = 0,
+    val rateTargetPercent: Int = 0
 ) {
+    val goals: AttendanceGoals
+        get() = AttendanceGoals(weeklyAttendanceGoal, monthlyAttendanceGoal, rateTargetPercent)
+
     val hasFolder: Boolean get() = folderUriString != null
 
     /** Short human summary shown on the Settings appearance card. */
@@ -113,6 +121,9 @@ class SettingsRepository(private val context: Context) {
         val APP_LOCK_LAST_ACTIVE = longPreferencesKey("app_lock_last_active")
         val PRIVACY_MODE = booleanPreferencesKey("privacy_mode")
         val BLOCK_SCREENSHOTS = booleanPreferencesKey("block_screenshots")
+        val WEEKLY_ATTENDANCE_GOAL = intPreferencesKey("weekly_attendance_goal")
+        val MONTHLY_ATTENDANCE_GOAL = intPreferencesKey("monthly_attendance_goal")
+        val RATE_TARGET_PERCENT = intPreferencesKey("rate_target_percent")
     }
 
     val settings: Flow<AppSettings> = context.dataStore.data.map { prefs ->
@@ -146,7 +157,10 @@ class SettingsRepository(private val context: Context) {
             appLockTimeout = LockTimeout.fromName(prefs[Keys.APP_LOCK_TIMEOUT]),
             hasRecoveryCode = !prefs[Keys.APP_LOCK_RECOVERY].isNullOrBlank(),
             privacyMode = prefs[Keys.PRIVACY_MODE] ?: false,
-            blockScreenshots = prefs[Keys.BLOCK_SCREENSHOTS] ?: false
+            blockScreenshots = prefs[Keys.BLOCK_SCREENSHOTS] ?: false,
+            weeklyAttendanceGoal = (prefs[Keys.WEEKLY_ATTENDANCE_GOAL] ?: 0).coerceIn(0, 100000),
+            monthlyAttendanceGoal = (prefs[Keys.MONTHLY_ATTENDANCE_GOAL] ?: 0).coerceIn(0, 100000),
+            rateTargetPercent = (prefs[Keys.RATE_TARGET_PERCENT] ?: 0).coerceIn(0, 100)
         )
     }
 
@@ -281,6 +295,21 @@ class SettingsRepository(private val context: Context) {
     /** Sets the weekly service day; the weekly rhythm in the app follows it. */
     suspend fun setWeeklyServiceDay(day: DayOfWeek) {
         context.dataStore.edit { it[Keys.WEEKLY_SERVICE_DAY] = day.name }
+    }
+
+    /** Sets the target number of members present per weekly service (0 clears it). */
+    suspend fun setWeeklyAttendanceGoal(goal: Int) {
+        context.dataStore.edit { it[Keys.WEEKLY_ATTENDANCE_GOAL] = goal.coerceIn(0, 100000) }
+    }
+
+    /** Sets the target total attendances for the current month (0 clears it). */
+    suspend fun setMonthlyAttendanceGoal(goal: Int) {
+        context.dataStore.edit { it[Keys.MONTHLY_ATTENDANCE_GOAL] = goal.coerceIn(0, 100000) }
+    }
+
+    /** Sets the attendance rate target percent (0 clears it). */
+    suspend fun setRateTargetPercent(target: Int) {
+        context.dataStore.edit { it[Keys.RATE_TARGET_PERCENT] = target.coerceIn(0, 100) }
     }
 
     // ---------- App lock / privacy / safe defaults (1.7) ----------

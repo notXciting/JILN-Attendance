@@ -849,6 +849,38 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     suspend fun loadReport(spec: ReportSpec): ReportDocument =
         withContext(Dispatchers.IO) { repository.buildReport(spec) }
 
+    suspend fun loadInsights(today: java.time.LocalDate = java.time.LocalDate.now()): ph.jiln.attendance.data.Insights =
+        withContext(Dispatchers.IO) { repository.buildInsights(today) }
+
+    fun exportInsightsCsv(onDone: ((String) -> Unit)? = null) {
+        viewModelScope.launch {
+            runCatching { withContext(Dispatchers.IO) { repository.exportInsightsCsv() } }
+                .onSuccess { fileName ->
+                    showMessage("Pulse CSV saved: $fileName")
+                    onDone?.invoke(fileName)
+                }
+                .onFailure { error -> showMessage(error.message ?: "Pulse CSV export failed.") }
+        }
+    }
+
+    fun setWeeklyAttendanceGoal(goal: Int) {
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching { repository.settingsRepository.setWeeklyAttendanceGoal(goal) }
+        }
+    }
+
+    fun setMonthlyAttendanceGoal(goal: Int) {
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching { repository.settingsRepository.setMonthlyAttendanceGoal(goal) }
+        }
+    }
+
+    fun setRateTargetPercent(target: Int) {
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching { repository.settingsRepository.setRateTargetPercent(target) }
+        }
+    }
+
     suspend fun loadReportPresets(): List<ph.jiln.attendance.data.ReportPreset> =
         withContext(Dispatchers.IO) { repository.listReportPresets() }
 

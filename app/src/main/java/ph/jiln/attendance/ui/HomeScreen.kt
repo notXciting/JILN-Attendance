@@ -30,6 +30,7 @@ import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FileDownload
+import androidx.compose.material.icons.filled.Insights
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.PersonAdd
@@ -84,6 +85,7 @@ fun HomeScreen(
     onOpenSettings: () -> Unit = {},
     onOpenSearch: () -> Unit = {},
     onOpenCare: () -> Unit = {},
+    onOpenInsights: () -> Unit = {},
     onChooseFolder: () -> Unit = onOpenSettings
 ) {
     val members by viewModel.members.collectAsState()
@@ -148,6 +150,22 @@ fun HomeScreen(
             backupFolderName = settings.folderName,
             weeklyServiceDay = weeklyDay
         )
+    }
+
+    // Goal progress for Home (5.1): only computed when goals are set.
+    val goals = settings.goals
+    val homeGoalProgress = remember(goals, members, gatherings, attendance, weeklyDay, settings.careAbsentThreshold, today) {
+        if (!goals.isSet) emptyList() else runCatching {
+            ph.jiln.attendance.data.InsightsEngine.build(
+                today = today,
+                people = members,
+                gatherings = gatherings,
+                attendance = attendance,
+                goals = goals,
+                careSettings = CareSettings(absentThreshold = settings.careAbsentThreshold),
+                weeklyServiceDay = weeklyDay
+            ).goals
+        }.getOrDefault(emptyList())
     }
 
     var homeMonth by remember { mutableStateOf(YearMonth.now()) }
@@ -467,6 +485,50 @@ fun HomeScreen(
             )
         }
 
+        // Attendance goals (5.1), only when at least one goal is set.
+        if (homeGoalProgress.isNotEmpty()) {
+            JilnCard {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Filled.Insights, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        "Attendance goals",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.weight(1f)
+                    )
+                    TextButton(onClick = onOpenInsights) { Text("Pulse", style = MaterialTheme.typography.labelLarge) }
+                }
+                for (goal in homeGoalProgress) {
+                    Spacer(Modifier.height(6.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            goal.label,
+                            style = MaterialTheme.typography.titleSmall,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Text(
+                            "${goal.current} / ${goal.target}",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = MaterialTheme.colorScheme.primary,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                    Spacer(Modifier.height(4.dp))
+                    LinearProgressIndicator(
+                        progress = { (goal.percentOfTarget / 100f).coerceIn(0f, 1f) },
+                        modifier = Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(JilnTokens.PillPercent)),
+                        color = MaterialTheme.colorScheme.primary,
+                        trackColor = MaterialTheme.colorScheme.surfaceVariant,
+                        drawStopIndicator = {}
+                    )
+                    Spacer(Modifier.height(2.dp))
+                    Text(goal.sentence, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+        }
+
         // Month snapshot
         JilnCard {
             MonthSelector(
@@ -584,6 +646,27 @@ fun HomeScreen(
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
+            }
+            Spacer(Modifier.height(8.dp))
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(JilnTokens.Radius.lg))
+                    .clickable(onClick = onOpenInsights)
+                    .padding(vertical = 10.dp, horizontal = 8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(Icons.Filled.Insights, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
+                Spacer(Modifier.width(10.dp))
+                Column(Modifier.weight(1f)) {
+                    Text("Pulse", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
+                    Text(
+                        "Trends, engagement and newcomers at a glance",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Icon(Icons.Filled.ChevronRight, contentDescription = "Open Pulse", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(22.dp))
             }
         }
 

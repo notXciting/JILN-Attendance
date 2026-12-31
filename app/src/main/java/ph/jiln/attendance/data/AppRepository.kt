@@ -1885,6 +1885,25 @@ class AppRepository(private val context: Context) {
     }
 
     /**
+     * The Insights / Pulse page numbers (5.1): deterministic, local and built
+     * from the same people, gatherings and attendance as the reports.
+     */
+    suspend fun buildInsights(today: LocalDate = LocalDate.now()): Insights {
+        val current = settingsRepository.settings.first()
+        return InsightsEngine.build(
+            today = today,
+            people = database.personDao().getAllOnce(),
+            gatherings = database.gatheringDao().getAllOnce(),
+            attendance = database.attendanceDao().getAllOnce(),
+            tasks = database.followUpTaskDao().getAllOnce(),
+            contacts = database.contactLogDao().getAllOnce(),
+            goals = current.goals,
+            careSettings = CareSettings(absentThreshold = current.careAbsentThreshold),
+            weeklyServiceDay = current.weeklyServiceDay
+        )
+    }
+
+    /**
      * Attendance 2.0 extras for the classic reports: who was excused on each
      * date and how many anonymous walk-ins were counted at the door. Empty
      * when no excused rows or walk-ins exist, so old reports do not change.
@@ -2061,6 +2080,21 @@ class AppRepository(private val context: Context) {
         val file = File(dir, resolvedSpec.fileName(format))
         file.writeBytes(bytes)
         return file
+    }
+
+    /** Pulse (5.1) CSV: aggregate numbers to the Exports subfolder of the chosen folder. */
+    suspend fun exportInsightsCsv(today: LocalDate = LocalDate.now()): String {
+        val current = settingsRepository.settings.first()
+        val folderUri = current.folderUriString
+            ?: throw BackupException("No export folder selected yet. Choose a folder in Settings.")
+        val tree = FolderAccess.tree(context, folderUri)
+            ?: throw BackupException("The selected folder is no longer available. Please choose it again in Settings.")
+        val insights = buildInsights(today)
+        val exportsDir = FolderAccess.childDirectory(context, tree, BackupManager.EXPORTS_DIR)
+        val fileName = "JILN_Pulse_$today.csv"
+        val uri = FolderAccess.createOrReplaceFile(context, exportsDir, "text/csv", fileName)
+        FolderAccess.writeBytes(context, uri, InsightsEngine.csv(insights).toByteArray(Charsets.UTF_8))
+        return fileName
     }
 
     // ---------- QR cards / stickers ----------

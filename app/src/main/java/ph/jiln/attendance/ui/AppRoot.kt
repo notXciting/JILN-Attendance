@@ -101,6 +101,7 @@ sealed interface Route {
     data object Search : Route
     data class Help(val topicId: String? = null) : Route
     data object CareQueue : Route
+    data object Insights : Route
     data object Trash : Route
 }
 
@@ -360,6 +361,7 @@ fun AppRoot(
                                                 push(Route.Search)
                                             },
                                             onOpenCare = { push(Route.CareQueue) },
+                                            onOpenInsights = { push(Route.Insights) },
                                             onChooseFolder = chooseFolder
                                         )
                                         Tab.MEMBERS -> MembersScreen(
@@ -394,7 +396,8 @@ fun AppRoot(
                                             onOpenReport = { kind ->
                                                 push(Route.ReportSetup(kind, viewModel.initialReportState(kind)))
                                             },
-                                            onOpenQrPreview = { spec -> push(Route.QrCardsPreview(spec)) }
+                                            onOpenQrPreview = { spec -> push(Route.QrCardsPreview(spec)) },
+                                            onOpenPulse = { push(Route.Insights) }
                                         )
                                         Tab.SETTINGS -> SettingsScreen(
                                             viewModel = viewModel,
@@ -605,6 +608,13 @@ fun AppRoot(
                             viewModel = viewModel,
                             onBack = { pop() },
                             onOpenMember = { push(Route.MemberDetail(it)) }
+                        )
+                        is Route.Insights -> InsightsScreen(
+                            viewModel = viewModel,
+                            onBack = { pop() },
+                            onOpenMember = { push(Route.MemberDetail(it)) },
+                            onOpenCare = { push(Route.CareQueue) },
+                            onOpenSettings = { goTab(Tab.SETTINGS) }
                         )
                     }
                 }

@@ -120,6 +120,10 @@ fun SettingsScreen(
     var renameText by remember { mutableStateOf("") }
     var renameError by remember { mutableStateOf<String?>(null) }
     var showWeeklyDay by remember { mutableStateOf(false) }
+    var showGoals by remember { mutableStateOf(false) }
+    var weeklyGoalText by remember { mutableStateOf("") }
+    var monthlyGoalText by remember { mutableStateOf("") }
+    var rateGoalText by remember { mutableStateOf("") }
     var showReissueCards by remember { mutableStateOf(false) }
     var showAppLockSetup by remember { mutableStateOf(false) }
     var showAppLockDisable by remember { mutableStateOf(false) }
@@ -194,6 +198,22 @@ fun SettingsScreen(
                 title = "Weekly service day",
                 subtitle = "${DateUtils.dayName(settings.weeklyServiceDay)} · Home, calendar and weekly reports follow this day",
                 onClick = { showWeeklyDay = true }
+            )
+            SettingsRowDivider()
+            SettingsRow(
+                icon = Icons.Filled.Favorite,
+                title = "Attendance goals",
+                subtitle = listOfNotNull(
+                    settings.weeklyAttendanceGoal.takeIf { it > 0 }?.let { "$it per service" },
+                    settings.monthlyAttendanceGoal.takeIf { it > 0 }?.let { "$it per month" },
+                    settings.rateTargetPercent.takeIf { it > 0 }?.let { "$it% rate target" }
+                ).joinToString(" · ").ifBlank { "Not set · weekly, monthly and rate targets" },
+                onClick = {
+                    weeklyGoalText = settings.weeklyAttendanceGoal.takeIf { it > 0 }?.toString().orEmpty()
+                    monthlyGoalText = settings.monthlyAttendanceGoal.takeIf { it > 0 }?.toString().orEmpty()
+                    rateGoalText = settings.rateTargetPercent.takeIf { it > 0 }?.toString().orEmpty()
+                    showGoals = true
+                }
             )
             SettingsRowDivider()
             SettingsRow(
@@ -723,6 +743,56 @@ fun SettingsScreen(
             },
             confirmButton = {
                 TextButton(onClick = { showWeeklyDay = false }) { Text("Done", fontWeight = FontWeight.Bold) }
+            }
+        )
+    }
+
+    if (showGoals) {
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { showGoals = false },
+            title = { Text("Attendance goals", color = MaterialTheme.colorScheme.primary) },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    Text(
+                        "Optional targets. Leave blank or 0 for none. Progress shows on Home and Pulse.",
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    OutlinedTextField(
+                        value = weeklyGoalText,
+                        onValueChange = { weeklyGoalText = it.filter { c -> c.isDigit() }.take(5) },
+                        label = { Text("Weekly goal — present per service") },
+                        singleLine = true,
+                        shape = RoundedCornerShape(14.dp)
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedTextField(
+                        value = monthlyGoalText,
+                        onValueChange = { monthlyGoalText = it.filter { c -> c.isDigit() }.take(5) },
+                        label = { Text("Monthly goal — total attendances") },
+                        singleLine = true,
+                        shape = RoundedCornerShape(14.dp)
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedTextField(
+                        value = rateGoalText,
+                        onValueChange = { rateGoalText = it.filter { c -> c.isDigit() }.take(3) },
+                        label = { Text("Attendance rate target (%)") },
+                        singleLine = true,
+                        shape = RoundedCornerShape(14.dp)
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    viewModel.setWeeklyAttendanceGoal(weeklyGoalText.toIntOrNull() ?: 0)
+                    viewModel.setMonthlyAttendanceGoal(monthlyGoalText.toIntOrNull() ?: 0)
+                    viewModel.setRateTargetPercent((rateGoalText.toIntOrNull() ?: 0).coerceIn(0, 100))
+                    showGoals = false
+                }) { Text("Save", fontWeight = FontWeight.Bold) }
+            },
+            dismissButton = {
+                TextButton(onClick = { showGoals = false }) { Text("Cancel") }
             }
         )
     }
