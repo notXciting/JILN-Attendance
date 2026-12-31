@@ -4,6 +4,7 @@ import ph.jiln.attendance.data.DateUtils
 import ph.jiln.attendance.data.Location
 import ph.jiln.attendance.data.Profile
 import ph.jiln.attendance.data.SyncIds
+import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.YearMonth
 
@@ -72,6 +73,8 @@ data class ReportSpec(
     val kind: ReportKind,
     val month: YearMonth = YearMonth.now(),
     val sunday: LocalDate? = null,
+    /** Weekday of the weekly service; weekly rows and averages follow it. */
+    val weeklyServiceDay: DayOfWeek = DayOfWeek.SUNDAY,
     val asOf: LocalDate = LocalDate.now(),
     val monthsBack: Int = 6,
     val absentThreshold: Int = 3,
@@ -156,9 +159,13 @@ data class ReportSetupState(
     val includeGlossary: Boolean = false,
     val presetName: String? = null
 ) {
-    /** Sunday in effect for [month]: the picked one, else that month's default. */
-    val effectiveSunday: LocalDate?
-        get() = sunday?.takeIf { YearMonth.from(it) == month } ?: DateUtils.defaultSunday(month)
+    /**
+     * Weekly service date in effect for [month]: the picked one when it falls
+     * in the month on [day], else that month's default for [day].
+     */
+    fun effectiveWeeklyDay(day: DayOfWeek = DayOfWeek.SUNDAY): LocalDate? =
+        sunday?.takeIf { YearMonth.from(it) == month && it.dayOfWeek == day }
+            ?: DateUtils.defaultWeeklyDay(month, day)
 }
 
 enum class CellAlign { LEFT, CENTER, RIGHT }

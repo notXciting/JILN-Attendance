@@ -51,6 +51,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
@@ -118,6 +119,7 @@ fun SettingsScreen(
     var showRename by remember { mutableStateOf(false) }
     var renameText by remember { mutableStateOf("") }
     var renameError by remember { mutableStateOf<String?>(null) }
+    var showWeeklyDay by remember { mutableStateOf(false) }
     var showReissueCards by remember { mutableStateOf(false) }
     var showAppLockSetup by remember { mutableStateOf(false) }
     var showAppLockDisable by remember { mutableStateOf(false) }
@@ -189,8 +191,15 @@ fun SettingsScreen(
             SettingsRowDivider()
             SettingsRow(
                 icon = Icons.Filled.CalendarMonth,
+                title = "Weekly service day",
+                subtitle = "${DateUtils.dayName(settings.weeklyServiceDay)} · Home, calendar and weekly reports follow this day",
+                onClick = { showWeeklyDay = true }
+            )
+            SettingsRowDivider()
+            SettingsRow(
+                icon = Icons.Filled.CalendarMonth,
                 title = "Gathering types",
-                subtitle = "${gatheringTypes.size} type${if (gatheringTypes.size == 1) "" else "s"} · Sunday services, events",
+                subtitle = "${gatheringTypes.size} type${if (gatheringTypes.size == 1) "" else "s"} · Weekly services, events",
                 onClick = onOpenGatheringTypes
             )
             SettingsRowDivider()
@@ -571,14 +580,10 @@ fun SettingsScreen(
             Spacer(Modifier.height(6.dp))
             InfoRow("Members", "${members.size} total · $activeCount active · ${members.size - activeCount} archived")
             InfoRow("Attendance records", attendance.size.toString())
-            InfoRow("Sundays covered", distinctSundays.toString())
+            InfoRow("Services covered", distinctSundays.toString())
             InfoRow("Current month", DateUtils.formatMonthYear(YearMonth.now()))
-            val nextSunday = run {
-                var d = java.time.LocalDate.now()
-                while (d.dayOfWeek != java.time.DayOfWeek.SUNDAY) d = d.plusDays(1)
-                d
-            }
-            InfoRow("Next Sunday", DateUtils.formatDisplay(nextSunday))
+            val nextServiceDay = DateUtils.nextWeeklyDay(java.time.LocalDate.now(), settings.weeklyServiceDay)
+            InfoRow("Next ${DateUtils.dayName(settings.weeklyServiceDay)}", DateUtils.formatDisplay(nextServiceDay))
         }
         JilnCard {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -672,6 +677,52 @@ fun SettingsScreen(
             },
             dismissButton = {
                 TextButton(onClick = { showRename = false }) { Text("Cancel") }
+            }
+        )
+    }
+
+    if (showWeeklyDay) {
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { showWeeklyDay = false },
+            title = { Text("Weekly service day", color = MaterialTheme.colorScheme.primary) },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    Text(
+                        "The day your main weekly service is held. Home, the attendance calendar, the weekly sheet and the weekly reports follow this day. Other gatherings (prayer meeting, events) stay extras.",
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    for (day in java.time.DayOfWeek.values()) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .clickable {
+                                    showWeeklyDay = false
+                                    viewModel.setWeeklyServiceDay(day)
+                                }
+                                .padding(vertical = 4.dp, horizontal = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            RadioButton(
+                                selected = settings.weeklyServiceDay == day,
+                                onClick = {
+                                    showWeeklyDay = false
+                                    viewModel.setWeeklyServiceDay(day)
+                                }
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                DateUtils.dayName(day),
+                                style = MaterialTheme.typography.bodyLarge,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showWeeklyDay = false }) { Text("Done", fontWeight = FontWeight.Bold) }
             }
         )
     }

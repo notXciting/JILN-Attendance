@@ -5,6 +5,7 @@ import ph.jiln.attendance.data.LegacyAttendance
 import ph.jiln.attendance.data.Person
 import ph.jiln.attendance.data.Profile
 import ph.jiln.attendance.data.SyncIds
+import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.YearMonth
 import java.time.ZoneId
@@ -103,6 +104,38 @@ object ReportBuilder {
     /** Location scope words for this spec (resolved by UI/repository; defaults otherwise). */
     internal fun locationLabel(spec: ReportSpec): String =
         spec.locationLabel ?: "Location"
+
+    /**
+     * Day wording for weekly reports. With the default Sunday service the text
+     * reads exactly as before ("Sunday by Sunday", "Avg per Sunday", "recorded
+     * Sundays"); with another weekly service day it names that day and uses
+     * "service" where a bare weekday would be wrong.
+     */
+    internal data class WeekWording(
+        val name: String,
+        val plural: String,
+        val per: String,
+        val by: String,
+        val recorded: String,
+        val recordedPlural: String,
+        val perRecorded: String
+    )
+
+    internal fun wording(spec: ReportSpec): WeekWording {
+        if (spec.weeklyServiceDay == DayOfWeek.SUNDAY) {
+            return WeekWording(
+                name = "Sunday", plural = "Sundays", per = "per Sunday",
+                by = "Sunday by Sunday", recorded = "recorded Sunday",
+                recordedPlural = "recorded Sundays", perRecorded = "per recorded Sunday"
+            )
+        }
+        val name = DateUtils.dayName(spec.weeklyServiceDay)
+        return WeekWording(
+            name = name, plural = "${name}s", per = "per service",
+            by = "Week by week", recorded = "recorded service",
+            recordedPlural = "recorded services", perRecorded = "per recorded service"
+        )
+    }
 
     /** Non-guest members: this phone serves one location, so no location filter is needed. */
     private fun scopedMembers(members: List<Person>): List<Person> =
@@ -212,8 +245,9 @@ object ReportBuilder {
         extras: ReportExtras = ReportExtras()
     ): ReportDocument {
         val month = spec.month
+        val w = wording(spec)
         val (_, monthEnd) = DateUtils.monthRange(month)
-        val sundays = DateUtils.sundaysOf(month)
+        val sundays = DateUtils.weeklyDaysOf(month, spec.weeklyServiceDay)
         val firstDays = firstAttendanceDays(attendance)
         val scoped = scopedMembers(members)
         val memberById = members.associateBy { it.uuid }
@@ -298,7 +332,7 @@ object ReportBuilder {
         val alsoPresent = alsoPresentText(guests = presentPeople.count { it.isGuest })
 
         val sundayHeaders = buildList {
-            add("Sunday")
+            add(w.name)
             add("Present")
             add("Absent")
             if (monthHasExcused) add("Excused")
@@ -325,8 +359,8 @@ object ReportBuilder {
                             add(Kpi("Active members", activeAtEnd.size.toString()))
                             add(Kpi("Unique attendees", uniqueAttendees.toString()))
                             add(Kpi("Total attendances", totalMarks.toString()))
-                            add(Kpi("Avg per Sunday", oneDecimal(avgPerSunday)))
-                            add(Kpi("Sundays recorded", "$takenSundays of ${sundays.size}"))
+                            add(Kpi("Avg ${w.per}", oneDecimal(avgPerSunday)))
+                            add(Kpi("${w.plural} recorded", "$takenSundays of ${sundays.size}"))
                             if (monthHasExcused) add(Kpi("Excused", monthExcusedCount.toString()))
                             add(Kpi("Attendance rate", percent(ratePresent, rateBase)))
                             if (monthWalkIns > 0) add(Kpi("Walk-ins", monthWalkIns.toString()))
@@ -335,7 +369,7 @@ object ReportBuilder {
                 )
                 add(
                     TableSection(
-                        title = "Sunday by Sunday",
+                        title = w.by,
                         headers = sundayHeaders,
                         rows = sundayRows,
                         columnWeights = sundayWeights,
@@ -344,7 +378,7 @@ object ReportBuilder {
                 )
                 add(
                     ChartSection(
-                        title = "Present per Sunday",
+                        title = "Present ${w.per}",
                         labels = sundays.map { DateUtils.formatSheetWeekShort(it) },
                         // Unrecorded Sundays have no bar (NaN); recorded ones
                         // plot their present count.
@@ -369,25 +403,25 @@ object ReportBuilder {
                 alsoPresent?.let { add(ParagraphSection(it)) }
             },
             footnotes = buildList {
-                add("Averages divide by Sundays with attendance recorded ($takenSundays of ${sundays.size}).")
-                add("Active members are counted as of ${DateUtils.formatShort(monthEnd)}; the rate uses each recorded Sunday's own active members.")
+                add("Averages divide by ${w.plural} with attendance recorded ($takenSundays of ${sundays.size}).")
+                add("Active members are counted as of ${DateUtils.formatShort(monthEnd)}; the rate uses each ${w.recorded}'s own active members.")
                 if (monthHasExcused) add("Excused members are not counted as present or absent and are left out of the attendance rate.")
                 if (monthWalkIns > 0) add("Walk-ins are counted at the door without a person record and are not part of Present, Absent or the rate.")
             },
             glossary = buildList {
                 add(GlossaryEntry("Active members", "Non-guest members active as of the end of this month: created on or before month end (or already attending by then) and not archived before it. In the By profile table, age-band rows count the primary profile only; FT/VISIT rows count that check anywhere, so rows can overlap."))
-                add(GlossaryEntry("Unique attendees", "How many different members of this location were marked present at least once this month. Attending every Sunday still counts as one person here. In the By profile table, Attended counts the different people of that profile."))
-                add(GlossaryEntry("Total attendances", "Every time someone was marked present this month, counted per Sunday: one person attending 4 Sundays counts 4 times. In the By profile table, Attendances counts the times for that profile."))
-                add(GlossaryEntry("Avg per Sunday", "Total attendances divided by the Sundays that have attendance recorded. Sundays with no one marked are left out entirely."))
-                add(GlossaryEntry("Sundays recorded", "Sundays in this month with at least one time someone was marked present at this location, out of all Sundays in the month."))
-                add(GlossaryEntry("Attendance rate", "Present divided by Active members, using the same members on the same recorded Sundays. Never more than 100%."))
-                add(GlossaryEntry("Present", "Members of this location marked present on that Sunday. “No record” means no attendance was taken that day (it is not counted as absences); “Upcoming” means the Sunday is still in the future."))
-                add(GlossaryEntry("Absent", "Members of this location active that Sunday who were not marked present. Only Sundays with attendance recorded have absences; “No record” and “Upcoming” days show “—” instead."))
-                add(GlossaryEntry("First-timers / Visitors", "People marked present that Sunday whose profile carries the FT (First Timer) or VISIT (Visitor) check, in either profile position."))
+                add(GlossaryEntry("Unique attendees", "How many different members of this location were marked present at least once this month. Attending every ${w.name} still counts as one person here. In the By profile table, Attended counts the different people of that profile."))
+                add(GlossaryEntry("Total attendances", "Every time someone was marked present this month, counted ${w.per}: one person attending 4 ${w.plural} counts 4 times. In the By profile table, Attendances counts the times for that profile."))
+                add(GlossaryEntry("Avg ${w.per}", "Total attendances divided by the ${w.plural} that have attendance recorded. ${w.plural} with no one marked are left out entirely."))
+                add(GlossaryEntry("${w.plural} recorded", "${w.plural} in this month with at least one time someone was marked present at this location, out of all ${w.plural} in the month."))
+                add(GlossaryEntry("Attendance rate", "Present divided by Active members, using the same members on the same ${w.recordedPlural}. Never more than 100%."))
+                add(GlossaryEntry("Present", "Members of this location marked present on that ${w.name}. “No record” means no attendance was taken that day (it is not counted as absences); “Upcoming” means the ${w.name} is still in the future."))
+                add(GlossaryEntry("Absent", "Members of this location active that ${w.name} who were not marked present. Only ${w.plural} with attendance recorded have absences; “No record” and “Upcoming” days show “—” instead."))
+                add(GlossaryEntry("First-timers / Visitors", "People marked present that ${w.name} whose profile carries the FT (First Timer) or VISIT (Visitor) check, in either profile position."))
                 add(GlossaryEntry("Share", "This profile's attendances as a percentage of the month's total attendances."))
                 add(GlossaryEntry("Profile", "The member profile group: M, W, YA, KKB, KIDS by age band, plus FT (First Timer) and VISIT (Visitor) guest checks."))
-                if (monthHasExcused) add(GlossaryEntry("Excused", "Active members who told the church in advance they could not come that Sunday. Shown in their own column and never counted as present or absent; they are left out of the rate base (Present divided by active members minus excused)."))
-                if (monthWalkIns > 0) add(GlossaryEntry("Walk-ins", "Anonymous visitors and children counted at the door on recorded Sundays without a person record. Shown as their own number; not part of Present, Absent or the rate."))
+                if (monthHasExcused) add(GlossaryEntry("Excused", "Active members who told the church in advance they could not come that ${w.name}. Shown in their own column and never counted as present or absent; they are left out of the rate base (Present divided by active members minus excused)."))
+                if (monthWalkIns > 0) add(GlossaryEntry("Walk-ins", "Anonymous visitors and children counted at the door on ${w.recordedPlural} without a person record. Shown as their own number; not part of Present, Absent or the rate."))
             },
             includeGlossary = spec.includeGlossary,
             locationLabel = locationLabel(spec)
@@ -403,7 +437,8 @@ object ReportBuilder {
         generatedAtMillis: Long,
         extras: ReportExtras = ReportExtras()
     ): ReportDocument {
-        val sunday = spec.sunday ?: DateUtils.defaultSunday(spec.month) ?: spec.asOf
+        val w = wording(spec)
+        val sunday = spec.sunday ?: DateUtils.defaultWeeklyDay(spec.month, spec.weeklyServiceDay) ?: spec.asOf
         val firstDays = firstAttendanceDays(attendance)
         val scoped = scopedMembers(members)
         val active = activeOn(scoped, sunday, firstDays)
@@ -481,7 +516,8 @@ object ReportBuilder {
 
         return ReportDocument(
             kind = spec.kind,
-            title = ReportKind.SUNDAY_SERVICE.title,
+            title = if (spec.weeklyServiceDay == DayOfWeek.SUNDAY) ReportKind.SUNDAY_SERVICE.title
+            else "${w.name} Service Report",
             subtitle = "${DateUtils.formatDisplay(sunday)} · Location: ${locationLabel(spec)}",
             generatedAtMillis = generatedAtMillis,
             sections = buildList {
@@ -548,20 +584,20 @@ object ReportBuilder {
                 if (walkIns > 0) add(ParagraphSection("Walk-ins counted at the door (no person record): $walkIns. Not included in Present, Absent or the rate."))
             },
             footnotes = buildList {
-                add("Active members are those created on or before this Sunday and not archived before it; a member with attendance recorded before their creation date (e.g. after a restore) counts from their first attended Sunday.")
+                add("Active members are those created on or before this ${w.name} and not archived before it; a member with attendance recorded before their creation date (e.g. after a restore) counts from their first attended ${w.name}.")
                 if (scope.excused.isNotEmpty()) add("Excused members are not counted as present or absent and are left out of the attendance rate.")
                 if (walkIns > 0) add("Walk-ins are anonymous visitors and children counted at the door without a person record.")
             },
             glossary = buildList {
-                add(GlossaryEntry("Active members", "Non-guest members active on this Sunday: created on or before it (or already attending by then) and not archived before it. In the profile table, age-band rows use the primary profile only; FT/VISIT rows count that check anywhere, so rows can overlap."))
-                add(GlossaryEntry("Present", "Active members of this location marked present this Sunday; Guests are listed separately and never counted here."))
-                add(GlossaryEntry("Absent", "Active members of this location who were not marked present this Sunday — the follow-up list at the bottom."))
+                add(GlossaryEntry("Active members", "Non-guest members active on this ${w.name}: created on or before it (or already attending by then) and not archived before it. In the profile table, age-band rows use the primary profile only; FT/VISIT rows count that check anywhere, so rows can overlap."))
+                add(GlossaryEntry("Present", "Active members of this location marked present this ${w.name}; Guests are listed separately and never counted here."))
+                add(GlossaryEntry("Absent", "Active members of this location who were not marked present this ${w.name} — the follow-up list at the bottom."))
                 add(GlossaryEntry("Attendance rate", "Present divided by Active members, for each row. Never more than 100%."))
-                add(GlossaryEntry("First-timers present", "People marked present this Sunday carrying the FT (First Timer) check, including Guests."))
-                add(GlossaryEntry("Visitors present", "People marked present this Sunday carrying the VISIT (Visitor) check, including Guests."))
+                add(GlossaryEntry("First-timers present", "People marked present this ${w.name} carrying the FT (First Timer) check, including Guests."))
+                add(GlossaryEntry("Visitors present", "People marked present this ${w.name} carrying the VISIT (Visitor) check, including Guests."))
                 add(GlossaryEntry("Last attended", "The most recent gathering before this one that the member was marked present; “Never” if there is none."))
                 add(GlossaryEntry("Cellphone", "The member's phone number on file, shown for follow-up calls; “—” means none recorded."))
-                if (scope.excused.isNotEmpty()) add(GlossaryEntry("Excused", "Active members who told the church in advance they could not come this Sunday. Neither present nor absent, and left out of the rate base (Present divided by active members minus excused)."))
+                if (scope.excused.isNotEmpty()) add(GlossaryEntry("Excused", "Active members who told the church in advance they could not come this ${w.name}. Neither present nor absent, and left out of the rate base (Present divided by active members minus excused)."))
                 if (walkIns > 0) add(GlossaryEntry("Walk-ins", "Anonymous visitors and children counted at the door without a person record. Shown as their own number; not part of Present, Absent or the rate."))
             },
             includeGlossary = spec.includeGlossary,
@@ -658,6 +694,7 @@ object ReportBuilder {
         attendance: List<LegacyAttendance>,
         generatedAtMillis: Long
     ): ReportDocument {
+        val w = wording(spec)
         val months = (0 until spec.monthsBack.coerceAtLeast(1))
             .map { spec.month.minusMonths(it.toLong()) }
             .reversed()
@@ -675,7 +712,7 @@ object ReportBuilder {
                 YearMonth.from(DateUtils.fromEpochDay(it.dateEpochDay)) == month &&
                     it.personUuid in scopedIds
             }
-            val recordedSundays = DateUtils.sundaysOf(month).filter { hasMarksOn(attendance, it) }
+            val recordedSundays = DateUtils.weeklyDaysOf(month, spec.weeklyServiceDay).filter { hasMarksOn(attendance, it) }
             var presentSum = 0
             var rateBaseSum = 0
             for (sunday in recordedSundays) {
@@ -720,7 +757,7 @@ object ReportBuilder {
                     )
                 ),
                 ChartSection(
-                    title = "Average attendance per Sunday",
+                    title = "Average attendance ${w.per}",
                     labels = stats.map {
                         it.month.format(java.time.format.DateTimeFormatter.ofPattern("MMM yy"))
                     },
@@ -729,7 +766,7 @@ object ReportBuilder {
                 ),
                 TableSection(
                     title = "Month by month",
-                    headers = listOf("Month", "Sundays", "Attendance", "Avg / Sunday", "Unique people", "Attendance rate"),
+                    headers = listOf("Month", w.plural, "Attendance", "Avg / ${w.name}", "Unique people", "Attendance rate"),
                     rows = stats.map { s ->
                         listOf(
                             DateUtils.formatMonthYear(s.month),
@@ -748,18 +785,18 @@ object ReportBuilder {
                 )
             ),
             footnotes = listOf(
-                "Months with no recorded Sunday show “—” for the average and have no bar in the chart."
+                "Months with no ${w.recorded} show “—” for the average and have no bar in the chart."
             ),
             glossary = listOf(
                 GlossaryEntry("Months covered", "How many months this trends report spans."),
-                GlossaryEntry("Latest month avg", "Average attendance per recorded Sunday in the most recent month of the range; “—” when that month has no recorded Sunday."),
-                GlossaryEntry("Best month", "The month with the highest average attendance per recorded Sunday, with that average. Shows “—” until at least two months have attendance recorded."),
-                GlossaryEntry("Lowest recorded month", "The month with the lowest average among months that have at least one recorded Sunday, with that average. Shows “—” until at least two months have attendance recorded."),
-                GlossaryEntry("Sundays", "Sundays in that month with at least one time someone was marked present at this location. Averages ignore Sundays with no record."),
-                GlossaryEntry("Attendance", "Every time someone was marked present that month by this location's members, counted per Sunday: one person attending 4 Sundays counts 4 times."),
-                GlossaryEntry("Avg / Sunday", "That month's attendance divided by its recorded Sundays; “—” when no Sunday was recorded."),
+                GlossaryEntry("Latest month avg", "Average attendance ${w.perRecorded} in the most recent month of the range; “—” when that month has no ${w.recorded}."),
+                GlossaryEntry("Best month", "The month with the highest average attendance ${w.perRecorded}, with that average. Shows “—” until at least two months have attendance recorded."),
+                GlossaryEntry("Lowest recorded month", "The month with the lowest average among months that have at least one ${w.recorded}, with that average. Shows “—” until at least two months have attendance recorded."),
+                GlossaryEntry("${w.plural}", "${w.plural} in that month with at least one time someone was marked present at this location. Averages ignore ${w.plural} with no record."),
+                GlossaryEntry("Attendance", "Every time someone was marked present that month by this location's members, counted ${w.per}: one person attending 4 ${w.plural} counts 4 times."),
+                GlossaryEntry("Avg / ${w.name}", "That month's attendance divided by its ${w.recordedPlural}; “—” when no ${w.recorded} was recorded."),
                 GlossaryEntry("Unique people", "How many different members of this location were marked at least once that month."),
-                GlossaryEntry("Attendance rate", "Present divided by Active members, from the same members on the same recorded Sundays. Never more than 100%.")
+                GlossaryEntry("Attendance rate", "Present divided by Active members, from the same members on the same ${w.recordedPlural}. Never more than 100%.")
             ),
             includeGlossary = spec.includeGlossary,
             locationLabel = locationLabel(spec)
@@ -774,6 +811,7 @@ object ReportBuilder {
         attendance: List<LegacyAttendance>,
         generatedAtMillis: Long
     ): ReportDocument {
+        val w = wording(spec)
         val asOf = spec.sunday ?: spec.asOf
         // Attendance ends a streak and counts as "last attended".
         val recordedSundays = attendance
@@ -821,12 +859,12 @@ object ReportBuilder {
         return ReportDocument(
             kind = spec.kind,
             title = ReportKind.FOLLOW_UP.title,
-            subtitle = "Absent for at least ${spec.absentThreshold} recorded Sundays in a row · As of ${DateUtils.formatDisplay(asOf)} · Location: ${locationLabel(spec)}",
+            subtitle = "Absent for at least ${spec.absentThreshold} ${w.recordedPlural} in a row · As of ${DateUtils.formatDisplay(asOf)} · Location: ${locationLabel(spec)}",
             generatedAtMillis = generatedAtMillis,
             sections = listOf(
                 KpiSection(
                     listOf(
-                        Kpi("Recorded Sundays considered", recordedSundays.size.toString()),
+                        Kpi("Recorded ${w.plural} considered", recordedSundays.size.toString()),
                         Kpi("Members flagged", if (enoughRecords) flagged.size.toString() else "0"),
                         Kpi("Absence threshold", "${spec.absentThreshold} in a row"),
                         Kpi("As of", DateUtils.formatShort(asOf))
@@ -835,11 +873,11 @@ object ReportBuilder {
                 if (!enoughRecords) {
                     ParagraphSection(
                         "Not enough records yet (${recordedSundays.size} of ${spec.absentThreshold.coerceAtLeast(1)}) — " +
-                            "only ${recordedSundays.size} recorded Sunday${if (recordedSundays.size == 1) "" else "s"} so far, " +
+                            "only ${recordedSundays.size} ${if (recordedSundays.size == 1) w.recorded else w.recordedPlural} so far, " +
                             "and ${spec.absentThreshold.coerceAtLeast(1)} in a row are needed to flag a member."
                     )
                 } else if (rows.isEmpty()) {
-                    ParagraphSection("No active member has missed ${spec.absentThreshold} recorded Sundays in a row. Praise God!")
+                    ParagraphSection("No active member has missed ${spec.absentThreshold} ${w.recordedPlural} in a row. Praise God!")
                 } else {
                     TableSection(
                         title = "Persons to follow up",
@@ -857,11 +895,11 @@ object ReportBuilder {
                 "Archived members are excluded. “Never” means the member has no attendance record on or before the as-of date."
             ),
             glossary = listOf(
-                GlossaryEntry("Recorded Sundays considered", "Sundays up to the as-of date that have at least one time someone was marked present anywhere. Only these Sundays can count as “missed”. When there are fewer recorded Sundays than the threshold, no member can be flagged yet and the report says “Not enough records yet”."),
-                GlossaryEntry("Members flagged", "Active, non-guest members whose current absence streak (below) reaches the threshold — the follow-up call list. Zero until enough Sundays are recorded."),
-                GlossaryEntry("Absence threshold", "The streak length a member must reach to be flagged: absent for this many recorded Sundays in a row."),
-                GlossaryEntry("As of", "The date this report counts up to. Sundays after it are ignored."),
-                GlossaryEntry("Missed in a row", "Consecutive recorded Sundays, counting backward from the as-of date, that the member was not marked present. Sundays before the member joined don't count, and an unrecorded Sunday is skipped rather than counted."),
+                GlossaryEntry("Recorded ${w.plural} considered", "${w.plural} up to the as-of date that have at least one time someone was marked present anywhere. Only these ${w.plural} can count as “missed”. When there are fewer ${w.recordedPlural} than the threshold, no member can be flagged yet and the report says “Not enough records yet”."),
+                GlossaryEntry("Members flagged", "Active, non-guest members whose current absence streak (below) reaches the threshold — the follow-up call list. Zero until enough ${w.plural} are recorded."),
+                GlossaryEntry("Absence threshold", "The streak length a member must reach to be flagged: absent for this many ${w.recordedPlural} in a row."),
+                GlossaryEntry("As of", "The date this report counts up to. ${w.plural} after it are ignored."),
+                GlossaryEntry("Missed in a row", "Consecutive ${w.recordedPlural}, counting backward from the as-of date, that the member was not marked present. ${w.plural} before the member joined don't count, and an un${w.recorded} is skipped rather than counted."),
                 GlossaryEntry("Last attended", "The member's most recent time marked present on or before the as-of date, or “Never” when they have none."),
                 GlossaryEntry("Cellphone", "The member's phone number on file, for follow-up calls; “—” means none recorded.")
             ),

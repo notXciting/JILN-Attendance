@@ -179,7 +179,7 @@ fun CareQueueScreen(
 
             JilnCard(padding = 12.dp) {
                 Text(
-                    "Flag members after missing this many Sundays in a row",
+                    "Flag members after missing this many services in a row",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -207,7 +207,7 @@ fun CareQueueScreen(
                         CareBucket.DONE -> "Nothing finished yet"
                     },
                     message = when (bucket) {
-                        CareBucket.OPEN -> "When someone misses several Sundays in a row, or a guest needs a welcome, they will appear here."
+                        CareBucket.OPEN -> "When someone misses several services in a row, or a guest needs a welcome, they will appear here."
                         CareBucket.SNOOZED -> "Snoozed people come back here so you can follow up later."
                         CareBucket.DONE -> "Follow-ups you log contact for, or that close by themselves, appear here with how they ended."
                     },

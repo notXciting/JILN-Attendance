@@ -827,14 +827,18 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     fun initialReportState(kind: ReportKind): ReportSetupState {
         if (kind == ReportKind.OVERALL) return ReportSetupState()
         val remembered = synchronized(reportFilters) { reportFilters[kind] } ?: return ReportSetupState()
-        return ph.jiln.attendance.data.ReportFilterMemory.withCurrentPeriod(remembered)
+        return ph.jiln.attendance.data.ReportFilterMemory.withCurrentPeriod(
+            remembered, weeklyServiceDay = currentWeeklyServiceDay()
+        )
     }
 
     /** Remembers a report page's filters; its dates are ignored and reopened on the current period. */
     fun rememberReportFilters(kind: ReportKind, state: ReportSetupState) {
         if (kind == ReportKind.OVERALL) return
         val json = synchronized(reportFilters) {
-            reportFilters[kind] = ph.jiln.attendance.data.ReportFilterMemory.withCurrentPeriod(state)
+            reportFilters[kind] = ph.jiln.attendance.data.ReportFilterMemory.withCurrentPeriod(
+                state, weeklyServiceDay = currentWeeklyServiceDay()
+            )
             ph.jiln.attendance.data.ReportFilterMemory.encodeMap(reportFilters)
         }
         viewModelScope.launch(Dispatchers.IO) {
@@ -1077,6 +1081,16 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             runCatching { repository.settingsRepository.setDoorSound(enabled) }
         }
     }
+
+    /** Changes the weekly service day (default Sunday); the weekly rhythm follows it. */
+    fun setWeeklyServiceDay(day: java.time.DayOfWeek) {
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching { repository.settingsRepository.setWeeklyServiceDay(day) }
+        }
+    }
+
+    private fun currentWeeklyServiceDay(): java.time.DayOfWeek =
+        settings.value?.weeklyServiceDay ?: java.time.DayOfWeek.SUNDAY
 
     fun setDoorHaptics(enabled: Boolean) {
         viewModelScope.launch(Dispatchers.IO) {

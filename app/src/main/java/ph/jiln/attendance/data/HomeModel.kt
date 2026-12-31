@@ -1,5 +1,6 @@
 package ph.jiln.attendance.data
 
+import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.YearMonth
 
@@ -60,7 +61,8 @@ object HomeModel {
         attendance: List<AttendanceRecord>,
         careSettings: CareSettings = CareSettings(),
         hasBackupFolder: Boolean = false,
-        backupFolderName: String? = null
+        backupFolderName: String? = null,
+        weeklyServiceDay: DayOfWeek = DayOfWeek.SUNDAY
     ): HomeSnapshot {
         val locationUuid = location?.uuid ?: SyncIds.mainChurchUuid
         val locationName = location?.name?.ifBlank { null } ?: "Location"
@@ -96,19 +98,19 @@ object HomeModel {
             val real = activeGatherings.firstOrNull { it.dateEpochDay == date.toEpochDay() && it.typeUuid == SyncIds.sundayServiceTypeUuid }
                 ?: activeGatherings.firstOrNull { it.uuid == uuid }
             val gatheringUuid = real?.uuid ?: uuid
-            val title = real?.title ?: "Sunday Service"
+            val title = real?.title ?: DateUtils.weeklyServiceTitle(date)
             return pulseFor(gatheringUuid, date.toEpochDay(), title, presentByGathering[gatheringUuid].orEmpty())
         }
 
-        // This week's Sunday: today when today is Sunday, otherwise the coming Sunday.
-        val nextSunday = generateSequence(today) { it.plusDays(1) }
-            .first { it.dayOfWeek == java.time.DayOfWeek.SUNDAY }
+        // This week's service: today when today is the weekly service day,
+        // otherwise the coming one.
+        val nextSunday = DateUtils.nextWeeklyDay(today, weeklyServiceDay)
         val thisSunday = sundayPulse(nextSunday)
 
         val todayGathering: GatheringPulse? = activeGatherings
             .firstOrNull { it.dateEpochDay == todayEpoch }
             ?.let { g -> pulseFor(g.uuid, g.dateEpochDay, g.title, presentByGathering[g.uuid].orEmpty()) }
-            ?: if (today.dayOfWeek == java.time.DayOfWeek.SUNDAY) thisSunday else null
+            ?: if (today.dayOfWeek == weeklyServiceDay) thisSunday else null
 
         // Next gathering: the earliest real gathering from today; if the next
         // real one is not this Sunday, still prefer the real schedule but never
@@ -124,7 +126,7 @@ object HomeModel {
         }
 
         val yearMonth = YearMonth.from(today)
-        val monthSundays = DateUtils.sundaysOf(yearMonth).map { sundayPulse(it) }
+        val monthSundays = DateUtils.weeklyDaysOf(yearMonth, weeklyServiceDay).map { sundayPulse(it) }
 
         val careItems = CareRules.build(today, people, gatherings, attendance, careSettings)
 
@@ -146,7 +148,7 @@ object HomeModel {
             SetupStep(
                 id = "first-attendance",
                 title = "Take attendance",
-                detail = "Mark present on a Sunday to start the record.",
+                detail = "Mark present on a service day to start the record.",
                 done = hasAttendance
             ),
             SetupStep(

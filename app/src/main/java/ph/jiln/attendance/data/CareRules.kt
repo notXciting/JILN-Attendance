@@ -20,7 +20,7 @@ data class CareItem(
     val personName: String,
     val title: String,
     val detail: String,
-    /** Date the item points at (birthday, last visit, last attended Sunday). */
+    /** Date the item points at (birthday, last visit, last attended service). */
     val anchorEpochDay: Long? = null,
     /** Larger sorts earlier within the same kind. */
     val weight: Int = 0
@@ -38,7 +38,7 @@ data class CareSettings(
     val returningWindowDays: Long = 60
 ) {
     companion object {
-        /** Default: flag a member after this many missed recorded Sundays in a row. */
+        /** Default: flag a member after this many missed recorded services in a row. */
         const val DEFAULT_ABSENT_THRESHOLD = 3
     }
 }
@@ -102,7 +102,7 @@ object CareRules {
             val weeks = if (lastAttended == null) null
             else ChronoUnit.DAYS.between(lastAttended, today) / 7
             val detail = buildString {
-                append("Missed ").append(absent).append(" recorded Sundays in a row")
+                append("Missed ").append(absent).append(" recorded services in a row")
                 if (weeks != null) append(" (last attended ").append(weeks).append(" week").append(if (weeks == 1L) "" else "s").append(" ago)")
                 append(".")
             }

@@ -209,7 +209,7 @@ class AppRepository(private val context: Context) {
             locationUuid = locationUuid,
             dateEpochDay = dateEpochDay,
             timeMinutes = null,
-            title = "Sunday Service",
+            title = DateUtils.weeklyServiceTitle(DateUtils.fromEpochDay(dateEpochDay)),
             notes = "",
             createdAt = existing?.createdAt ?: now,
             updatedAt = now,
@@ -1850,7 +1850,10 @@ class AppRepository(private val context: Context) {
     private suspend fun resolveReportSpec(spec: ReportSpec): ReportSpec {
         seedDefaultsIfNeeded()
         val name = database.locationDao().getAllOnce().firstOrNull()?.name ?: "Location"
-        return spec.copy(locationLabel = name)
+        // The weekly service day is a phone setting: every report resolves it
+        // here so presets and older callers follow it too.
+        val weeklyDay = settingsRepository.settings.first().weeklyServiceDay
+        return spec.copy(locationLabel = name, weeklyServiceDay = weeklyDay)
     }
 
     suspend fun buildReport(spec: ReportSpec): ReportDocument {

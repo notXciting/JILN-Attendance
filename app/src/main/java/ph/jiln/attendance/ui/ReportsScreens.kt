@@ -203,6 +203,9 @@ fun ReportSetupScreen(
 ) {
     val settingsOrNull by viewModel.settings.collectAsState()
     val settings = settingsOrNull ?: AppSettings()
+    val weeklyDay = settings.weeklyServiceDay
+    val weeklyDayName = DateUtils.dayName(weeklyDay)
+    val weeklyDayPlural = DateUtils.dayNamePlural(weeklyDay)
     val busy by viewModel.busy.collectAsState()
     val locations by viewModel.locations.collectAsState()
     val gatheringTypes by viewModel.gatheringTypes.collectAsState()
@@ -221,13 +224,14 @@ fun ReportSetupScreen(
     }
 
     val month = state.month
-    val sunday = state.effectiveSunday
+    val sunday = state.effectiveWeeklyDay(weeklyDay)
     val baseSpec = ReportSpec(
         kind = kind,
         month = month,
-        // Follow-up is always "as of today"; the Sunday picker is only for
-        // the Sunday Service report.
+        // Follow-up is always "as of today"; the service-day picker is only
+        // for the weekly service report.
         sunday = if (kind == ReportKind.FOLLOW_UP) null else sunday,
+        weeklyServiceDay = weeklyDay,
         monthsBack = state.monthsBack,
         absentThreshold = state.absentThreshold,
         includeArchived = state.includeArchived,
@@ -241,7 +245,7 @@ fun ReportSetupScreen(
     )
     // The repository re-resolves the label from the database before building.
     val spec = baseSpec.copy(locationLabel = locations.firstOrNull()?.name)
-    val sundays = remember(month) { DateUtils.sundaysOf(month) }
+    val sundays = remember(month, weeklyDay) { DateUtils.weeklyDaysOf(month, weeklyDay) }
 
     fun update(transform: (ReportSetupState) -> ReportSetupState) {
         onStateChange(transform(state))
@@ -272,16 +276,16 @@ fun ReportSetupScreen(
                         label = DateUtils.formatMonthYear(month),
                         onPrevious = {
                             val newMonth = month.minusMonths(1)
-                            update { it.copy(month = newMonth, sunday = DateUtils.defaultSunday(newMonth)) }
+                            update { it.copy(month = newMonth, sunday = DateUtils.defaultWeeklyDay(newMonth, weeklyDay)) }
                         },
                         onNext = {
                             val newMonth = month.plusMonths(1)
-                            update { it.copy(month = newMonth, sunday = DateUtils.defaultSunday(newMonth)) }
+                            update { it.copy(month = newMonth, sunday = DateUtils.defaultWeeklyDay(newMonth, weeklyDay)) }
                         }
                     )
                     if (kind == ReportKind.SUNDAY_SERVICE) {
                         Spacer(Modifier.height(10.dp))
-                        SectionLabel("Sunday")
+                        SectionLabel(weeklyDayName)
                         Spacer(Modifier.height(6.dp))
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -364,14 +368,14 @@ fun ReportSetupScreen(
                             FilterChip(
                                 selected = state.absentThreshold == option,
                                 onClick = { update { it.copy(absentThreshold = option) } },
-                                label = { Text("$option Sundays in a row") },
+                                label = { Text("$option $weeklyDayPlural in a row") },
                                 shape = RoundedCornerShape(12.dp)
                             )
                         }
                     }
                     Spacer(Modifier.height(8.dp))
                     Text(
-                        "Only Sundays with attendance recorded count — a Sunday nobody marked is skipped, not counted as an absence.",
+                        "Only $weeklyDayPlural with attendance recorded count — a $weeklyDayName nobody marked is skipped, not counted as an absence.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -441,11 +445,11 @@ fun ReportSetupScreen(
                                 label = DateUtils.formatMonthYear(month),
                                 onPrevious = {
                                     val newMonth = month.minusMonths(1)
-                                    update { it.copy(month = newMonth, sunday = DateUtils.defaultSunday(newMonth)) }
+                                    update { it.copy(month = newMonth, sunday = DateUtils.defaultWeeklyDay(newMonth, weeklyDay)) }
                                 },
                                 onNext = {
                                     val newMonth = month.plusMonths(1)
-                                    update { it.copy(month = newMonth, sunday = DateUtils.defaultSunday(newMonth)) }
+                                    update { it.copy(month = newMonth, sunday = DateUtils.defaultWeeklyDay(newMonth, weeklyDay)) }
                                 }
                             )
                         }

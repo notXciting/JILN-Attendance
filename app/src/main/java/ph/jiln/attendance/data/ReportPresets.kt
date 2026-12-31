@@ -5,6 +5,7 @@ import ph.jiln.attendance.report.OverallPeriod
 import ph.jiln.attendance.report.ReportFormat
 import ph.jiln.attendance.report.ReportKind
 import ph.jiln.attendance.report.ReportSetupState
+import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.YearMonth
 
@@ -72,12 +73,13 @@ object ReportFilterMemory {
     /** Keeps the filters but resets every date field to the current period. */
     fun withCurrentPeriod(
         state: ReportSetupState,
-        today: LocalDate = LocalDate.now()
+        today: LocalDate = LocalDate.now(),
+        weeklyServiceDay: DayOfWeek = DayOfWeek.SUNDAY
     ): ReportSetupState {
         val month = YearMonth.from(today)
         return state.copy(
             month = month,
-            sunday = DateUtils.defaultSunday(month, today),
+            sunday = DateUtils.defaultWeeklyDay(month, weeklyServiceDay, today),
             startDate = null,
             endDate = null,
             presetName = null

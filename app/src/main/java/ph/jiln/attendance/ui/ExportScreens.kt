@@ -174,8 +174,11 @@ fun ExportScreen(
     val selectedSunday = selection.sunday
     var lastExported by remember { mutableStateOf<String?>(null) }
 
-    val sundays = remember(month) { DateUtils.sundaysOf(month) }
-    val weekSunday = selectedSunday?.takeIf { YearMonth.from(it) == month } ?: sundays.first()
+    val weeklyDay = settings.weeklyServiceDay
+    val weeklyDayName = DateUtils.dayName(weeklyDay)
+    val sundays = remember(month, weeklyDay) { DateUtils.weeklyDaysOf(month, weeklyDay) }
+    val weekSunday = selectedSunday?.takeIf { YearMonth.from(it) == month && it.dayOfWeek == weeklyDay }
+        ?: sundays.first()
     // This phone serves one location.
     val locationUuid = locations.firstOrNull()?.uuid ?: SyncIds.mainChurchUuid
     val locationName = locations.firstOrNull()?.name
@@ -203,7 +206,7 @@ fun ExportScreen(
         onSelectionChange(
             selection.copy(
                 month = newMonth,
-                sunday = DateUtils.defaultSunday(newMonth)
+                sunday = DateUtils.defaultWeeklyDay(newMonth, settings.weeklyServiceDay)
             )
         )
     }
@@ -340,7 +343,7 @@ fun ExportScreen(
                         }
                     }
                     if (weeklyGatheringOptions.size > 1) {
-                        SectionLabel("Sunday service")
+                        SectionLabel("$weeklyDayName service")
                         Row(
                             modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -387,8 +390,8 @@ fun ExportScreen(
                     }
                 }
                 Text(
-                    if (mode == ExportMode.WEEKLY) "Lists members present on the selected Sunday."
-                    else "Lists members with at least one Sunday mark this month.",
+                    if (mode == ExportMode.WEEKLY) "Lists members present on the selected $weeklyDayName."
+                    else "Lists members with at least one $weeklyDayName mark this month.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )

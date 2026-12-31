@@ -94,7 +94,7 @@ phones.
 - **Care queue** (Settings -> Care & help -> Care queue, or the Home Care
   card): sorted follow-up suggestions built from attendance history -
   first-timers to welcome, returning guests, guests to promote after three
-  visits, members who have missed N recorded Sundays in a row (default 3,
+  visits, members who have missed N recorded services in a row (default 3,
   adjustable 2-5), and birthdays in the next week. Buckets: **Open**,
   **Snoozed**, **Done**. Each card shows the person, the reason, their phone
   number and the last contact, with **Call** / **Text** (opens the dialer or
@@ -116,6 +116,18 @@ phones.
 - **Help & guides** (Settings -> Care & help -> Help & guides): built-in,
   offline, searchable volunteer guide covering taking attendance, scanning at
   the door, adding people, follow-up, exports and backups.
+
+### Weekly service day (default Sunday)
+
+- Settings -> **Weekly service day** picks the weekday your main weekly
+  service is held (Sunday, Wednesday, Friday, ...; default Sunday, so nothing
+  changes unless you change it).
+- Home's "This Sunday" card and month pulse, the Attendance calendar, the
+  weekly sheet export, the weekly reports and the Care queue's "missed N
+  recorded services in a row" all follow that day, and label it by name
+  ("Wednesday Service", "Wednesdays recorded").
+- Other gatherings (Prayer Meeting, Tithers Night, events) stay extras with
+  their own dates; existing data needs no migration.
 
 ### Members
 

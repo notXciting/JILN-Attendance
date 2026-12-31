@@ -12,8 +12,13 @@ import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import java.time.DayOfWeek
 
 private val Context.dataStore by preferencesDataStore(name = "jiln_settings")
+
+/** Parses a stored weekday name, falling back to Sunday. */
+private fun parseDayOfWeek(name: String?): DayOfWeek =
+    runCatching { DayOfWeek.valueOf(name ?: "") }.getOrDefault(DayOfWeek.SUNDAY)
 
 data class AppSettings(
     val folderUriString: String? = null,
@@ -38,8 +43,14 @@ data class AppSettings(
     /** Care Queue items the user already handled or snoozed (survives restarts). */
     val careHandledIds: Set<String> = emptySet(),
     val careSnoozedIds: Set<String> = emptySet(),
-    /** Consecutive missed recorded Sundays before someone appears in the Care Queue. */
+    /** Consecutive missed recorded services before someone appears in the Care Queue. */
     val careAbsentThreshold: Int = CareSettings.DEFAULT_ABSENT_THRESHOLD,
+    /**
+     * Weekday of the weekly service (default Sunday). Home, the attendance
+     * calendar, weekly exports and the weekly reports all follow it; other
+     * gatherings (prayer meeting, events) stay extras.
+     */
+    val weeklyServiceDay: DayOfWeek = DayOfWeek.SUNDAY,
     /** Door scanner: success beep, vibration, and whether the torch starts on. */
     val doorSound: Boolean = true,
     val doorHaptics: Boolean = true,
@@ -87,6 +98,7 @@ class SettingsRepository(private val context: Context) {
         val CARE_HANDLED = stringSetPreferencesKey("care_handled")
         val CARE_SNOOZED = stringSetPreferencesKey("care_snoozed")
         val CARE_ABSENT_THRESHOLD = intPreferencesKey("care_absent_threshold")
+        val WEEKLY_SERVICE_DAY = stringPreferencesKey("weekly_service_day")
         val DOOR_SOUND = booleanPreferencesKey("door_sound")
         val DOOR_HAPTICS = booleanPreferencesKey("door_haptics")
         val DOOR_TORCH = booleanPreferencesKey("door_torch")
@@ -125,6 +137,7 @@ class SettingsRepository(private val context: Context) {
             careSnoozedIds = prefs[Keys.CARE_SNOOZED] ?: emptySet(),
             careAbsentThreshold = (prefs[Keys.CARE_ABSENT_THRESHOLD]
                 ?: CareSettings.DEFAULT_ABSENT_THRESHOLD).coerceIn(1, 12),
+            weeklyServiceDay = parseDayOfWeek(prefs[Keys.WEEKLY_SERVICE_DAY]),
             doorSound = prefs[Keys.DOOR_SOUND] ?: true,
             doorHaptics = prefs[Keys.DOOR_HAPTICS] ?: true,
             doorTorch = prefs[Keys.DOOR_TORCH] ?: false,
@@ -263,6 +276,11 @@ class SettingsRepository(private val context: Context) {
 
     suspend fun setDoorTorch(enabled: Boolean) {
         context.dataStore.edit { it[Keys.DOOR_TORCH] = enabled }
+    }
+
+    /** Sets the weekly service day; the weekly rhythm in the app follows it. */
+    suspend fun setWeeklyServiceDay(day: DayOfWeek) {
+        context.dataStore.edit { it[Keys.WEEKLY_SERVICE_DAY] = day.name }
     }
 
     // ---------- App lock / privacy / safe defaults (1.7) ----------

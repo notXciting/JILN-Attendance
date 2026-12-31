@@ -93,6 +93,7 @@ import ph.jiln.attendance.data.Gathering
 import ph.jiln.attendance.data.Person
 import ph.jiln.attendance.data.Profile
 import ph.jiln.attendance.data.SyncIds
+import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.YearMonth
 
@@ -121,6 +122,8 @@ fun AttendanceScreen(
     val gatherings by viewModel.gatherings.collectAsState()
     val locations by viewModel.locations.collectAsState()
     val types by viewModel.gatheringTypes.collectAsState()
+    val settingsOrNull by viewModel.settings.collectAsState()
+    val weeklyDay = settingsOrNull?.weeklyServiceDay ?: DayOfWeek.SUNDAY
 
     // This phone serves one location; every gathering belongs to it.
     val locationUuid = locations.firstOrNull()?.uuid ?: SyncIds.mainChurchUuid
@@ -138,7 +141,7 @@ fun AttendanceScreen(
         onSelectionChange(transform(selection))
     }
 
-    val sundays = remember(month) { DateUtils.sundaysOf(month) }
+    val sundays = remember(month, weeklyDay) { DateUtils.weeklyDaysOf(month, weeklyDay) }
     val sundayTypeUuids = remember(types) { types.filter { it.isSundayService }.map { it.uuid }.toSet() }
     val gatheringsInMonth = remember(gatherings, month) {
         gatherings
@@ -153,10 +156,24 @@ fun AttendanceScreen(
     fun canonicalSundayUuid(date: LocalDate): String =
         SyncIds.sundayGatheringUuid(locationUuid, date.toEpochDay())
 
-    // If there is still no selection (e.g. after app start), pick the default Sunday.
+    // If there is still no selection (e.g. after app start), pick the default service day.
     LaunchedEffect(selectedGatheringUuid, month) {
         if (selectedGatheringUuid == null) {
-            val date = selection.sunday ?: DateUtils.defaultSunday(month)
+            val date = selection.sunday ?: DateUtils.defaultWeeklyDay(month, weeklyDay)
+            updateSelection {
+                it.copy(
+                    sunday = date,
+                    gatheringUuid = date?.let { d -> SyncIds.sundayGatheringUuid(locationUuid, d.toEpochDay()) }
+                )
+            }
+        }
+    }
+
+    // Changing the weekly service day opens the nearest service of the new day.
+    LaunchedEffect(weeklyDay) {
+        val current = selection.sunday
+        if (current != null && current.dayOfWeek != weeklyDay) {
+            val date = DateUtils.defaultWeeklyDay(month, weeklyDay)
             updateSelection {
                 it.copy(
                     sunday = date,
@@ -295,7 +312,7 @@ fun AttendanceScreen(
                         label = DateUtils.formatMonthYear(month),
                         onPrevious = {
                             val newMonth = month.minusMonths(1)
-                            val date = DateUtils.defaultSunday(newMonth)
+                            val date = DateUtils.defaultWeeklyDay(newMonth, weeklyDay)
                             updateSelection {
                                 it.copy(
                                     month = newMonth,
@@ -306,7 +323,7 @@ fun AttendanceScreen(
                         },
                         onNext = {
                             val newMonth = month.plusMonths(1)
-                            val date = DateUtils.defaultSunday(newMonth)
+                            val date = DateUtils.defaultWeeklyDay(newMonth, weeklyDay)
                             updateSelection {
                                 it.copy(
                                     month = newMonth,

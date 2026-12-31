@@ -103,11 +103,10 @@ fun HomeScreen(
             else -> "Good evening"
         }
     }
-    val nextSunday = remember {
-        var d = today
-        while (d.dayOfWeek != java.time.DayOfWeek.SUNDAY) d = d.plusDays(1)
-        d
-    }
+    val weeklyDay = settings.weeklyServiceDay
+    val dayLabel = if (weeklyDay == java.time.DayOfWeek.SUNDAY) "Sunday" else DateUtils.dayName(weeklyDay)
+    val dayLabelPlural = DateUtils.dayNamePlural(weeklyDay)
+    val nextSunday = remember(today, weeklyDay) { DateUtils.nextWeeklyDay(today, weeklyDay) }
     // One location per phone: everything on Home belongs to it.
     val locationUuid = locations.firstOrNull()?.uuid ?: SyncIds.mainChurchUuid
     val homeLocationName = locations.firstOrNull()?.name ?: "Location"
@@ -136,7 +135,7 @@ fun HomeScreen(
 
     val homeSnapshot = remember(
         today, members, gatherings, attendance, locations,
-        settings.careAbsentThreshold, settings.hasFolder, settings.folderName
+        settings.careAbsentThreshold, settings.hasFolder, settings.folderName, weeklyDay
     ) {
         HomeModel.build(
             today = today,
@@ -146,12 +145,13 @@ fun HomeScreen(
             attendance = attendance,
             careSettings = CareSettings(absentThreshold = settings.careAbsentThreshold),
             hasBackupFolder = settings.hasFolder,
-            backupFolderName = settings.folderName
+            backupFolderName = settings.folderName,
+            weeklyServiceDay = weeklyDay
         )
     }
 
     var homeMonth by remember { mutableStateOf(YearMonth.now()) }
-    val monthSundays = DateUtils.sundaysOf(homeMonth)
+    val monthSundays = remember(homeMonth, weeklyDay) { DateUtils.weeklyDaysOf(homeMonth, weeklyDay) }
     val gatheringByUuid = gatherings.associateBy { it.uuid }
     val monthAttendees = attendance
         .filter { record ->
@@ -233,7 +233,7 @@ fun HomeScreen(
                 )
                 Spacer(Modifier.width(8.dp))
                 Text(
-                    text = if (nextSunday == today) "This Sunday — today" else "This Sunday",
+                    text = if (nextSunday == today) "This $dayLabel — today" else "This $dayLabel",
                     style = MaterialTheme.typography.titleMedium,
                     color = extras.onHero,
                     modifier = Modifier.weight(1f)
@@ -396,7 +396,7 @@ fun HomeScreen(
                 color = MaterialTheme.colorScheme.onSurface
             )
             Text(
-                text = "${homeSnapshot.activeMemberCount} active ${if (homeSnapshot.activeMemberCount == 1) "member" else "members"} · Sundays in ${DateUtils.formatMonthYear(YearMonth.now())}",
+                text = "${homeSnapshot.activeMemberCount} active ${if (homeSnapshot.activeMemberCount == 1) "member" else "members"} · $dayLabelPlural in ${DateUtils.formatMonthYear(YearMonth.now())}",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -580,7 +580,7 @@ fun HomeScreen(
             }
             if (monthSundays.isEmpty()) {
                 Text(
-                    "No Sundays in this month.",
+                    "No $dayLabelPlural in this month.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
