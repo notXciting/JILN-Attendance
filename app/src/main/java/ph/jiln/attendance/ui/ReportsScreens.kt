@@ -75,6 +75,7 @@ import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.automirrored.filled.Help
 import androidx.compose.material.icons.filled.People
+import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.Print
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Remove
@@ -142,6 +143,7 @@ import ph.jiln.attendance.report.ReportSetupState
 import ph.jiln.attendance.report.ReportSpec
 import ph.jiln.attendance.report.reportKindDescription
 import ph.jiln.attendance.report.reportKindTitle
+import ph.jiln.attendance.report.ReportAudience
 import ph.jiln.attendance.report.reportSetupIssue
 import ph.jiln.attendance.report.reportSetupSummary
 import java.io.FileOutputStream
@@ -317,7 +319,8 @@ fun ReportSetupScreen(
         endDate = state.endDate,
         gatheringTypeUuids = state.gatheringTypeUuids,
         includeGuests = state.includeGuests,
-        includeGlossary = state.includeGlossary
+        includeGlossary = state.includeGlossary,
+        audience = state.audience
     )
     // The repository re-resolves the label from the database before building.
     val spec = baseSpec.copy(locationLabel = locations.firstOrNull()?.name)
@@ -696,6 +699,34 @@ fun ReportSetupScreen(
                             }
                         }
                     }
+                }
+            }
+            // Audience: internal report or a public copy with personal details hidden.
+            SettingsCard {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Public copy", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
+                        Text(
+                            "Hides phone numbers, birthdays, ages and private notes, and labels the file “Public copy”.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Spacer(Modifier.width(8.dp))
+                    Switch(
+                        checked = state.audience == ReportAudience.PUBLIC,
+                        onCheckedChange = { checked ->
+                            update {
+                                it.copy(
+                                    audience = if (checked) ReportAudience.PUBLIC else ReportAudience.INTERNAL
+                                )
+                            }
+                        },
+                        colors = SwitchDefaults.colors(
+                            checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
+                            checkedTrackColor = MaterialTheme.colorScheme.primary
+                        )
+                    )
                 }
             }
             // Format
@@ -1136,6 +1167,9 @@ fun ReportPreviewScreen(
     val pageCount = painter?.pageCount() ?: 1
     val pagerState = rememberPagerState(pageCount = { pageCount })
     var showGlossary by remember { mutableStateOf(false) }
+    var showCardDialog by remember { mutableStateOf(false) }
+    val settingsOrNull by viewModel.settings.collectAsState()
+    val settings = settingsOrNull ?: AppSettings()
     val currentDocument = document
 
     DocumentPreviewScaffold(
@@ -1147,6 +1181,13 @@ fun ReportPreviewScreen(
         pageHeight = painter?.pageHeight ?: ReportPainter.PAGE_HEIGHT,
         showLoading = painter == null || currentDocument == null,
         topActions = {
+            IconButton(onClick = { showCardDialog = true }, enabled = currentDocument != null) {
+                Icon(
+                    Icons.Filled.Image,
+                    contentDescription = "Share summary card",
+                    tint = if (currentDocument != null) Color.White else JilnColors.ChromeDisabled
+                )
+            }
             IconButton(
                 onClick = {
                     if (currentDocument != null) {
@@ -1252,6 +1293,25 @@ fun ReportPreviewScreen(
 
     if (showGlossary && currentDocument != null) {
         ReportGlossaryDialog(document = currentDocument, onDismiss = { showGlossary = false })
+    }
+    if (showCardDialog && currentDocument != null) {
+        ShareCardPrivacyDialog(
+            initialAllowNames = settings.shareCardAllowNames,
+            onDismiss = { showCardDialog = false },
+            onShare = { allow ->
+                showCardDialog = false
+                viewModel.setShareCardAllowNames(allow)
+                viewModel.prepareReportCardShare(spec, allow) { file, error ->
+                    if (file != null) {
+                        shareCardImage(context, file, "Share report card")
+                    } else if (error != null) {
+                        runCatching {
+                            android.widget.Toast.makeText(context, error, android.widget.Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                }
+            }
+        )
     }
 }
 

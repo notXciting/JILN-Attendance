@@ -4,4 +4,6 @@
     <cache-path name="shared_reports" path="shared_reports/" />
     <!-- Temporary report packet copies written for the share sheet (cache only). -->
     <cache-path name="shared_packets" path="shared_packets/" />
+    <!-- Temporary share-card images (cache only). -->
+    <cache-path name="shared_cards" path="shared_cards/" />
 </paths>

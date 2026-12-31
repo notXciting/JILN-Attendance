@@ -2,6 +2,7 @@ package ph.jiln.attendance.data
 
 import org.json.JSONObject
 import ph.jiln.attendance.report.OverallPeriod
+import ph.jiln.attendance.report.ReportAudience
 import ph.jiln.attendance.report.ReportFormat
 import ph.jiln.attendance.report.ReportKind
 import ph.jiln.attendance.report.ReportSetupState
@@ -32,6 +33,7 @@ object ReportPresetCodec {
         o.put("gatheringTypeUuids", state.gatheringTypeUuids?.joinToString(",") ?: JSONObject.NULL)
         o.put("includeGuests", state.includeGuests)
         o.put("includeGlossary", state.includeGlossary)
+        o.put("audience", state.audience.name)
         return o.toString()
     }
 
@@ -70,7 +72,9 @@ object ReportPresetCodec {
             endDate = date("endDate"),
             gatheringTypeUuids = set("gatheringTypeUuids"),
             includeGuests = o.optBoolean("includeGuests", false),
-            includeGlossary = o.optBoolean("includeGlossary", false)
+            includeGlossary = o.optBoolean("includeGlossary", false),
+            audience = runCatching { ReportAudience.valueOf(o.optString("audience")) }
+                .getOrDefault(ReportAudience.INTERNAL)
         )
     }
 }

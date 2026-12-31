@@ -1860,9 +1860,9 @@ class AppRepository(private val context: Context) {
     suspend fun buildReport(spec: ReportSpec): ReportDocument {
         val resolvedSpec = resolveReportSpec(spec)
         val today = LocalDate.now()
-        if (resolvedSpec.kind == ph.jiln.attendance.report.ReportKind.OVERALL) {
+        val document: ReportDocument = if (resolvedSpec.kind == ph.jiln.attendance.report.ReportKind.OVERALL) {
             seedDefaultsIfNeeded()
-            return ph.jiln.attendance.report.OverallReportBuilder.build(
+            ph.jiln.attendance.report.OverallReportBuilder.build(
                 spec = resolvedSpec,
                 people = database.personDao().getAllOnce(),
                 gatherings = database.gatheringDao().getAllOnce(),
@@ -1871,8 +1871,7 @@ class AppRepository(private val context: Context) {
                 attendance = database.attendanceDao().getAllOnce(),
                 generatedAtMillis = System.currentTimeMillis()
             )
-        }
-        if (resolvedSpec.kind in ph.jiln.attendance.report.InsightReports.KINDS) {
+        } else if (resolvedSpec.kind in ph.jiln.attendance.report.InsightReports.KINDS) {
             seedDefaultsIfNeeded()
             val gatherings = database.gatheringDao().getAllOnce()
             val attendance = database.attendanceDao().getAllOnce()
@@ -1885,24 +1884,28 @@ class AppRepository(private val context: Context) {
                 contacts = database.contactLogDao().getAllOnce(),
                 qrTokens = database.personQrTokenDao().getAllOnce()
             )
-            return ph.jiln.attendance.report.InsightReports.build(
+            ph.jiln.attendance.report.InsightReports.build(
                 spec = resolvedSpec,
                 inputs = inputs,
                 today = today,
                 generatedAtMillis = System.currentTimeMillis()
             )
+        } else {
+            val (people, legacyAttendance) = legacyData(
+                sundayOnly = true,
+                includeGuests = true
+            )
+            ReportBuilder.build(
+                spec = resolvedSpec,
+                members = people,
+                attendance = legacyAttendance,
+                today = today,
+                extras = reportExtras()
+            )
         }
-        val (people, legacyAttendance) = legacyData(
-            sundayOnly = true,
-            includeGuests = true
-        )
-        return ReportBuilder.build(
-            spec = resolvedSpec,
-            members = people,
-            attendance = legacyAttendance,
-            today = today,
-            extras = reportExtras()
-        )
+        return if (resolvedSpec.audience == ph.jiln.attendance.report.ReportAudience.PUBLIC) {
+            ph.jiln.attendance.report.PublicCopy.redact(document)
+        } else document
     }
 
     /**
@@ -2208,6 +2211,54 @@ class AppRepository(private val context: Context) {
         val file = File(dir, built.spec.fileName(location))
         file.writeBytes(built.bytes)
         return file
+    }
+
+    // ---------- Share cards (5.1) ----------
+
+    private fun writeShareCardFile(content: ph.jiln.attendance.export.ShareCardContent, fileName: String): File {
+        val png = ph.jiln.attendance.export.ShareCardRenderer.renderPng(content, loadLogoBitmap())
+        val dir = File(context.cacheDir, "shared_cards")
+        if (!dir.exists()) dir.mkdirs()
+        val file = File(dir, fileName)
+        file.writeBytes(png)
+        return file
+    }
+
+    /**
+     * Aggregate Pulse card PNG (cache only, for the share sheet). Member names
+     * appear only when the user turned the privacy switch on.
+     */
+    suspend fun writeInsightsShareCard(
+        allowNames: Boolean = false,
+        today: LocalDate = LocalDate.now()
+    ): File {
+        val insights = buildInsights(today)
+        val people = database.personDao().getAllOnce().filter { it.deletedAt == null }
+        val location = database.locationDao().getAllOnce().firstOrNull()?.name ?: "Location"
+        val content = ph.jiln.attendance.export.ShareCardBuilder.forInsights(
+            insights = insights,
+            locationLabel = location,
+            allowNames = allowNames,
+            nameByUuid = people.associate { it.uuid to it.name },
+            generatedAtMillis = System.currentTimeMillis()
+        )
+        return writeShareCardFile(content, "JILN_Pulse_Card_$today.png")
+    }
+
+    /**
+     * Share card PNG for a built report: its title, first KPI row and chart,
+     * with names only from people-listing reports and only when allowed.
+     */
+    suspend fun writeReportShareCard(spec: ReportSpec, allowNames: Boolean = false): File {
+        val resolved = resolveReportSpec(spec)
+        val document = buildReport(resolved)
+        val content = ph.jiln.attendance.export.ShareCardBuilder.forReport(
+            document = document,
+            locationLabel = resolved.locationLabel ?: "Location",
+            allowNames = allowNames,
+            generatedAtMillis = System.currentTimeMillis()
+        )
+        return writeShareCardFile(content, "JILN_Report_Card_${resolved.kind.fileLabel}_${LocalDate.now()}.png")
     }
 
     /** Pulse (5.1) CSV: aggregate numbers to the Exports subfolder of the chosen folder. */

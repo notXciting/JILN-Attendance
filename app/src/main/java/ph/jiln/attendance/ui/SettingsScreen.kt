@@ -566,6 +566,36 @@ fun SettingsScreen(
                     )
                 )
             }
+            SettingsRowDivider()
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(14.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                IconTile(
+                    icon = Icons.Filled.People,
+                    container = MaterialTheme.colorScheme.surfaceVariant,
+                    tint = MaterialTheme.colorScheme.primary
+                )
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    Text("Names on share cards", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
+                    Text(
+                        "Off: share cards show totals only, never member names",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Switch(
+                    checked = settings.shareCardAllowNames,
+                    onCheckedChange = { viewModel.setShareCardAllowNames(it) },
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
+                        checkedTrackColor = MaterialTheme.colorScheme.primary
+                    )
+                )
+            }
         }
 
         // ---- Care & help (5.0) ------------------------------------------------

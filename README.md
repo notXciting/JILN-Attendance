@@ -148,7 +148,25 @@ phones.
   and never restored from a backup.
 - **Share summary** sends aggregate-only text (no names or phone numbers) to
   the Android share sheet; **Export CSV** saves the Pulse tables to the
-  Exports subfolder of the folder chosen in Settings.
+  Exports subfolder of the folder chosen in Settings. **Share card (PNG)**
+  builds a 1080 x 1350 summary image for the share sheet.
+
+### Share cards & public copies (new in 5.1)
+
+- **Share card (PNG)** on Pulse and on any report preview builds a summary
+  image (1080 x 1350: title, headline, period, key numbers, a bar chart,
+  highlights and a location/date footer) and opens the Android share sheet.
+  Cards are **aggregate-only by default**: no member names, phones or
+  birthdates. A privacy dialog (also Settings -> Security & privacy -> **Names
+  on share cards**, default off) can allow a few names; when on, only the
+  Pulse regular attenders or the first three names of a people-listing report
+  are shown - never phone numbers or notes.
+- **Public copy** switch on every report setup page: hides personal-detail
+  columns (phone, mobile, birthday/birthdate, age, address, email, notes,
+  next step, summary) from the preview, PDF, CSV and XLSX, labels the subtitle
+  and footnotes "Public copy", and names the file `..._Public.<ext>`.
+  Aggregate numbers and names stay; the audience is saved with presets (old
+  presets decode as Internal).
 
 ### Members
 
@@ -626,15 +644,18 @@ app/src/main/java/ph/jiln/attendance/
 ├── export/   Sheet layout constants, row building, DOCX writer
 │             (injects data into the bundled template), text fitting for
 │             sheet cells, QR card/sticker PDF renderer (wallet, compact
-│             30-per-page, stickers) and PNG image writer
+│             30-per-page, stickers), PNG image writer, share card builder
+│             and Canvas PNG renderer
 ├── report/   Report models, builders (per-report and overall, including
 │             relative periods), KPI grid, glossary, table layout fitting,
 │             painter (wrapping tables, landscape switch), PDF + CSV writers,
-│             XLSX workbook writer (OOXML via ZipOutputStream)
+│             XLSX workbook writer (OOXML via ZipOutputStream), public-copy
+│             redaction (hides personal-detail columns)
 └── ui/       Compose screens: setup, home, members, attendance (+ QR
               scanner), export + preview, QR cards, reports (+ glossary
-              dialog), manage (types), appearance, settings, backups, theme,
-              shared preview scaffold and component kit
+              dialog, share card privacy dialog), manage (types),
+              appearance, settings, backups, theme, shared preview scaffold
+              and component kit
 app/src/main/assets/   JILN_Attendance_Sheet.docx template + embedded logo
 app/src/test/          Unit tests (see below)
 app/src/androidTest/   Compose UI + rendering checks on a device/emulator
@@ -642,7 +663,7 @@ app/src/androidTest/   Compose UI + rendering checks on a device/emulator
 
 ## Tests
 
-`app/src/test` has **328 unit tests in 37 classes** covering Sunday/week
+`app/src/test` has **407 unit tests in 46 classes** covering Sunday/week
 mapping, age calculation, profile suggestions, profile derivation at every
 age-band boundary, QR token format/payload/uniqueness and restore-time token
 issuing, dual-check sheet ticking, QR selection/layout geometry and page
@@ -669,6 +690,15 @@ engines (care rules, Home command-center model, member attendance metrics and
 streaks, ranked search, data-integrity checks, backup checksum round trip) and
 a manifest privacy guard that fails if `INTERNET` or
 `ACCESS_NETWORK_STATE` is ever declared.
+
+The 5.1 suites add the Pulse engine (rate bases, windows, deltas, segments,
+cohorts, profile mix, goals), the seven insight report kinds (legacy inputs,
+CSV/XLSX for every kind, glossary wording), report presets (kind + audience
+round trip, old rows), the setup summary and validation helpers, report
+packets (recipes, contents rows, page spans), the XLSX workbook writer, and
+share cards / public copies (aggregate-only default, names only when allowed,
+no phone or birthdate on a card; public-copy redaction removes phone, age,
+birthday and notes from every output).
 
 `app/src/androidTest` adds Compose UI and render checks for setup flow and
 insets, report and sheet page rendering (long names, three-digit counts,

@@ -21,6 +21,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Help
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.FileDownload
+import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.Insights
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.AlertDialog
@@ -82,6 +83,7 @@ fun InsightsScreen(
 
     var insights by remember { mutableStateOf<Insights?>(null) }
     var showGlossary by remember { mutableStateOf(false) }
+    var showCardDialog by remember { mutableStateOf(false) }
     var openSegment by remember { mutableStateOf<EngagementSegment?>(null) }
 
     LaunchedEffect(
@@ -151,6 +153,12 @@ fun InsightsScreen(
                         modifier = Modifier.weight(1f)
                     )
                 }
+                JilnSecondaryButton(
+                    text = "Share card (PNG)",
+                    icon = Icons.Filled.Image,
+                    onClick = { showCardDialog = true },
+                    modifier = Modifier.fillMaxWidth()
+                )
                 TextButton(onClick = { showGlossary = true }, modifier = Modifier.fillMaxWidth()) {
                     Text("How this is calculated", style = MaterialTheme.typography.labelLarge)
                 }
@@ -160,6 +168,25 @@ fun InsightsScreen(
 
     if (showGlossary && data != null) {
         InsightsGlossaryDialog(data.glossary, onDismiss = { showGlossary = false })
+    }
+    if (showCardDialog && data != null) {
+        ShareCardPrivacyDialog(
+            initialAllowNames = settings.shareCardAllowNames,
+            onDismiss = { showCardDialog = false },
+            onShare = { allow ->
+                showCardDialog = false
+                viewModel.setShareCardAllowNames(allow)
+                viewModel.prepareInsightsCardShare(allow) { file, error ->
+                    if (file != null) {
+                        shareCardImage(context, file, "Share Pulse card")
+                    } else if (error != null) {
+                        runCatching {
+                            android.widget.Toast.makeText(context, error, android.widget.Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                }
+            }
+        )
     }
     val segment = openSegment
     if (segment != null && data != null) {

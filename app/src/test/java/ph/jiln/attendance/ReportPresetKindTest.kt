@@ -5,6 +5,7 @@ import org.junit.Test
 import ph.jiln.attendance.data.ReportFilterMemory
 import ph.jiln.attendance.data.ReportPresetCodec
 import ph.jiln.attendance.report.OverallPeriod
+import ph.jiln.attendance.report.ReportAudience
 import ph.jiln.attendance.report.ReportFormat
 import ph.jiln.attendance.report.ReportKind
 import ph.jiln.attendance.report.ReportSetupState
@@ -54,6 +55,17 @@ class ReportPresetKindTest {
         assertEquals(ReportKind.OVERALL, ReportPresetCodec.kindOf("""{"kind":"SOMETHING_NEW"}"""))
         assertEquals(ReportKind.OVERALL, ReportPresetCodec.kindOf("not json"))
         assertEquals(ReportKind.OVERALL, ReportPresetCodec.kindOf(""))
+    }
+
+    @Test
+    fun audienceRoundTripsAndLegacyRowsAreInternal() {
+        val pub = ReportSetupState(audience = ReportAudience.PUBLIC)
+        assertEquals(ReportAudience.PUBLIC, ReportPresetCodec.decode(ReportPresetCodec.encode(pub)).audience)
+        assertEquals(ReportAudience.INTERNAL, ReportPresetCodec.decode(ReportPresetCodec.encode(ReportSetupState())).audience)
+        val legacy = """{"month":"2026-01","format":"PDF","overallPeriod":"MONTHLY"}"""
+        assertEquals(ReportAudience.INTERNAL, ReportPresetCodec.decode(legacy).audience)
+        val bogus = """{"month":"2026-01","format":"PDF","overallPeriod":"MONTHLY","audience":"EVERYONE"}"""
+        assertEquals(ReportAudience.INTERNAL, ReportPresetCodec.decode(bogus).audience)
     }
 
     @Test

@@ -154,6 +154,11 @@ data class ReportSpec(
     /** When true, the PDF ends with a "What the numbers mean" glossary block. */
     val includeGlossary: Boolean = false,
     /**
+     * Who the report is for. PUBLIC (a "Public copy") hides phone numbers,
+     * birthdays, ages and private notes and labels the file `..._Public`.
+     */
+    val audience: ReportAudience = ReportAudience.INTERNAL,
+    /**
      * Human-readable location scope shown in the report header/footer and
      * file name (this phone's location). Resolved by the repository; not
      * persisted in presets. Null falls back to "Location".
@@ -190,8 +195,15 @@ data class ReportSpec(
         val location = ReportLocationLabel.fileSafe(
             locationLabel ?: "Location"
         )
-        return "JILN_Report_${kind.fileLabel}_${location}_$suffix.${format.extension}"
+        val audienceTag = if (audience == ReportAudience.PUBLIC) "_Public" else ""
+        return "JILN_Report_${kind.fileLabel}_${location}_$suffix$audienceTag.${format.extension}"
     }
+}
+
+/** Internal (everything) or Public copy (personal details hidden). */
+enum class ReportAudience(val label: String) {
+    INTERNAL("Internal"),
+    PUBLIC("Public copy")
 }
 
 /**
@@ -230,6 +242,7 @@ data class ReportSetupState(
     val gatheringTypeUuids: Set<String>? = null,
     val includeGuests: Boolean = false,
     val includeGlossary: Boolean = false,
+    val audience: ReportAudience = ReportAudience.INTERNAL,
     val presetName: String? = null
 ) {
     /**
@@ -314,7 +327,7 @@ fun reportSetupSummary(
     val months = "${state.monthsBack} month${if (state.monthsBack == 1) "" else "s"}"
     val profile = state.profileFilter?.let { "${it.code} — ${it.title}" } ?: "All profiles"
     val guestText = if (state.includeGuests) "guests included" else "members only"
-    return when (kind) {
+    val base = when (kind) {
         ReportKind.MONTHLY_SUMMARY -> DateUtils.formatMonthYear(month)
         ReportKind.SUNDAY_SERVICE -> {
             val day = state.effectiveWeeklyDay(weeklyDay)
@@ -358,4 +371,5 @@ fun reportSetupSummary(
         }
         ReportKind.ANNUAL_YEARBOOK -> "Year ${month.year}"
     }
+    return if (state.audience == ReportAudience.PUBLIC) "$base · Public copy" else base
 }

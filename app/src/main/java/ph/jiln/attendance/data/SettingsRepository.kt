@@ -72,7 +72,9 @@ data class AppSettings(
     // 5.1 report packets: the ISO week whose weekly packet nudge was handled
     // (null = never) and the recipe the nudge suggests next time.
     val packetNudgeWeek: String? = null,
-    val packetLastRecipe: String = ph.jiln.attendance.report.PacketRecipe.MONDAY_SHEPHERD.name
+    val packetLastRecipe: String = ph.jiln.attendance.report.PacketRecipe.MONDAY_SHEPHERD.name,
+    // 5.1 share cards: whether a card may list member names (default off).
+    val shareCardAllowNames: Boolean = false
 ) {
     val goals: AttendanceGoals
         get() = AttendanceGoals(weeklyAttendanceGoal, monthlyAttendanceGoal, rateTargetPercent)
@@ -135,6 +137,7 @@ class SettingsRepository(private val context: Context) {
         val RATE_TARGET_PERCENT = intPreferencesKey("rate_target_percent")
         val PACKET_NUDGE_WEEK = stringPreferencesKey("packet_nudge_week")
         val PACKET_LAST_RECIPE = stringPreferencesKey("packet_last_recipe")
+        val SHARE_CARD_ALLOW_NAMES = booleanPreferencesKey("share_card_allow_names")
     }
 
     val settings: Flow<AppSettings> = context.dataStore.data.map { prefs ->
@@ -174,7 +177,8 @@ class SettingsRepository(private val context: Context) {
             rateTargetPercent = (prefs[Keys.RATE_TARGET_PERCENT] ?: 0).coerceIn(0, 100),
             packetNudgeWeek = prefs[Keys.PACKET_NUDGE_WEEK],
             packetLastRecipe = prefs[Keys.PACKET_LAST_RECIPE]
-                ?: ph.jiln.attendance.report.PacketRecipe.MONDAY_SHEPHERD.name
+                ?: ph.jiln.attendance.report.PacketRecipe.MONDAY_SHEPHERD.name,
+            shareCardAllowNames = prefs[Keys.SHARE_CARD_ALLOW_NAMES] ?: false
         )
     }
 
@@ -334,6 +338,11 @@ class SettingsRepository(private val context: Context) {
     /** Remembers the recipe the user last made, so the weekly nudge suggests it. */
     suspend fun setPacketLastRecipe(recipe: ph.jiln.attendance.report.PacketRecipe) {
         context.dataStore.edit { it[Keys.PACKET_LAST_RECIPE] = recipe.name }
+    }
+
+    /** Whether a share card may list member names (default off). */
+    suspend fun setShareCardAllowNames(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.SHARE_CARD_ALLOW_NAMES] = enabled }
     }
 
     // ---------- App lock / privacy / safe defaults (1.7) ----------
