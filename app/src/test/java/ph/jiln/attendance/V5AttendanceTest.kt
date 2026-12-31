@@ -33,7 +33,7 @@ import java.time.LocalDate
 import java.time.YearMonth
 import java.time.ZoneId
 
-/** Attendance 2.0 (schema v4): status, method, excused, walk-ins and session summary. */
+/** Attendance 2.0 (schema v4): status, method, walk-ins and session summary. */
 class V5AttendanceTest {
 
     private val loc = SyncIds.mainChurchUuid
@@ -82,7 +82,11 @@ class V5AttendanceTest {
         assertEquals(AttendanceStatus.PRESENT, AttendanceStatus.fromName(null))
         assertEquals(AttendanceStatus.PRESENT, AttendanceStatus.fromName(""))
         assertEquals(AttendanceStatus.PRESENT, AttendanceStatus.fromName("SERVING"))
-        assertEquals(AttendanceStatus.EXCUSED, AttendanceStatus.fromName(" excused "))
+        assertEquals(AttendanceStatus.ABSENT, AttendanceStatus.fromName("ABSENT"))
+        assertEquals(AttendanceStatus.ABSENT, AttendanceStatus.fromName(" absent "))
+        // Legacy rows saved before Absent replaced Excused keep working.
+        assertEquals(AttendanceStatus.ABSENT, AttendanceStatus.fromName(" excused "))
+        assertEquals(AttendanceStatus.ABSENT, AttendanceStatus.fromName("EXCUSED"))
         assertEquals(AttendanceMethod.MANUAL, AttendanceMethod.fromName(null))
         assertEquals(AttendanceMethod.MANUAL, AttendanceMethod.fromName("nonsense"))
         assertEquals(AttendanceMethod.QR, AttendanceMethod.fromName("qr"))
@@ -90,25 +94,35 @@ class V5AttendanceTest {
     }
 
     @Test
-    fun excusedRowIsActiveButNeitherPresentNorDeleted() {
+    fun absentRowIsActiveButNotPresentAndNeverDeleted() {
         val present = mark("a", "g1")
-        val excused = mark("a", "g1", status = AttendanceStatus.EXCUSED, note = "travel")
+        val absent = mark("a", "g1", status = AttendanceStatus.ABSENT, note = "travel")
         val removed = mark("a", "g1", deletedAt = 5L)
         assertTrue(present.isPresent)
-        assertFalse(present.isExcused)
-        assertFalse(excused.isPresent)
-        assertTrue(excused.isExcused)
-        assertFalse(excused.isDeleted)
+        assertFalse(absent.isPresent)
+        assertEquals(AttendanceStatus.ABSENT, absent.statusEnum)
+        assertFalse(absent.isDeleted)
         assertFalse(removed.isPresent)
-        assertFalse(removed.isExcused)
-        assertEquals("travel", excused.note)
+        assertEquals("travel", absent.note)
         assertEquals(AttendanceMethod.MANUAL, present.methodEnum)
+    }
+
+    @Test
+    fun legacyExcusedRowReadsAsAbsent() {
+        val legacy = AttendanceRecord(
+            uuid = SyncIds.attendanceUuid("a", "g1"), personUuid = "a", gatheringUuid = "g1",
+            status = "EXCUSED", note = "travel", createdAt = 0L, updatedAt = 0L
+        )
+        assertEquals(AttendanceStatus.ABSENT, legacy.statusEnum)
+        assertFalse(legacy.isPresent)
+        assertFalse(legacy.isDeleted)
+        assertEquals("travel", legacy.note)
     }
 
     // ------------------------------------------------------------ session summary
 
     @Test
-    fun sessionSummaryCountsPresentExcusedAbsentGuestsAndWalkIns() {
+    fun sessionSummaryCountsPresentAbsentGuestsAndWalkIns() {
         val people = listOf(
             person("m1", "Ana"),
             person("m2", "Ben"),
@@ -120,8 +134,8 @@ class V5AttendanceTest {
         )
         val records = listOf(
             mark("m1", "g1"),
-            mark("m2", "g1", status = AttendanceStatus.EXCUSED),
-            mark("m3", "g1", status = AttendanceStatus.EXCUSED, deletedAt = 9L), // removed row: ignored
+            mark("m2", "g1", status = AttendanceStatus.ABSENT),
+            mark("m3", "g1", status = AttendanceStatus.ABSENT, deletedAt = 9L), // removed row: ignored
             mark("g1", "g1", method = AttendanceMethod.QR, checkedInAt = 10L),
             mark("g2", "g1", method = AttendanceMethod.QR, checkedInAt = 11L),
             mark("arch", "g1"), // archived member: ignored
@@ -129,8 +143,7 @@ class V5AttendanceTest {
         )
         val s = AttendanceSession.summarize(people, records, "g1", walkInCount = 3)
         assertEquals(1, s.presentMembers) // Ana
-        assertEquals(1, s.excusedMembers) // Ben
-        assertEquals(2, s.absentMembers) // Cora + Dan
+        assertEquals(3, s.absentMembers) // Ben, Cora + Dan
         assertEquals(2, s.presentGuests)
         assertEquals(1, s.firstTimersPresent)
         assertEquals(1, s.visitorsPresent)
@@ -157,9 +170,11 @@ class V5AttendanceTest {
         assertNull(AttendanceSession.formatCheckedInTime(0L))
         assertEquals("Not marked", AttendanceSession.actionLabel(null))
         assertEquals("Present", AttendanceSession.actionLabel(AttendanceStatus.PRESENT))
-        assertEquals("Excused", AttendanceSession.actionLabel(AttendanceStatus.EXCUSED))
-        assertEquals("3 marked excused", AttendanceSession.bulkConfirmation(3, AttendanceStatus.EXCUSED))
+        assertEquals("Absent", AttendanceSession.actionLabel(AttendanceStatus.ABSENT))
+        assertEquals("3 marked present", AttendanceSession.bulkConfirmation(3, AttendanceStatus.PRESENT))
+        assertEquals("3 marked absent", AttendanceSession.bulkConfirmation(3, AttendanceStatus.ABSENT))
         assertEquals("marked present", AttendanceSession.undoLabel(1, AttendanceStatus.PRESENT))
+        assertEquals("marked absent", AttendanceSession.undoLabel(1, AttendanceStatus.ABSENT))
         assertEquals("4 unmarked", AttendanceSession.undoLabel(4, null))
     }
 
@@ -180,19 +195,37 @@ class V5AttendanceTest {
         val date = LocalDate.of(2026, 12, 6)
         val g = gathering("g1", date, walkIns = 7)
         val r = mark(
-            "p-1", "g1", status = AttendanceStatus.EXCUSED, checkedInAt = 1_700_000_000_000L,
+            "p-1", "g1", status = AttendanceStatus.ABSENT, checkedInAt = 1_700_000_000_000L,
             method = AttendanceMethod.QR, note = "On vacation"
         )
         val parsed = BackupJson.parse(BackupJson.build(backupPayload(listOf(r), listOf(g))))
         val pg = parsed.gatherings.single()
         val pr = parsed.attendance.single()
         assertEquals(7, pg.walkInCount)
-        assertEquals(AttendanceStatus.EXCUSED, pr.statusEnum)
+        assertEquals(AttendanceStatus.ABSENT, pr.statusEnum)
         assertEquals(1_700_000_000_000L, pr.checkedInAt)
         assertEquals(AttendanceMethod.QR, pr.methodEnum)
         assertEquals("On vacation", pr.note)
         assertFalse(pr.isPresent)
-        assertTrue(pr.isExcused)
+    }
+
+    @Test
+    fun legacyExcusedStatusInBackupReadsAsAbsent() {
+        val legacy = """
+            {"app":"JILNAttendance","version":2,"exportedAt":1,
+             "locations":[{"uuid":"${SyncIds.mainChurchUuid}","name":"Main Church","isMainChurch":true}],
+             "people":[{"uuid":"p-1","name":"Ana","profile":"YA","status":"MEMBER"}],
+             "gatherings":[{"uuid":"g1","typeUuid":"${SyncIds.sundayServiceTypeUuid}",
+               "locationUuid":"${SyncIds.mainChurchUuid}","date":"2026-12-06","title":"Sunday Service"}],
+             "attendance":[{"uuid":"${SyncIds.attendanceUuid("p-1", "g1")}","personUuid":"p-1",
+               "gatheringUuid":"g1","role":"ATTENDEE","status":"EXCUSED","note":"travel",
+               "createdAt":1,"updatedAt":2}]}
+        """.trimIndent()
+        val parsed = BackupJson.parse(legacy)
+        val r = parsed.attendance.single()
+        assertEquals(AttendanceStatus.ABSENT, r.statusEnum)
+        assertFalse(r.isPresent)
+        assertEquals("travel", r.note)
     }
 
     @Test
@@ -262,24 +295,24 @@ class V5AttendanceTest {
     }
 
     @Test
-    fun excusedRowsAreNeverPresentAndGetTheirOwnKpiAndGlossary() {
+    fun absentRowsAreNeverPresentAndHaveNoExcusedKpiOrGlossary() {
         val dec = YearMonth.of(2026, 12)
         val g1 = gathering("g1", LocalDate.of(2026, 12, 6))
         val people = listOf(person("p-1", "Ana"), person("p-2", "Ben"), person("p-3", "Cora"))
         val marks = listOf(
             mark("p-1", "g1"),
-            mark("p-2", "g1", status = AttendanceStatus.EXCUSED, note = "sick"),
-            mark("p-3", "g1", deletedAt = 4L) // removed mark: not excused either
+            mark("p-2", "g1", status = AttendanceStatus.ABSENT, note = "sick"),
+            mark("p-3", "g1", deletedAt = 4L) // removed mark: not present either
         )
         val doc = build(dec, people, listOf(g1), marks)
         val k = kpis(doc)
         assertEquals("1", k["Total attendance"])
         assertEquals("1", k["Unique people"])
-        assertEquals("1", k["Excused"])
+        assertFalse(k.containsKey("Excused"))
         assertFalse(k.containsKey("Walk-ins"))
         val table = doc.sections.filterIsInstance<TableSection>().first { it.title == "By month" }
         assertEquals("1", table.rows.single()[1])
-        assertTrue(glossary(doc).any { it.term == "Excused" })
+        assertTrue(glossary(doc).none { it.term == "Excused" })
         assertTrue(glossary(doc).none { it.term == "Walk-ins" })
     }
 
@@ -348,30 +381,28 @@ class V5AttendanceTest {
     }
 
     @Test
-    fun monthlySummaryShowsExcusedColumnAndWalkInsWhenPresent() {
+    fun monthlySummaryShowsWalkInsWhenCountedAndNeverAnExcusedColumn() {
         val members = listOf(person("p-1", "Ana"), person("p-2", "Ben"), person("p-3", "Cora"))
         val attendance = listOf(
             ph.jiln.attendance.data.LegacyAttendance("p-1", dec13.toEpochDay()),
             ph.jiln.attendance.data.LegacyAttendance("p-3", dec13.toEpochDay())
         )
         val extras = ReportExtras(
-            excusedByDay = mapOf(dec13.toEpochDay() to setOf("p-2")),
             walkInsByDay = mapOf(dec13.toEpochDay() to 3)
         )
         val doc = classic(ReportKind.MONTHLY_SUMMARY, members, attendance, extras)
         val k = kpis(doc)
-        assertEquals("100%", k["Attendance rate"])
-        assertEquals("1", k["Excused"])
+        assertEquals("67%", k["Attendance rate"])
+        assertFalse(k.containsKey("Excused"))
         assertEquals("3", k["Walk-ins"])
         val sundayTable = table(doc, "Sunday by Sunday")
-        assertTrue(sundayTable.headers.contains("Excused"))
-        assertEquals(sundayTable.rows.size, sundayTable.rows.count { it.size == sundayTable.headers.size })
+        assertFalse(sundayTable.headers.contains("Excused"))
+        assertEquals(6, sundayTable.headers.size)
+        assertTrue(sundayTable.rows.all { it.size == 6 })
         val row = sundayTable.rows.first { it[0].contains("December 13") }
-        val idx = sundayTable.headers.indexOf("Excused")
-        assertEquals("1", row[idx])
         assertEquals("2", row[sundayTable.headers.indexOf("Present")])
-        assertEquals("0", row[sundayTable.headers.indexOf("Absent")])
-        assertTrue(doc.glossary.any { it.term == "Excused" })
+        assertEquals("1", row[sundayTable.headers.indexOf("Absent")])
+        assertTrue(doc.glossary.none { it.term == "Excused" })
         assertTrue(doc.glossary.any { it.term == "Walk-ins" })
     }
 
@@ -391,27 +422,24 @@ class V5AttendanceTest {
     }
 
     @Test
-    fun sundayServiceListsExcusedSeparatelyAndShowsWalkIns() {
+    fun sundayServiceCountsAllUnmarkedMembersAsAbsentAndShowsWalkIns() {
         val members = listOf(person("p-1", "Ana"), person("p-2", "Ben"), person("p-3", "Cora"))
         val attendance = listOf(ph.jiln.attendance.data.LegacyAttendance("p-1", dec13.toEpochDay()))
         val extras = ReportExtras(
-            excusedByDay = mapOf(dec13.toEpochDay() to setOf("p-2")),
             walkInsByDay = mapOf(dec13.toEpochDay() to 4)
         )
         val doc = classic(ReportKind.SUNDAY_SERVICE, members, attendance, extras)
         val k = kpis(doc)
         assertEquals("1", k["Present"])
-        assertEquals("1", k["Absent"])
-        assertEquals("1", k["Excused"])
+        assertEquals("2", k["Absent"])
         assertEquals("4", k["Walk-ins"])
-        assertEquals("50%", k["Attendance rate"])
+        assertEquals("33%", k["Attendance rate"])
+        assertFalse(k.containsKey("Excused"))
         val absentTable = table(doc, "Absent members (follow-up list)")
-        assertEquals(listOf("Cora"), absentTable.rows.map { it[0] })
-        val excusedTable = table(doc, "Excused (not counted as present or absent)")
-        assertEquals(listOf("Ben"), excusedTable.rows.map { it[0] })
+        assertEquals(listOf("Ben", "Cora"), absentTable.rows.map { it[0] })
         assertTrue(doc.sections.filterIsInstance<ParagraphSection>().any { it.text.contains("Walk-ins") && it.text.contains("4") })
-        assertTrue(doc.glossary.any { it.term == "Excused" })
+        assertTrue(doc.glossary.none { it.term == "Excused" })
         assertTrue(doc.glossary.any { it.term == "Walk-ins" })
-        assertTrue(doc.footnotes.any { it.contains("Excused") })
+        assertTrue(doc.footnotes.none { it.contains("Excused") })
     }
 }

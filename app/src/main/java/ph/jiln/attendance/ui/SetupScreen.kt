@@ -25,6 +25,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Folder
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Restore
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
@@ -240,6 +241,37 @@ fun SetupScreen(
                     onClick = {
                         viewModel.setupWithLocationName(SetupRules.normalizeLocationName(name)) { nameError = it }
                     },
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+
+            // Optional: look around first with clearly tagged DEMO sample data.
+            JilnCard {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconTile(
+                        icon = Icons.Filled.Info,
+                        container = MaterialTheme.colorScheme.surfaceVariant,
+                        tint = MaterialTheme.colorScheme.primary
+                    )
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            "Just exploring?",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            "Add sample members and services, clearly marked DEMO. Remove them in one tap later — real records are never mixed in.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+                Spacer(Modifier.height(12.dp))
+                JilnSecondaryButton(
+                    text = "Explore with sample data",
+                    icon = Icons.Filled.Info,
+                    onClick = { viewModel.startDemoOnboarding() },
                     modifier = Modifier.fillMaxWidth()
                 )
             }

@@ -123,6 +123,16 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 for ((kind, state) in loaded) if (!reportFilters.containsKey(kind)) reportFilters[kind] = state
             }
         }
+        // Wave 5: keep the local reminder alarm and the home-screen widget in
+        // step with the saved settings and this phone's data.
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching {
+                val current = repository.settingsRepository.settings.first()
+                ph.jiln.attendance.notify.ReminderScheduler.schedule(getApplication(), current)
+            }
+            refreshWidget()
+        }
+        watchForWidgetRefresh()
     }
 
     fun clearMessage() {
@@ -636,7 +646,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     /**
-     * Marks one person PRESENT or EXCUSED in a gathering, or unmarks them
+     * Marks one person PRESENT or ABSENT in a gathering, or unmarks them
      * when [status] is null (row quick sheet). One undo step per call.
      */
     fun markAttendance(
@@ -664,7 +674,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     /**
-     * Marks many rows PRESENT/EXCUSED (or unmarks them when [status] is null)
+     * Marks many rows PRESENT/ABSENT (or unmarks them when [status] is null)
      * as one undoable step; used by Select mode and Mark visible.
      */
     fun markAttendanceBulk(
@@ -848,6 +858,9 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     suspend fun loadReport(spec: ReportSpec): ReportDocument =
         withContext(Dispatchers.IO) { repository.buildReport(spec) }
+
+    suspend fun loadEventList(gatheringUuid: String): ReportDocument =
+        withContext(Dispatchers.IO) { repository.buildEventList(gatheringUuid) }
 
     suspend fun loadInsights(today: java.time.LocalDate = java.time.LocalDate.now()): ph.jiln.attendance.data.Insights =
         withContext(Dispatchers.IO) { repository.buildInsights(today) }
@@ -1297,6 +1310,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch(Dispatchers.IO) {
             runCatching { repository.settingsRepository.markAppLockActive(now) }
         }
+        refreshWidget()
     }
 
     /** Called when the app returns to the foreground; locks once the timeout has passed. */
@@ -1454,6 +1468,185 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                     }
                 )
                 onDone(summary)
+            }
+        }
+    }
+
+    // ---------- Wave 5: appearance (Material You / custom accent) ----------
+
+    fun setUseMaterialYou(enabled: Boolean) {
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching {
+                repository.settingsRepository.setUseMaterialYou(enabled)
+                if (enabled) repository.settingsRepository.setCustomAccentSeed(0)
+            }
+        }
+    }
+
+    fun setCustomAccentSeed(seedArgb: Int) {
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching {
+                repository.settingsRepository.setCustomAccentSeed(seedArgb)
+                if (seedArgb != 0) repository.settingsRepository.setUseMaterialYou(false)
+            }
+        }
+    }
+
+    // ---------- Wave 5: opt-in on-device reminders (Q1) ----------
+
+    private fun updateReminders(block: suspend (ph.jiln.attendance.data.SettingsRepository) -> Unit) {
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching {
+                val repo = repository.settingsRepository
+                block(repo)
+                ph.jiln.attendance.notify.ReminderScheduler.schedule(
+                    getApplication(),
+                    repo.settings.first()
+                )
+            }
+        }
+    }
+
+    fun setNotifyServiceReminder(enabled: Boolean) =
+        updateReminders { it.setNotifyServiceReminder(enabled) }
+
+    fun setNotifyBirthdays(enabled: Boolean) =
+        updateReminders { it.setNotifyBirthdays(enabled) }
+
+    fun setNotifyBackupOverdue(enabled: Boolean) =
+        updateReminders { it.setNotifyBackupOverdue(enabled) }
+
+    fun setNotifyPacketReminder(enabled: Boolean) =
+        updateReminders { it.setNotifyPacketReminder(enabled) }
+
+    fun setNotifyTimeMinutes(minutes: Int) =
+        updateReminders { it.setNotifyTimeMinutes(minutes) }
+
+    fun sendTestReminder() {
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching { ph.jiln.attendance.notify.ReminderNotifier.postTest(getApplication()) }
+        }
+    }
+
+    /** Recomputes the home-screen widget snapshot from the current data. */
+    fun refreshWidget() {
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching {
+                val current = settings.value ?: return@runCatching
+                val snapshot = ph.jiln.attendance.data.WidgetModel.build(
+                    today = java.time.LocalDate.now(),
+                    weeklyServiceDay = current.weeklyServiceDay,
+                    people = people.value,
+                    gatherings = gatherings.value,
+                    attendance = attendance.value
+                )
+                ph.jiln.attendance.data.WidgetState.write(getApplication(), snapshot)
+                ph.jiln.attendance.notify.SundayWidgetProvider.refresh(getApplication())
+            }
+        }
+    }
+
+    // ---------- Wave 5: sample data, language and What's new ----------
+
+    fun startDemoData() {
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching { repository.seedDemoData() }
+            withContext(Dispatchers.Main) { showMessage("Sample data added - all tagged DEMO.") }
+            refreshWidget()
+        }
+    }
+
+    fun clearDemoData() {
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching { repository.clearDemoData() }
+            withContext(Dispatchers.Main) { showMessage("Sample data removed.") }
+            refreshWidget()
+        }
+    }
+
+    fun setLanguage(language: ph.jiln.attendance.data.AppLanguage) {
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching {
+                repository.settingsRepository.setLanguageTag(language.tag)
+                ph.jiln.attendance.data.Localization.apply(getApplication(), language)
+            }
+        }
+    }
+
+    fun markWhatsNewSeen(versionCode: Int) {
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching { repository.settingsRepository.setLastSeenWhatsNew(versionCode) }
+        }
+    }
+
+    /** First-run "Explore with sample data": DEMO location + data, then enters the app. */
+    fun startDemoOnboarding() {
+        viewModelScope.launch {
+            _busy.value = true
+            runCatching {
+                withContext(Dispatchers.IO) {
+                    repository.seedDemoData()
+                    repository.settingsRepository.setOnboardingDone(true)
+                }
+            }.onFailure { showMessage(it.message ?: "Could not add sample data.") }
+            _busy.value = false
+            refreshWidget()
+        }
+    }
+
+    /** Builds the redacted diagnostics ZIP in the cache and hands back the file. */
+    fun prepareDiagnosticsShare(callback: (java.io.File?, String?) -> Unit) {
+        viewModelScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    val app = getApplication<Application>()
+                    val s = settings.value ?: AppSettings()
+                    val p = people.value
+                    val g = gatherings.value
+                    val a = attendance.value
+                    val active = p.count { it.deletedAt == null && !it.isArchived && !it.isGuest && it.mergedIntoUuid == null }
+                    val archived = p.count { it.deletedAt == null && it.isArchived }
+                    val now = System.currentTimeMillis()
+                    val info = ph.jiln.attendance.data.DiagnosticInfo(
+                        appVersion = ph.jiln.attendance.BuildConfig.VERSION_NAME,
+                        versionCode = ph.jiln.attendance.BuildConfig.VERSION_CODE,
+                        deviceModel = (android.os.Build.MANUFACTURER + " " + android.os.Build.MODEL).trim(),
+                        androidSdk = android.os.Build.VERSION.SDK_INT,
+                        androidRelease = android.os.Build.VERSION.RELEASE ?: "",
+                        locationCount = locations.value.size,
+                        memberCount = p.size,
+                        activeMemberCount = active,
+                        archivedMemberCount = archived,
+                        gatheringCount = g.size,
+                        attendanceRecordCount = a.size,
+                        hasBackupFolder = s.hasFolder,
+                        backupFolderName = s.folderName,
+                        lastBackupFileName = s.lastBackupFileName,
+                        lastBackupAt = s.lastBackupAt,
+                        appLockEnabled = s.appLockEnabled,
+                        recentErrors = ph.jiln.attendance.data.LocalErrorLog.recent()
+                    )
+                    val dir = java.io.File(app.cacheDir, "shared_reports").apply { mkdirs() }
+                    val file = java.io.File(dir, ph.jiln.attendance.data.Diagnostics.fileName(now))
+                    file.writeBytes(ph.jiln.attendance.data.Diagnostics.zipBytes(info, now))
+                    file
+                }
+            }
+            withContext(Dispatchers.Main) {
+                result.fold(
+                    onSuccess = { callback(it, null) },
+                    onFailure = { callback(null, it.message ?: "Could not prepare diagnostics.") }
+                )
+            }
+        }
+    }
+
+    /** Re-extracts the widget snapshot whenever this phone's data changes. */
+    private fun watchForWidgetRefresh() {
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching {
+                kotlinx.coroutines.flow.combine(people, gatherings, attendance) { _, _, _ -> Unit }
+                    .collect { refreshWidget() }
             }
         }
     }

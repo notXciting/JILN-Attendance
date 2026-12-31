@@ -74,7 +74,22 @@ data class AppSettings(
     val packetNudgeWeek: String? = null,
     val packetLastRecipe: String = ph.jiln.attendance.report.PacketRecipe.MONDAY_SHEPHERD.name,
     // 5.1 share cards: whether a card may list member names (default off).
-    val shareCardAllowNames: Boolean = false
+    val shareCardAllowNames: Boolean = false,
+    // 5.2 appearance: Material You (wallpaper) colors and a custom accent seed
+    // (0 = none). Device-local; never restored from a backup.
+    val useMaterialYou: Boolean = false,
+    val customAccentSeed: Int = 0,
+    // 5.2 opt-in on-device reminders (Q1): everything off by default.
+    val notifyServiceReminder: Boolean = false,
+    val notifyBirthdays: Boolean = false,
+    val notifyBackupOverdue: Boolean = false,
+    val notifyPacketReminder: Boolean = false,
+    val notifyTimeMinutes: Int = NotificationPlanner.DEFAULT_TIME_MINUTES,
+    // 5.2 onboarding sample data (clearly marked DEMO, removable in one tap),
+    // the "What's new" marker and the display language (Q3: English only).
+    val demoActive: Boolean = false,
+    val lastSeenWhatsNew: Int = 0,
+    val languageTag: String = AppLanguage.ENGLISH.tag
 ) {
     val goals: AttendanceGoals
         get() = AttendanceGoals(weeklyAttendanceGoal, monthlyAttendanceGoal, rateTargetPercent)
@@ -138,6 +153,16 @@ class SettingsRepository(private val context: Context) {
         val PACKET_NUDGE_WEEK = stringPreferencesKey("packet_nudge_week")
         val PACKET_LAST_RECIPE = stringPreferencesKey("packet_last_recipe")
         val SHARE_CARD_ALLOW_NAMES = booleanPreferencesKey("share_card_allow_names")
+        val USE_MATERIAL_YOU = booleanPreferencesKey("use_material_you")
+        val CUSTOM_ACCENT_SEED = intPreferencesKey("custom_accent_seed")
+        val NOTIFY_SERVICE = booleanPreferencesKey("notify_service")
+        val NOTIFY_BIRTHDAYS = booleanPreferencesKey("notify_birthdays")
+        val NOTIFY_BACKUP = booleanPreferencesKey("notify_backup_overdue")
+        val NOTIFY_PACKET = booleanPreferencesKey("notify_packet")
+        val NOTIFY_TIME = intPreferencesKey("notify_time_minutes")
+        val DEMO_ACTIVE = booleanPreferencesKey("demo_active")
+        val LAST_SEEN_WHATS_NEW = intPreferencesKey("last_seen_whats_new")
+        val LANGUAGE_TAG = stringPreferencesKey("language_tag")
     }
 
     val settings: Flow<AppSettings> = context.dataStore.data.map { prefs ->
@@ -178,7 +203,18 @@ class SettingsRepository(private val context: Context) {
             packetNudgeWeek = prefs[Keys.PACKET_NUDGE_WEEK],
             packetLastRecipe = prefs[Keys.PACKET_LAST_RECIPE]
                 ?: ph.jiln.attendance.report.PacketRecipe.MONDAY_SHEPHERD.name,
-            shareCardAllowNames = prefs[Keys.SHARE_CARD_ALLOW_NAMES] ?: false
+            shareCardAllowNames = prefs[Keys.SHARE_CARD_ALLOW_NAMES] ?: false,
+            useMaterialYou = prefs[Keys.USE_MATERIAL_YOU] ?: false,
+            customAccentSeed = prefs[Keys.CUSTOM_ACCENT_SEED] ?: 0,
+            notifyServiceReminder = prefs[Keys.NOTIFY_SERVICE] ?: false,
+            notifyBirthdays = prefs[Keys.NOTIFY_BIRTHDAYS] ?: false,
+            notifyBackupOverdue = prefs[Keys.NOTIFY_BACKUP] ?: false,
+            notifyPacketReminder = prefs[Keys.NOTIFY_PACKET] ?: false,
+            notifyTimeMinutes = (prefs[Keys.NOTIFY_TIME] ?: NotificationPlanner.DEFAULT_TIME_MINUTES)
+                .coerceIn(0, 24 * 60 - 1),
+            demoActive = prefs[Keys.DEMO_ACTIVE] ?: false,
+            lastSeenWhatsNew = prefs[Keys.LAST_SEEN_WHATS_NEW] ?: 0,
+            languageTag = prefs[Keys.LANGUAGE_TAG] ?: AppLanguage.ENGLISH.tag
         )
     }
 
@@ -345,6 +381,56 @@ class SettingsRepository(private val context: Context) {
         context.dataStore.edit { it[Keys.SHARE_CARD_ALLOW_NAMES] = enabled }
     }
 
+    // ---------- 5.2 appearance, reminders, demo, what's new, language ----------
+
+    /** Material You (wallpaper) colors, Android 12 and newer. Off by default. */
+    suspend fun setUseMaterialYou(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.USE_MATERIAL_YOU] = enabled }
+    }
+
+    /** A custom accent seed (ARGB int), or 0 for none. */
+    suspend fun setCustomAccentSeed(seedArgb: Int) {
+        context.dataStore.edit {
+            it[Keys.CUSTOM_ACCENT_SEED] = if (seedArgb == 0) 0 else AccentPalette.normalize(seedArgb)
+        }
+    }
+
+    suspend fun setNotifyServiceReminder(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.NOTIFY_SERVICE] = enabled }
+    }
+
+    suspend fun setNotifyBirthdays(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.NOTIFY_BIRTHDAYS] = enabled }
+    }
+
+    suspend fun setNotifyBackupOverdue(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.NOTIFY_BACKUP] = enabled }
+    }
+
+    suspend fun setNotifyPacketReminder(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.NOTIFY_PACKET] = enabled }
+    }
+
+    /** Time of day the daily reminder check runs, as minutes after midnight. */
+    suspend fun setNotifyTimeMinutes(minutes: Int) {
+        context.dataStore.edit { it[Keys.NOTIFY_TIME] = minutes.coerceIn(0, 24 * 60 - 1) }
+    }
+
+    /** True while the optional DEMO sample data is on this phone. */
+    suspend fun setDemoActive(active: Boolean) {
+        context.dataStore.edit { it[Keys.DEMO_ACTIVE] = active }
+    }
+
+    /** The version code whose "What's new" dialog the user has already seen. */
+    suspend fun setLastSeenWhatsNew(versionCode: Int) {
+        context.dataStore.edit { it[Keys.LAST_SEEN_WHATS_NEW] = versionCode }
+    }
+
+    /** The display language tag (Q3: English only in 5.x). */
+    suspend fun setLanguageTag(tag: String) {
+        context.dataStore.edit { it[Keys.LANGUAGE_TAG] = tag }
+    }
+
     // ---------- App lock / privacy / safe defaults (1.7) ----------
 
     suspend fun setAppLockEnabled(enabled: Boolean) {
@@ -456,6 +542,8 @@ class SettingsRepository(private val context: Context) {
             it[Keys.TEXT_SIZE] = TextSizeOption.SYSTEM.name
             it[Keys.UI_SIZE] = UiSizeOption.STANDARD.name
             it[Keys.TAB_LABELS] = TabLabelMode.AUTO.name
+            it[Keys.USE_MATERIAL_YOU] = false
+            it[Keys.CUSTOM_ACCENT_SEED] = 0
         }
     }
 

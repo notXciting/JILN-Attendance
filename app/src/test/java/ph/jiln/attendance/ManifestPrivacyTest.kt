@@ -43,7 +43,17 @@ class ManifestPrivacyTest {
         assertTrue(stripped.contains("INTERNET"))
         assertTrue(stripped.contains("ACCESS_NETWORK_STATE"))
 
-        val allowed = setOf("CAMERA", "INTERNET", "ACCESS_NETWORK_STATE")
+        // Q1 boundary: opt-in on-device permissions only. Local notifications
+        // are requested at runtime only after a reminder is turned on, and the
+        // boot receiver only re-arms that daily local alarm. No network
+        // permission is ever declared live.
+        val allowed = setOf(
+            "CAMERA",
+            "INTERNET",
+            "ACCESS_NETWORK_STATE",
+            "POST_NOTIFICATIONS",
+            "RECEIVE_BOOT_COMPLETED"
+        )
         val unexpected = permissions.filter { it !in allowed }
         assertTrue("Unexpected permission(s): $unexpected", unexpected.isEmpty())
 

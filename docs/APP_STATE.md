@@ -46,6 +46,26 @@ landed in the 5.0.0 revamp. The Room schema is at version 7 in
 exported; v7 adds `people.preferredName` / nickname, NULL for existing rows). Instrumented `MigrationTest` now covers 1->2->3->4->5->6 including the care
 tables (runs on a device/emulator only; not yet run since 4->5/5->6 were added).
 
+## 0.1 What changed in 5.2.0 (versionCode 17; Wave 5 slice, no schema change)
+
+The roadmap's Wave 3 (households, groups, tags, custom fields, imports, milestones) and
+Wave 4 (merge sync, Door Mode, Backup Health Center) were parked, not shipped. 5.2.0 ships
+the Wave 5 slice below plus the export-preview revamp requested during sign-off. Room
+stays at version 7; backups stay at their existing version.
+
+| Area | What the user can do | Main files | Tests |
+|------|----------------------|------------|-------|
+| Adaptive layout | Screens 600 dp or wider (tablets, foldables, landscape on large phones) use a navigation rail beside the content instead of the bottom bar; per-tab scroll/state survives rotation through the saveable state holder | `ui/AppRoot.kt` | manual |
+| Material You & custom accent | Appearance -> accent -> **Material You** on Android 12+ (disabled with a note below 12); **Custom accent** picks any seed color and derives a palette with every text/background pair at 4.5:1 contrast or better (light and dark), plus the 8 fixed accents | `data/AccentPalette.kt`, `ui/Theme.kt`, `ui/AppearanceScreen.kt`, `data/SettingsRepository.kt` (`dynamicColor`, `customAccentSeed`) | `Wave5PaletteTest` |
+| Opt-in on-device reminders (Q1) | Settings -> Reminders & notifications: weekly service-day reminder, birthday reminders, backup-overdue reminder (30 days), Monday packet reminder, reminder time (6/8/18/20h) and Send a test reminder. All off by default; notification permission is requested only when a switch is turned on. Scheduling is local via AlarmManager + boot receiver, no server, no internet | `data/NotificationPlanner.kt`, `notify/Reminders.kt`, `notify/ReminderReceiver.kt`, `notify/BootReceiver.kt`, `ui/Wave5Settings.kt`, `ui/SettingsScreen.kt`, `AndroidManifest.xml` | `Wave5PlatformTest` |
+| Home-screen widget | "JILN Attendance (This service)" RemoteViews widget: this service's present/marked count and the next gathering; refreshed from local data and deep-links into Attendance | `data/WidgetModel.kt`, `data/WidgetState.kt`, `notify/SundayWidgetProvider.kt`, `res/layout/widget_sunday.xml`, `res/xml/sunday_widget_info.xml`, `res/drawable/widget_bg.xml`, `ui/Wave5Cards.kt` (how-to card) | `Wave5PlatformTest` |
+| English-only i18n groundwork (Q3) | App language selector (Settings -> Sample data & language) lists the planned languages as "Coming later" with English active; string resources keep growing; data tokens/file names never translated | `data/Localization.kt`, `ui/Wave5Settings.kt`, `res/values/strings.xml` | `Wave5PlatformTest` |
+| Onboarding, demo, help, diagnostics | Sample data tagged DEMO (Home banner with one-tap Remove; real records untouched), What's new dialog once per version, redacted diagnostics ZIP shared by hand (no names/phones/tokens), Help & guides troubleshooting topics | `data/DemoData.kt`, `data/WhatsNew.kt`, `data/Diagnostics.kt`, `ui/Wave5Cards.kt`, `ui/AppRoot.kt`, `ui/SettingsScreen.kt` | `Wave5PlatformTest` |
+| Export preview revamp | Every export previews before saving: report setup Export opens the preview for the chosen format (PDF/CSV/XLSX) with an Export button there; Pulse Export CSV opens a scrollable preview dialog; a gathering's list export opens a preview with PDF/CSV/XLSX chips; member ID-card PNG export opens a swipeable per-card preview before saving; share cards open a preview dialog first | `ui/QrImagePreviewScreen.kt`, `ui/EventListPreviewScreen.kt`, `ui/QrCardsScreens.kt`, `ui/ExportScreens.kt`, `ui/InsightsScreen.kt`, `ui/ManageScreens.kt`, `ui/ReportsScreens.kt`, `ui/ShareCardUi.kt`, `ui/AppRoot.kt`, `ui/AppViewModel.kt` (`loadEventList`) | compile + manual |
+| Attendance simplifications | Only Present and Absent remain; Excused was removed from the UI and reports (legacy stored EXCUSED rows read as ABSENT). The selected-date header stays visible while scrolling the attendance list | `data/Entities.kt`, `data/AttendanceSession.kt`, `ui/AttendanceScreen.kt`, `ui/AttendanceSheets.kt`, `report/*.kt` | `V5AttendanceTest` |
+| Public copy gating (5.1 fix) | Public copy switch and `_Public` file tag only apply to reports that include personal columns; numbers-only reports never show it | `report/PublicCopy.kt`, `ui/ReportsScreens.kt`, `data/AppRepository.kt` | `PublicCopyTest` |
+| Build & privacy hardening | Release build keeps its R8 keep rules (`app/proguard-rules.pro`); the manifest still declares no internet permission (only camera, plus opt-in notifications and boot re-arm for reminders) | `app/build.gradle.kts`, `app/proguard-rules.pro`, `AndroidManifest.xml` | `ManifestPrivacyTest` |
+
 ---
 
 ## 1. Overview

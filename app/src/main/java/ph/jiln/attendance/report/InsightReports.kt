@@ -379,7 +379,7 @@ object InsightReports {
                 }
             ),
             footnotes = listOf(
-                "Only recorded services with attendance taken in this range count. Excused absences are skipped, not counted as missed."
+                "Only recorded services with attendance taken in this range count."
             ),
             glossary = listOf(
                 GlossaryEntry("People listed", "Everyone in the chosen scope (profile filter, guests, archived) that this summary lists."),
@@ -387,7 +387,7 @@ object InsightReports {
                 GlossaryEntry("Average attendance rate", "Total attended divided by total possible across everyone listed — one overall percentage."),
                 GlossaryEntry("Perfect attendance", "People who attended every service they were expected at in this range (possible above zero)."),
                 GlossaryEntry("Attended", "Services in the range where this person was marked present."),
-                GlossaryEntry("Possible", "Services in the range this person was expected at since joining: recorded services after their first day, minus excused ones."),
+                GlossaryEntry("Possible", "Services in the range this person was expected at since joining: recorded services after their first day."),
                 GlossaryEntry("Rate", "Attended divided by possible for this person; “—” when there was nothing to expect yet."),
                 GlossaryEntry("Streak", "How many consecutive recorded services this person attended, ending with the latest one."),
                 GlossaryEntry("Longest", "The person's longest run of consecutive attended services in this range."),

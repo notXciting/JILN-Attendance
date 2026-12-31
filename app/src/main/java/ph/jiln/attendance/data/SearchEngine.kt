@@ -129,6 +129,56 @@ object HelpTopics {
             body = "The app never uploads anything. Backups live in the Backups subfolder of the folder you chose in Settings, " +
                 "and exports in Exports. Nothing is sent over the internet; the app has no internet permission.",
             keywords = "storage folder offline privacy internet file"
+        ),
+        HelpTopic(
+            id = "reminders", title = "Reminders on this phone",
+            summary = "Optional local reminders for service day, birthdays, backups and the weekly packet.",
+            body = "Settings → Reminders & notifications. Every switch is off by default. " +
+                "Turn on what you want; your phone then asks once to allow notifications. " +
+                "Reminders are made on this phone only — there is no server, no account and the app has no internet permission. " +
+                "Pick a reminder time, and use Send a test reminder to check that notifications really show.",
+            keywords = "notification reminders service birthday backup packet alarm alert"
+        ),
+        HelpTopic(
+            id = "widget", title = "Home screen widget",
+            summary = "See this service's count and the next gathering without opening the app.",
+            body = "Touch and hold an empty spot on your home screen, tap Widgets, find JILN Attendance and place This service. " +
+                "It shows this service's present count, the rate and the next gathering. " +
+                "Tap the widget to open Attendance. It reads only the copy kept on this phone and never uses the internet.",
+            keywords = "widget home screen count sunday next gathering"
+        ),
+        HelpTopic(
+            id = "demo", title = "Sample data (DEMO)",
+            summary = "Try the app with clearly marked DEMO members and services.",
+            body = "On first-run setup tap Explore with sample data to see the app filled in. " +
+                "Every sample person, service and the demo location are tagged DEMO. " +
+                "Remove them in one tap from the banner at the top of Home or from Settings → Sample data & language. " +
+                "Removing DEMO data never touches the church's real records.",
+            keywords = "demo sample data trial try onboarding explore"
+        ),
+        HelpTopic(
+            id = "appearance", title = "Wallpaper colors and custom accent",
+            summary = "Use Material You on Android 12+, or pick your own accent color.",
+            body = "Appearance → Material You uses colors from your wallpaper on Android 12 and newer. " +
+                "Appearance → Custom accent lets you pick any color from the swatches; text and buttons are adjusted automatically " +
+                "so they stay readable. Reset appearance puts the hand-tuned theme back. Exports and printed sheets never change.",
+            keywords = "material you dynamic color accent custom theme wallpaper contrast"
+        ),
+        HelpTopic(
+            id = "diagnostics", title = "Exporting diagnostics",
+            summary = "A redacted report you can share by hand when asking for help.",
+            body = "Settings → Diagnostics → Export diagnostics makes a small ZIP with the app version, device model, " +
+                "record counts, last backup details and recent local errors. " +
+                "It never includes member names, phone numbers, notes or QR tokens. Nothing is uploaded — you choose whether to share it.",
+            keywords = "diagnostics support help bug report zip error log"
+        ),
+        HelpTopic(
+            id = "language", title = "Language",
+            summary = "English only for now, with the app ready for translations later.",
+            body = "Settings → Sample data & language shows the display language. English is the only language available in this version. " +
+                "The app is already prepared for translations, so more languages can be added later without changing any layout. " +
+                "Member names, backups and exported files are never translated.",
+            keywords = "language english filipino translation locale"
         )
     )
 

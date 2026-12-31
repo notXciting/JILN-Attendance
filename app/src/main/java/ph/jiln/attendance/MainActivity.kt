@@ -46,7 +46,9 @@ class MainActivity : FragmentActivity() {
                 themeMode = current?.themeMode ?: ph.jiln.attendance.data.ThemeMode.SYSTEM,
                 accent = current?.accent ?: ph.jiln.attendance.data.AccentTheme.NAVY_GOLD,
                 textScale = current?.textSize?.scale ?: 1f,
-                uiScale = current?.uiSize?.scale ?: 1f
+                uiScale = current?.uiSize?.scale ?: 1f,
+                materialYou = current?.useMaterialYou ?: false,
+                customAccentSeed = current?.customAccentSeed ?: 0
             ) {
                 AppRoot(
                     viewModel = viewModel,

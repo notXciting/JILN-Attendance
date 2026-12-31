@@ -27,6 +27,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DatePicker
@@ -269,7 +270,8 @@ fun formatGatheringTime(timeMinutes: Int?): String {
 fun GatheringsScreen(
     viewModel: AppViewModel,
     onBack: () -> Unit,
-    onOpenGathering: (Gathering) -> Unit = {}
+    onOpenGathering: (Gathering) -> Unit = {},
+    onOpenEventList: (Gathering) -> Unit = {}
 ) {
     val gatherings by viewModel.gatherings.collectAsState()
     val locations by viewModel.locations.collectAsState()
@@ -455,31 +457,19 @@ fun GatheringsScreen(
                             )
                             if (typeByUuid[g.typeUuid]?.isSundayService != true) {
                                 Spacer(Modifier.height(6.dp))
-                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    OutlinedButton(
-                                        onClick = {
-                                            viewModel.exportEventList(
-                                                g.uuid, ph.jiln.attendance.report.ReportFormat.PDF
-                                            )
-                                        },
-                                        shape = RoundedCornerShape(10.dp)
-                                    ) { Text("List PDF", style = MaterialTheme.typography.labelSmall) }
-                                    OutlinedButton(
-                                        onClick = {
-                                            viewModel.exportEventList(
-                                                g.uuid, ph.jiln.attendance.report.ReportFormat.CSV
-                                            )
-                                        },
-                                        shape = RoundedCornerShape(10.dp)
-                                    ) { Text("List CSV", style = MaterialTheme.typography.labelSmall) }
-                                    OutlinedButton(
-                                        onClick = {
-                                            viewModel.exportEventList(
-                                                g.uuid, ph.jiln.attendance.report.ReportFormat.XLSX
-                                            )
-                                        },
-                                        shape = RoundedCornerShape(10.dp)
-                                    ) { Text("List XLSX", style = MaterialTheme.typography.labelSmall) }
+                                // One entry point: the preview screen shows the
+                                // list pages and offers PDF / CSV / XLSX there.
+                                OutlinedButton(
+                                    onClick = { onOpenEventList(g) },
+                                    shape = RoundedCornerShape(10.dp)
+                                ) {
+                                    Icon(
+                                        Icons.Filled.Visibility,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Spacer(Modifier.width(6.dp))
+                                    Text("Preview & export list", style = MaterialTheme.typography.labelSmall)
                                 }
                             }
                         }

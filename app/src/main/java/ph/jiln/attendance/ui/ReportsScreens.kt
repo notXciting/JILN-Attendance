@@ -121,6 +121,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
@@ -274,7 +275,7 @@ fun ReportSetupScreen(
     state: ReportSetupState,
     onStateChange: (ReportSetupState) -> Unit,
     onBack: () -> Unit,
-    onPreview: (ReportSpec) -> Unit
+    onPreview: (ReportSpec, ReportFormat) -> Unit
 ) {
     val settingsOrNull by viewModel.settings.collectAsState()
     val settings = settingsOrNull ?: AppSettings()
@@ -880,16 +881,16 @@ fun ReportSetupScreen(
                     text = "Preview",
                     icon = Icons.Filled.Visibility,
                     enabled = setupIssue == null,
-                    onClick = { onPreview(spec) },
+                    onClick = { onPreview(spec, state.format) },
                     modifier = Modifier.weight(1f)
                 )
                 JilnPrimaryButton(
                     text = if (busy) "Preparing…" else "Export ${state.format.label}",
                     icon = if (busy) null else Icons.Filled.Description,
                     enabled = !busy && setupIssue == null,
-                    onClick = {
-                        viewModel.exportReport(spec, state.format) { fileName -> lastExported = fileName }
-                    },
+                    // Every export previews first: this opens the preview for the
+                    // chosen format, and the preview's own button saves the file.
+                    onClick = { onPreview(spec, state.format) },
                     modifier = Modifier.weight(1.3f)
                 )
             }
@@ -1152,10 +1153,12 @@ fun ReportSetupScreen(
 fun ReportPreviewScreen(
     viewModel: AppViewModel,
     spec: ReportSpec,
+    format: ReportFormat,
     onBack: () -> Unit
 ) {
     val context = LocalContext.current
     val busy by viewModel.busy.collectAsState()
+    val isPdf = format == ReportFormat.PDF
 
     var document by remember(spec) { mutableStateOf<ReportDocument?>(null) }
     LaunchedEffect(spec) {
@@ -1174,18 +1177,40 @@ fun ReportPreviewScreen(
     var showGlossary by remember { mutableStateOf(false) }
     var showCardDialog by remember { mutableStateOf(false) }
     var shareDraft by remember(spec) { mutableStateOf<ShareDraft?>(null) }
+    var savedName by remember(spec, format) { mutableStateOf<String?>(null) }
     val settingsOrNull by viewModel.settings.collectAsState()
     val settings = settingsOrNull ?: AppSettings()
     val currentDocument = document
+    // CSV and XLSX hold the same report tables the pages above paint; the
+    // note says so under the pages instead of the PDF-only Print / Share.
+    val formatNote: (@Composable () -> Unit)? = if (isPdf) null else {
+        {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(JilnColors.Chrome)
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Text(
+                    text = "The preview shows the report content. The ${format.label} file contains the same tables.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = JilnColors.ChromeMuted,
+                    textAlign = TextAlign.Center
+                )
+            }
+        }
+    }
 
     DocumentPreviewScaffold(
-        title = spec.fileName(ReportFormat.PDF),
+        title = spec.fileName(format),
         onBack = onBack,
         pageCount = pageCount,
         pagerState = pagerState,
         pageWidth = painter?.pageWidth ?: ReportPainter.PAGE_WIDTH,
         pageHeight = painter?.pageHeight ?: ReportPainter.PAGE_HEIGHT,
         showLoading = painter == null || currentDocument == null,
+        caption = savedName?.let { "Saved: $it" },
         topActions = {
             IconButton(onClick = { showCardDialog = true }, enabled = currentDocument != null) {
                 Icon(
@@ -1194,60 +1219,64 @@ fun ReportPreviewScreen(
                     tint = if (currentDocument != null) Color.White else JilnColors.ChromeDisabled
                 )
             }
-            IconButton(
-                onClick = {
-                    if (currentDocument != null) {
-                        val manager = context.getSystemService(Context.PRINT_SERVICE) as? PrintManager
-                        manager?.print(
-                            spec.fileName(ReportFormat.PDF),
-                            ReportPrintAdapter(currentDocument, logoBitmap),
-                            PrintAttributes.Builder()
-                                .setMediaSize(
-                                    if (ReportPainter(currentDocument, logoBitmap).isLandscape) {
-                                        PrintAttributes.MediaSize.ISO_A4.asLandscape()
-                                    } else {
-                                        PrintAttributes.MediaSize.ISO_A4
-                                    }
-                                )
-                                .setColorMode(PrintAttributes.COLOR_MODE_COLOR)
-                                .setMinMargins(PrintAttributes.Margins.NO_MARGINS)
-                                .build()
-                        )
-                    }
-                },
-                enabled = currentDocument != null
-            ) {
-                Icon(
-                    Icons.Filled.Print,
-                    contentDescription = "Print report",
-                    tint = if (currentDocument != null) Color.White else JilnColors.ChromeDisabled
-                )
-            }
-            IconButton(
-                onClick = {
-                    viewModel.prepareReportShare(spec, ReportFormat.PDF) { file, _ ->
-                        if (file != null) {
-                            shareDraft = ShareDraft.Document(
-                                file = file,
-                                mime = ReportFormat.PDF.mimeType,
-                                subject = spec.fileName(ReportFormat.PDF),
-                                note = "Page 1 of the report is shown. Share opens the phone's share menu."
+            if (isPdf) {
+                IconButton(
+                    onClick = {
+                        if (currentDocument != null) {
+                            val manager = context.getSystemService(Context.PRINT_SERVICE) as? PrintManager
+                            manager?.print(
+                                spec.fileName(ReportFormat.PDF),
+                                ReportPrintAdapter(currentDocument, logoBitmap),
+                                PrintAttributes.Builder()
+                                    .setMediaSize(
+                                        if (ReportPainter(currentDocument, logoBitmap).isLandscape) {
+                                            PrintAttributes.MediaSize.ISO_A4.asLandscape()
+                                        } else {
+                                            PrintAttributes.MediaSize.ISO_A4
+                                        }
+                                    )
+                                    .setColorMode(PrintAttributes.COLOR_MODE_COLOR)
+                                    .setMinMargins(PrintAttributes.Margins.NO_MARGINS)
+                                    .build()
                             )
                         }
-                    }
-                },
-                enabled = currentDocument != null && !busy
-            ) {
-                Icon(
-                    Icons.Filled.Share,
-                    contentDescription = "Share report",
-                    tint = if (currentDocument != null) Color.White else JilnColors.ChromeDisabled
-                )
+                    },
+                    enabled = currentDocument != null
+                ) {
+                    Icon(
+                        Icons.Filled.Print,
+                        contentDescription = "Print report",
+                        tint = if (currentDocument != null) Color.White else JilnColors.ChromeDisabled
+                    )
+                }
+                IconButton(
+                    onClick = {
+                        viewModel.prepareReportShare(spec, ReportFormat.PDF) { file, _ ->
+                            if (file != null) {
+                                shareDraft = ShareDraft.Document(
+                                    file = file,
+                                    mime = ReportFormat.PDF.mimeType,
+                                    subject = spec.fileName(ReportFormat.PDF),
+                                    note = "Page 1 of the report is shown. Share opens the phone's share menu."
+                                )
+                            }
+                        }
+                    },
+                    enabled = currentDocument != null && !busy
+                ) {
+                    Icon(
+                        Icons.Filled.Share,
+                        contentDescription = "Share report",
+                        tint = if (currentDocument != null) Color.White else JilnColors.ChromeDisabled
+                    )
+                }
             }
         },
         footerAction = {
             Button(
-                onClick = { viewModel.exportReport(spec, ReportFormat.PDF) },
+                onClick = {
+                    viewModel.exportReport(spec, format) { fileName -> savedName = fileName }
+                },
                 enabled = !busy && currentDocument != null,
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(JilnTokens.Radius.lg),
@@ -1257,12 +1286,13 @@ fun ReportPreviewScreen(
                 )
             ) {
                 Text(
-                    text = if (busy) "Exporting…" else "Export PDF",
+                    text = if (busy) "Exporting…" else "Export ${format.label}",
                     style = MaterialTheme.typography.labelLarge,
                     maxLines = 1
                 )
             }
         },
+        bottomBar = formatNote,
         overlay = {
             if (currentDocument != null && currentDocument.glossary.isNotEmpty()) {
                 FloatingActionButton(

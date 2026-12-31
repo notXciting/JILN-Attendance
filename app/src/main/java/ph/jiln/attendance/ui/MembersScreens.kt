@@ -781,8 +781,7 @@ fun MemberDetailScreen(
                             )
                             Spacer(Modifier.width(8.dp))
                             Text(
-                                text = "${DateUtils.formatDisplay(LocalDate.ofEpochDay(mark.dateEpochDay))} · ${mark.title}" +
-                                    if (mark.excused) " · excused" else "",
+                                text = "${DateUtils.formatDisplay(LocalDate.ofEpochDay(mark.dateEpochDay))} · ${mark.title}",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 1,

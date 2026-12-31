@@ -43,7 +43,7 @@ data class DoorLog(
     val entries: List<DoorEntry> = emptyList(),
     val cap: Int = DEFAULT_CAP
 ) {
-    /** People this session marked present (excused-then-present counts). */
+    /** People this session marked present (an absent-then-present row counts). */
     val checkedInCount: Int get() = entries.count { it.status == QrScanStatus.PRESENT }
 
     /** Entries newest first, the order the door list shows them. */

@@ -159,15 +159,16 @@ class InsightsEngineTest {
     }
 
     @Test
-    fun excusedMembersLeaveTheBase() {
-        val excused = attendance + mark("dan", "g3", AttendanceStatus.EXCUSED)
+    fun absentMarksDoNotCountAsPresentOrLeaveTheBase() {
+        val withAbsence = attendance + mark("dan", "g3", AttendanceStatus.ABSENT)
         val insights = InsightsEngine.build(
-            today = today, people = people, gatherings = gatherings, attendance = excused
+            today = today, people = people, gatherings = gatherings, attendance = withAbsence
         )
-        // Dan excused at Mar 22: still an active member (base unchanged), but
-        // only expected at 3 of the 4 services and missed all of them.
+        // Dan marked absent at Mar 22: still an active member (base unchanged)
+        // and never present at any service.
         val last = insights.services[3]
         assertEquals(4, last.active)
+        assertEquals(2, last.present)
         val danSegment = insights.segments.first { "dan" in it.memberUuids }.segment
         assertEquals(EngagementSegment.INACTIVE, danSegment)
     }

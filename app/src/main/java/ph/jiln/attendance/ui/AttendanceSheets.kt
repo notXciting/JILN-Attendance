@@ -39,7 +39,7 @@ import ph.jiln.attendance.data.AttendanceSessionSummary
 import ph.jiln.attendance.data.AttendanceStatus
 
 /**
- * Row quick sheet (long-press a member): Present, Excused, Not marked and a
+ * Row quick sheet (long-press a member): Present, Not marked and a
  * free-form note. [currentStatus] is null when the person is not marked.
  */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -87,14 +87,8 @@ fun AttendanceRowSheet(
                 onClick = { onSelect(AttendanceStatus.PRESENT, note.trim().ifBlank { null }) }
             )
             StatusOptionRow(
-                label = "Excused",
-                hint = "Told us in advance; not counted absent",
-                selected = currentStatus == AttendanceStatus.EXCUSED,
-                onClick = { onSelect(AttendanceStatus.EXCUSED, note.trim().ifBlank { null }) }
-            )
-            StatusOptionRow(
                 label = "Not marked",
-                hint = "Neither present nor excused",
+                hint = "Neither present nor counted",
                 selected = currentStatus == null,
                 onClick = { onSelect(null, null) }
             )
@@ -152,7 +146,7 @@ private fun StatusOptionRow(
 
 /**
  * "Review & finish service" sheet: summarizes a gathering without locking it.
- * Present / excused / absent names, anonymous walk-in stepper, gathering
+ * Present / absent names, anonymous walk-in stepper, gathering
  * notes, and shortcuts to follow up and back up.
  */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -162,7 +156,6 @@ fun ServiceReviewSheet(
     dateLabel: String,
     summary: AttendanceSessionSummary,
     presentNames: List<String>,
-    excusedNames: List<String>,
     absentNames: List<String>,
     notes: String,
     onWalkInChange: (Int) -> Unit,
@@ -196,7 +189,6 @@ fun ServiceReviewSheet(
 
             JilnCard(tonal = true, padding = 14.dp) {
                 SummaryLine("Members present", "${summary.presentMembers}")
-                SummaryLine("Members excused", "${summary.excusedMembers}")
                 SummaryLine("Members absent", "${summary.absentMembers}")
                 SummaryLine("Guests present", "${summary.presentGuests}")
                 SummaryLine("First-timers present", "${summary.firstTimersPresent}")
@@ -262,9 +254,6 @@ fun ServiceReviewSheet(
 
             if (presentNames.isNotEmpty()) {
                 ReviewNames("Present (${presentNames.size})", presentNames)
-            }
-            if (excusedNames.isNotEmpty()) {
-                ReviewNames("Excused (${excusedNames.size})", excusedNames)
             }
             if (absentNames.isNotEmpty()) {
                 ReviewNames("Absent (${absentNames.size})", absentNames)

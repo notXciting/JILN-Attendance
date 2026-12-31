@@ -166,7 +166,58 @@ phones.
   next step, summary) from the preview, PDF, CSV and XLSX, labels the subtitle
   and footnotes "Public copy", and names the file `..._Public.<ext>`.
   Aggregate numbers and names stay; the audience is saved with presets (old
-  presets decode as Internal).
+  presets decode as Internal). The switch only appears on reports that
+  actually include personal columns (Sunday Service Report, Member Roster /
+  Directory, Follow-up / Absentee Report, First-Timer & Retention Report,
+  Care & Follow-up Status, Birthday & Milestone Calendar, Gathering &
+  Service Summary); numbers-only reports (for example Monthly Attendance
+  Summary or Attendance Trends) never show it.
+
+### Adaptive layout, Material You & custom accents (new in 5.2)
+
+- **Adaptive layout:** phones keep the bottom tab bar; tablets, foldables and
+  any screen 600 dp or wider get a **navigation rail** beside the content,
+  and the Home cards use the extra width. The open tab and screen survive
+  rotation and the app being killed in the background.
+- **Material You** (Android 12 or newer): Appearance -> accent -> **Material
+  You** follows your wallpaper colors. On older phones the option is shown
+  disabled with a note that it needs Android 12. The eight fixed accents
+  stay as they were.
+- **Custom accent:** Appearance -> **Custom accent** lets you pick a color
+  seed (presets or the phone's color picker). The app derives the palette and
+  keeps every text/background pair readable (at least 4.5:1 contrast, tested
+  for light and dark).
+
+### Reminders, home-screen widget & sample data (new in 5.2)
+
+- **Reminders & notifications** (Settings, off by default, on this phone
+  only - no server, no accounts, no internet): weekly service-day reminder,
+  birthday reminders, backup-overdue reminder (after 30 days without a
+  backup), weekly packet reminder (Mondays), a reminder time (6:00 AM,
+  8:00 AM, 6:00 PM, 8:00 PM) and **Send a test reminder**. Turning a switch
+  on asks Android for notification permission the first time. The
+  notification permission is only declared for this opt-in feature, and the
+  app still declares no internet permission.
+- **Home screen widget** "JILN Attendance (This service)": this service's
+  count, present/marked and the next gathering, refreshed from the app's own
+  data (no network). Tap it to open Attendance. Settings explains how to
+  place it.
+- **Sample data:** Settings -> Sample data & language -> **Add sample data**
+  adds a few clearly tagged DEMO people and gatherings so you can try the
+  app; a banner on Home reminds you while it is on and **Remove** deletes
+  every DEMO record in one tap without touching real records.
+- **Language:** English only in 5.x. The language card lists the planned
+  languages with "Coming later" and the English switch on, so translations
+  can be added later without code changes. Exported files, backups and
+  member data are never translated.
+- **What's new** shows once after the app updates to a new version, and
+  **Export diagnostics** saves a redacted ZIP (app version, device model,
+  record counts, last backup, recent local errors) that you share yourself -
+  it never contains names, phone numbers, notes or QR tokens.
+- **Help & guides** includes troubleshooting topics for lost backup access,
+  a denied camera and restoring an older backup.
+- **Attendance:** only **Present** and **Absent** now - the Excused status
+  was removed; old Excused rows read as Absent.
 
 ### Members
 
@@ -280,6 +331,13 @@ phones.
 - The Export screen keeps the selected mode (Monthly or Weekly), month, and
   Sunday after you open and close Preview. **Export DOCX** is disabled with
   an explanation when there are no members to export.
+- **Every export previews before saving (5.2):** report setup's Export button
+  opens the preview for the chosen format (PDF, CSV (Excel), XLSX (Excel))
+  and the preview screen has the **Export <format>** button; Pulse -> **Export
+  CSV** opens a scrollable preview of the aggregate CSV first; a gathering's
+  **Preview & export list** opens the list preview with PDF / CSV / XLSX
+  chips and an Export button; and ID card PNG images open the swipeable card
+  preview described under QR ID cards. No file is written before you see it.
 - Export a **DOCX** generated from the church's original
   `JILN_Attendance_Sheet.docx` template: same embedded logo, 13 × 8.5 in
   landscape page, colors, WEEK/ATTENDANCE and PROFILE columns, and NOTES
@@ -341,8 +399,11 @@ phones.
   bottom navigation beneath a short summary (e.g. "2 members, 1 page") and a
   file-name caption under the preview. Nothing scrolls underneath the pinned
   button.
-- **Export PNG images** saves one image per selected member (same card or
-  sticker layout as the PDF, 300 DPI) into
+- **Export PNG images** now opens a **swipeable card preview first** - one
+  page per member card in the chosen layout ("Card N of M - <name>"), swipe
+  left/right to see every card before anything is saved - and the footer
+  button **Export N PNG images** saves one image per selected member (same
+  card or sticker layout as the PDF, 300 DPI) into
   `Exports/JILN_QR_ID_Cards_<date>/` or `Exports/JILN_QR_Stickers_<date>/`,
   named `01_<Member_Name>.png`, `02_...` in alphabetical order.
 - **Make ID card** on a member's page opens ID cards with only that member
@@ -663,7 +724,7 @@ app/src/androidTest/   Compose UI + rendering checks on a device/emulator
 
 ## Tests
 
-`app/src/test` has **407 unit tests in 46 classes** covering Sunday/week
+`app/src/test` has **429 unit tests in 48 classes** covering Sunday/week
 mapping, age calculation, profile suggestions, profile derivation at every
 age-band boundary, QR token format/payload/uniqueness and restore-time token
 issuing, dual-check sheet ticking, QR selection/layout geometry and page
@@ -698,7 +759,18 @@ round trip, old rows), the setup summary and validation helpers, report
 packets (recipes, contents rows, page spans), the XLSX workbook writer, and
 share cards / public copies (aggregate-only default, names only when allowed,
 no phone or birthdate on a card; public-copy redaction removes phone, age,
-birthday and notes from every output).
+birthday and notes from every output). (In 5.2 the Public copy switch is
+gated to the reports that actually carry personal columns: numbers-only
+reports never offer it.)
+
+The 5.2 suites add the accent palette (custom seed derivation and 4.5:1
+contrast for every light/dark pair), the reminder planner (which reminder is
+due, quiet/off by default, local-only text), the widget model (this
+service's count and next gathering), the demo data tags (DEMO removal never
+touches real rows), localization groundwork (known language tags, English
+available now), What's new, diagnostics (counts only, no names/phones/tokens)
+and a manifest check confirming only the opt-in notification and boot
+permissions join the camera.
 
 `app/src/androidTest` adds Compose UI and render checks for setup flow and
 insets, report and sheet page rendering (long names, three-digit counts,

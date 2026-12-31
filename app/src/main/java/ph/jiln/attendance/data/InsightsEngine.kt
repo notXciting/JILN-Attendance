@@ -310,7 +310,7 @@ object InsightsEngine {
 
     /**
      * Engagement segments over the last [SEGMENT_WINDOW] recorded services for
-     * active non-guest members (excused marks are skipped):
+     * active non-guest members:
      * - Regular: attended at least 75% of the services they were expected at.
      * - At risk: came at least once, but missed both of the last two services
      *   (or attended within 30 days yet missed the window entirely).
@@ -327,15 +327,13 @@ object InsightsEngine {
         val lastTwo = window.takeLast(2)
         val buckets = EngagementSegment.entries.associateWith { mutableListOf<String>() }
         for (m in activeMembers) {
-            val expected = window.filter { m.uuid !in it.excusedPersonUuids }
+            val expected = window
             if (expected.isEmpty() && window.isNotEmpty()) continue
             if (window.isEmpty()) continue
             val attended = expected.count { m.uuid in it.presentPersonUuids }
             val possible = expected.size
             val missedLastTwo = lastTwo.isNotEmpty() &&
-                lastTwo.filter { m.uuid !in it.excusedPersonUuids }.let { l2 ->
-                    l2.isNotEmpty() && l2.none { m.uuid in it.presentPersonUuids }
-                }
+                lastTwo.none { m.uuid in it.presentPersonUuids }
             val attendedRecently = recorded.any {
                 it.dateEpochDay >= recentCutoff && it.dateEpochDay <= today.toEpochDay() &&
                     m.uuid in it.presentPersonUuids

@@ -321,7 +321,7 @@ class Wave1DirectoryMergeTest {
     fun windowRateAndLabelDescribeTheLastGatherings() {
         val g = (1..12).map { i -> gathering("g$i", today.minusWeeks((12 - i).toLong())) }
         val p = person("p", "Maria Santos", createdAt = joinedOn(today.minusYears(1)))
-        // Present in the latest 7 of 12, no mark in the first 5, never excused.
+        // Present in the latest 7 of 12, no mark in the first 5 (never marked absent).
         // "q" is present at all 12 so every gathering counts as recorded.
         val att = g.flatMapIndexed { index, gathering ->
             val q = mark("q", gathering.uuid)

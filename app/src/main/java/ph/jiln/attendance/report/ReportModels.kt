@@ -207,12 +207,11 @@ enum class ReportAudience(val label: String) {
 }
 
 /**
- * Attendance 2.0 extras fed to the classic report builders: people excused on
- * a date (never present, never absent) and anonymous walk-ins counted at the
- * door. Empty defaults keep every pre-5.0 report exactly the same.
+ * Attendance 2.0 extras fed to the classic report builders: anonymous
+ * walk-ins counted at the door. Empty defaults keep every pre-5.0 report
+ * exactly the same.
  */
 data class ReportExtras(
-    val excusedByDay: Map<Long, Set<String>> = emptyMap(),
     val walkInsByDay: Map<Long, Int> = emptyMap()
 )
 

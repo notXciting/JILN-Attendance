@@ -16,7 +16,9 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -34,6 +36,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
+import androidx.compose.material3.NavigationRail
+import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Snackbar
 import androidx.compose.material3.SnackbarHost
@@ -95,9 +99,15 @@ sealed interface Route {
         val kind: ph.jiln.attendance.report.ReportKind,
         val state: ph.jiln.attendance.report.ReportSetupState = ph.jiln.attendance.report.ReportSetupState()
     ) : Route
-    data class ReportPreview(val spec: ph.jiln.attendance.report.ReportSpec) : Route
+    data class ReportPreview(
+        val spec: ph.jiln.attendance.report.ReportSpec,
+        val format: ph.jiln.attendance.report.ReportFormat =
+            ph.jiln.attendance.report.ReportFormat.PDF
+    ) : Route
     data class ScanQr(val gatheringUuid: String, val gatheringTitle: String? = null) : Route
     data class QrCardsPreview(val spec: QrExportSpec) : Route
+    data class QrImagePreview(val spec: QrExportSpec) : Route
+    data class EventListPreview(val gatheringUuid: String) : Route
     data object Search : Route
     data class Help(val topicId: String? = null) : Route
     data object CareQueue : Route
@@ -185,6 +195,10 @@ fun AppRoot(
     val scrollMemory = remember { ScrollMemory() }
     val current = backStack.last()
     val currentRoute = current.route
+    // Adaptive layout (5.2): phones keep the bottom bar; tablets, foldables
+    // and landscape phones (600dp and wider) get a side navigation rail so
+    // lists keep their full height.
+    val wideLayout = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp >= 600
 
     fun push(route: Route) {
         backStack += NavEntry(nextNavId++, route, backStack.size)
@@ -208,7 +222,8 @@ fun AppRoot(
     )
     val isDarkScreen = !settings.onboardingDone || effectiveDark ||
         currentRoute is Route.ExportPreview || currentRoute is Route.ReportPreview ||
-        currentRoute is Route.ScanQr || currentRoute is Route.QrCardsPreview
+        currentRoute is Route.ScanQr || currentRoute is Route.QrCardsPreview ||
+        currentRoute is Route.QrImagePreview || currentRoute is Route.EventListPreview
     SideEffect {
         val activity = context as? Activity
         if (activity != null) {
@@ -278,7 +293,7 @@ fun AppRoot(
             }
         },
         bottomBar = {
-            if (currentRoute is Route.Main) {
+            if (currentRoute is Route.Main && !wideLayout) {
                 BottomBar(
                     tab = tab,
                     onSelect = { goTab(it) },
@@ -293,11 +308,22 @@ fun AppRoot(
         // background instead of the scaffold's light container color.
         val isFullscreenRoute = currentRoute is Route.ScanQr ||
             currentRoute is Route.QrCardsPreview ||
+            currentRoute is Route.QrImagePreview ||
+            currentRoute is Route.EventListPreview ||
             currentRoute is Route.ExportPreview ||
             currentRoute is Route.ReportPreview
+        Row(Modifier.fillMaxSize()) {
+        if (currentRoute is Route.Main && wideLayout) {
+            RailBar(
+                tab = tab,
+                onSelect = { goTab(it) },
+                tabLabelMode = settings.tabLabelMode
+            )
+        }
         Box(
             modifier = Modifier
-                .fillMaxSize()
+                .weight(1f)
+                .fillMaxHeight()
                 .then(
                     if (isFullscreenRoute) Modifier
                     else Modifier
@@ -345,7 +371,12 @@ fun AppRoot(
                                 screenState.SaveableStateProvider("tab-${activeTab.name}") {
                                 Box(Modifier.fillMaxSize()) {
                                     when (activeTab) {
-                                        Tab.HOME -> HomeScreen(
+                                        Tab.HOME -> Column(Modifier.fillMaxSize()) {
+                                            DemoBanner(
+                                                active = settings.demoActive,
+                                                onRemove = { viewModel.clearDemoData() }
+                                            )
+                                            HomeScreen(
                                             viewModel = viewModel,
                                             onTakeAttendance = { goTab(Tab.ATTENDANCE) },
                                             onTakeAttendanceForGathering = { target ->
@@ -365,7 +396,8 @@ fun AppRoot(
                                             onOpenInsights = { push(Route.Insights) },
                                             onOpenPackets = { push(Route.Packets) },
                                             onChooseFolder = chooseFolder
-                                        )
+                                            )
+                                        }
                                         Tab.MEMBERS -> MembersScreen(
                                             viewModel = viewModel,
                                             onOpenMember = { push(Route.MemberDetail(it)) },
@@ -399,6 +431,7 @@ fun AppRoot(
                                                 push(Route.ReportSetup(kind, viewModel.initialReportState(kind)))
                                             },
                                             onOpenQrPreview = { spec -> push(Route.QrCardsPreview(spec)) },
+                                            onOpenQrImagePreview = { spec -> push(Route.QrImagePreview(spec)) },
                                             onOpenPulse = { push(Route.Insights) },
                                             onOpenPackets = { push(Route.Packets) }
                                         )
@@ -480,6 +513,9 @@ fun AppRoot(
                             onOpenGathering = { gathering ->
                                 attendanceSelection = AttendancePreset.selectionFor(gathering)
                                 push(Route.AttendanceGathering(gathering.uuid))
+                            },
+                            onOpenEventList = { gathering ->
+                                push(Route.EventListPreview(gathering.uuid))
                             }
                         )
                         is Route.AttendanceGathering -> AttendanceScreen(
@@ -514,11 +550,12 @@ fun AppRoot(
                                 }
                             },
                             onBack = { pop() },
-                            onPreview = { push(Route.ReportPreview(it)) }
+                            onPreview = { spec, format -> push(Route.ReportPreview(spec, format)) }
                         )
                         is Route.ReportPreview -> ReportPreviewScreen(
                             viewModel = viewModel,
                             spec = route.spec,
+                            format = route.format,
                             onBack = { pop() }
                         )
                         is Route.ScanQr -> ScanQrScreen(
@@ -539,6 +576,16 @@ fun AppRoot(
                         is Route.QrCardsPreview -> QrCardsPreviewScreen(
                             viewModel = viewModel,
                             spec = route.spec,
+                            onBack = { pop() }
+                        )
+                        is Route.QrImagePreview -> QrImagePreviewScreen(
+                            viewModel = viewModel,
+                            spec = route.spec,
+                            onBack = { pop() }
+                        )
+                        is Route.EventListPreview -> EventListPreviewScreen(
+                            viewModel = viewModel,
+                            gatheringUuid = route.gatheringUuid,
                             onBack = { pop() }
                         )
                         is Route.Search -> GlobalSearchScreen(
@@ -629,12 +676,22 @@ fun AppRoot(
             }
             }
         }
+        }
     }
     // Shown over the main UI (and over Home right after a setup restore).
     if (passwordKept) {
         BackupPasswordKeptDialog(
             onOk = { viewModel.dismissBackupPasswordKept() },
             onChangePassword = openChangeBackupPassword
+        )
+    }
+    // One-time "What's new" after an update (5.5).
+    if (ph.jiln.attendance.data.WhatsNew.shouldShow(settings.lastSeenWhatsNew)) {
+        WhatsNewDialog(
+            versionCode = ph.jiln.attendance.data.WhatsNew.VERSION_CODE,
+            onDismiss = {
+                viewModel.markWhatsNewSeen(ph.jiln.attendance.data.WhatsNew.VERSION_CODE)
+            }
         )
     }
 }
@@ -732,6 +789,45 @@ private fun BottomBar(
                     )
                 )
             }
+        }
+    }
+}
+
+/** Side navigation rail for wide screens (5.2): same tabs, stacked vertically. */
+@Composable
+private fun RailBar(
+    tab: Tab,
+    onSelect: (Tab) -> Unit,
+    tabLabelMode: ph.jiln.attendance.data.TabLabelMode
+) {
+    NavigationRail(
+        containerColor = MaterialTheme.colorScheme.surface,
+        header = {
+            Icon(
+                Icons.Filled.CalendarMonth,
+                contentDescription = "JILN Attendance",
+                tint = MaterialTheme.colorScheme.primary
+            )
+        }
+    ) {
+        for (itemTab in Tab.entries) {
+            val selected = tab == itemTab
+            NavigationRailItem(
+                selected = selected,
+                onClick = { onSelect(itemTab) },
+                icon = { Icon(tabIcon(itemTab, selected), contentDescription = itemTab.label) },
+                label = {
+                    if (tabLabelMode != ph.jiln.attendance.data.TabLabelMode.ICONS_ONLY) {
+                        Text(
+                            text = itemTab.label,
+                            style = MaterialTheme.typography.labelMedium,
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
+                },
+                alwaysShowLabel = tabLabelMode != ph.jiln.attendance.data.TabLabelMode.ICONS_ONLY
+            )
         }
     }
 }

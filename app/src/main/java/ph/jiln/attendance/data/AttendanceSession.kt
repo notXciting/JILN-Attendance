@@ -11,7 +11,6 @@ import java.util.Locale
  */
 data class AttendanceSessionSummary(
     val presentMembers: Int,
-    val excusedMembers: Int,
     val absentMembers: Int,
     val presentGuests: Int,
     val firstTimersPresent: Int,
@@ -30,8 +29,7 @@ object AttendanceSession {
     /**
      * Summarizes one gathering from the active (non-archived, non-deleted)
      * people and the active attendance rows. Members are active non-guests;
-     * excused members are neither present nor absent, so they are not counted
-     * in the absent tally.
+     * every active member not marked present counts as absent.
      */
     fun summarize(
         people: List<Person>,
@@ -45,16 +43,13 @@ object AttendanceSession {
             it.gatheringUuid == gatheringUuid && it.deletedAt == null && byUuid.containsKey(it.personUuid)
         }
         val present = marks.filter { it.statusEnum == AttendanceStatus.PRESENT }.map { byUuid.getValue(it.personUuid) }
-        val excused = marks.filter { it.statusEnum == AttendanceStatus.EXCUSED }.map { byUuid.getValue(it.personUuid) }
         val members = active.filter { !it.isGuest }
         val memberIds = members.map { it.uuid }.toSet()
         val presentMembers = present.count { it.uuid in memberIds }
-        val excusedMembers = excused.count { it.uuid in memberIds }
         val presentGuests = present.filter { it.isGuest }
         return AttendanceSessionSummary(
             presentMembers = presentMembers,
-            excusedMembers = excusedMembers,
-            absentMembers = (members.size - presentMembers - excusedMembers).coerceAtLeast(0),
+            absentMembers = (members.size - presentMembers).coerceAtLeast(0),
             presentGuests = presentGuests.size,
             firstTimersPresent = presentGuests.count { it.hasProfile(Profile.FT) },
             visitorsPresent = presentGuests.count { it.hasProfile(Profile.VISIT) && !it.hasProfile(Profile.FT) },
@@ -73,21 +68,21 @@ object AttendanceSession {
     fun actionLabel(status: AttendanceStatus?): String = when (status) {
         null -> "Not marked"
         AttendanceStatus.PRESENT -> "Present"
-        AttendanceStatus.EXCUSED -> "Excused"
+        AttendanceStatus.ABSENT -> "Absent"
     }
 
     /** Short confirmation for a bulk action over [count] people. */
     fun bulkConfirmation(count: Int, status: AttendanceStatus?): String = when (status) {
         null -> "$count unmarked"
         AttendanceStatus.PRESENT -> "$count marked present"
-        AttendanceStatus.EXCUSED -> "$count marked excused"
+        AttendanceStatus.ABSENT -> "$count marked absent"
     }
 
     /** Past-tense label for the session undo message over [count] people. */
     fun undoLabel(count: Int, status: AttendanceStatus?): String = when (status) {
         null -> if (count == 1) "unmarked" else "$count unmarked"
         AttendanceStatus.PRESENT -> if (count == 1) "marked present" else "$count marked present"
-        AttendanceStatus.EXCUSED -> if (count == 1) "marked excused" else "$count marked excused"
+        AttendanceStatus.ABSENT -> if (count == 1) "marked absent" else "$count marked absent"
     }
 }
 

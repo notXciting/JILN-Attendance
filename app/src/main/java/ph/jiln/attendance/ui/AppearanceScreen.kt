@@ -183,6 +183,70 @@ fun AppearanceScreen(viewModel: AppViewModel, onBack: () -> Unit) {
                 }
             }
 
+            OptionCard("Material You") {
+                val supportsDynamic = android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            if (supportsDynamic) "Use your wallpaper colors (Android 12+)"
+                            else "Needs Android 12 or newer on this phone",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            "Overrides the accent color above with colors taken from your wallpaper. Exports and printed sheets stay the same.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    androidx.compose.material3.Switch(
+                        checked = settings.useMaterialYou,
+                        enabled = supportsDynamic,
+                        onCheckedChange = { viewModel.setUseMaterialYou(it) },
+                        colors = androidx.compose.material3.SwitchDefaults.colors(
+                            checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
+                            checkedTrackColor = MaterialTheme.colorScheme.primary
+                        )
+                    )
+                }
+            }
+
+            OptionCard("Custom accent") {
+                Text(
+                    "Pick any color. Text and buttons are adjusted automatically so they stay readable (4.5:1 contrast).",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(Modifier.height(8.dp))
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    FilterChip(
+                        selected = settings.customAccentSeed == 0,
+                        onClick = { viewModel.setCustomAccentSeed(0) },
+                        label = { Text("None") },
+                        shape = RoundedCornerShape(JilnTokens.PillPercent)
+                    )
+                    for (seed in ph.jiln.attendance.data.AccentPalette.PRESETS) {
+                        FilterChip(
+                            selected = settings.customAccentSeed == ph.jiln.attendance.data.AccentPalette.normalize(seed),
+                            onClick = { viewModel.setCustomAccentSeed(seed) },
+                            label = { Text("Custom") },
+                            leadingIcon = {
+                                Box(
+                                    Modifier
+                                        .size(14.dp)
+                                        .clip(CircleShape)
+                                        .background(Color(seed))
+                                )
+                            },
+                            shape = RoundedCornerShape(JilnTokens.PillPercent)
+                        )
+                    }
+                }
+            }
+
             OptionCard("Bottom bar labels") {
                 Text(
                     "\"Auto\" shrinks long labels (like Attendance) to fit on one line when your phone uses large text.",

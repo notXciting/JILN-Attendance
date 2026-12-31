@@ -73,18 +73,22 @@ enum class AttendanceRole {
 }
 
 /**
- * Attendance 2.0 (schema v4): PRESENT counts as attended; EXCUSED means the
- * member told us in advance they could not come, so the Sunday is neither
- * attended nor a miss. Unknown values decode as PRESENT (old rows and old
- * backups stay exactly as they were).
+ * Attendance 2.0 (schema v4): PRESENT counts as attended, ABSENT means the
+ * member did not attend. Legacy rows stored as "EXCUSED" read as ABSENT so
+ * existing data keeps working without a schema change. Unknown values decode
+ * as PRESENT (old rows and old backups stay exactly as they were).
  */
 enum class AttendanceStatus(val label: String) {
     PRESENT("Present"),
-    EXCUSED("Excused");
+    ABSENT("Absent");
 
     companion object {
         fun fromName(name: String?): AttendanceStatus =
-            entries.firstOrNull { it.name.equals(name?.trim(), ignoreCase = true) } ?: PRESENT
+            when (name?.trim()?.uppercase()) {
+                "ABSENT", "EXCUSED" -> ABSENT
+                "PRESENT" -> PRESENT
+                else -> PRESENT
+            }
     }
 }
 
@@ -388,8 +392,6 @@ data class AttendanceRecord(
     val isDeleted: Boolean get() = deletedAt != null
     /** Active and counted as attended. */
     val isPresent: Boolean get() = deletedAt == null && statusEnum == AttendanceStatus.PRESENT
-    /** Active and excused: neither present nor absent. */
-    val isExcused: Boolean get() = deletedAt == null && statusEnum == AttendanceStatus.EXCUSED
     val versionMap: Map<String, Long> get() = VersionVector.decode(versionVector)
 }
 

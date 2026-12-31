@@ -2,6 +2,7 @@ package ph.jiln.attendance.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -10,6 +11,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -42,6 +44,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -87,6 +90,7 @@ fun InsightsScreen(
     var showShareChooser by remember { mutableStateOf(false) }
     var shareTextPreview by remember { mutableStateOf<String?>(null) }
     var openSegment by remember { mutableStateOf<EngagementSegment?>(null) }
+    var showCsvPreview by remember { mutableStateOf(false) }
 
     LaunchedEffect(
         people, attendance, gatherings, tasks, logs,
@@ -146,7 +150,7 @@ fun InsightsScreen(
                     JilnSecondaryButton(
                         text = "Export CSV",
                         icon = Icons.Filled.FileDownload,
-                        onClick = { viewModel.exportInsightsCsv() },
+                        onClick = { showCsvPreview = true },
                         modifier = Modifier.weight(1f)
                     )
                 }
@@ -163,6 +167,17 @@ fun InsightsScreen(
         }
     }
 
+    if (showCsvPreview && data != null) {
+        val csvText = remember(data) { ph.jiln.attendance.data.InsightsEngine.csv(data) }
+        InsightsCsvPreviewDialog(
+            csv = csvText,
+            onDismiss = { showCsvPreview = false },
+            onConfirm = {
+                showCsvPreview = false
+                viewModel.exportInsightsCsv()
+            }
+        )
+    }
     if (showGlossary && data != null) {
         InsightsGlossaryDialog(data.glossary, onDismiss = { showGlossary = false })
     }
@@ -286,6 +301,62 @@ fun InsightsScreen(
             confirmButton = { TextButton(onClick = { openSegment = null }) { Text("Done", fontWeight = FontWeight.Bold) } }
         )
     }
+}
+
+/**
+ * Preview for the Pulse CSV export. The exact CSV text is shown before the
+ * file is written, and it says plainly that the CSV holds aggregate numbers
+ * only - no names, phones or per-person attendance.
+ */
+@Composable
+private fun InsightsCsvPreviewDialog(
+    csv: String,
+    onDismiss: () -> Unit,
+    onConfirm: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Export CSV preview", color = MaterialTheme.colorScheme.primary) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    "The CSV holds aggregate numbers only - no names, phone numbers or individual attendance.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 260.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(MaterialTheme.colorScheme.surfaceVariant)
+                        .padding(10.dp)
+                ) {
+                    Text(
+                        text = csv,
+                        style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        softWrap = false,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .verticalScroll(rememberScrollState())
+                            .horizontalScroll(rememberScrollState())
+                    )
+                }
+                Text(
+                    "This is the CSV the export will save.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onConfirm) { Text("Export CSV", fontWeight = FontWeight.Bold) }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Cancel") }
+        }
+    )
 }
 
 private fun oneDecimal(value: Double): String =

@@ -191,28 +191,24 @@ object ReportBuilder {
 
     /**
      * One Sunday's member buckets. Every active member lands in exactly one
-     * bucket, so the invariant always holds by construction.
+     * bucket (present or absent), so the invariant always holds by construction.
      */
     private data class DayScope(
         val active: List<Person>,
         val present: List<Person>,
-        val absent: List<Person>,
-        /** Active members excused for that day: neither present nor absent. */
-        val excused: List<Person> = emptyList()
+        val absent: List<Person>
     ) {
-        /** Expected members: active minus those excused in advance. */
-        val rateBase: Int get() = active.size - excused.size
+        /** Rate base: every active member on that day. */
+        val rateBase: Int get() = active.size
     }
 
     private fun dayScope(
         active: List<Person>,
-        presentIds: Set<String>,
-        excusedIds: Set<String> = emptySet()
+        presentIds: Set<String>
     ): DayScope {
         val present = active.filter { it.uuid in presentIds }
-        val excused = active.filter { it.uuid in excusedIds && it.uuid !in presentIds }
-        val absent = active.filter { it.uuid !in presentIds && it.uuid !in excusedIds }
-        return DayScope(active, present, absent, excused)
+        val absent = active.filter { it.uuid !in presentIds }
+        return DayScope(active, present, absent)
     }
 
     /** Earliest day a member counts as joined: creation, or first attendance if earlier. */
@@ -269,16 +265,13 @@ object ReportBuilder {
         val scopes = sundays.associateWith { sunday ->
             dayScope(
                 active = activeOn(scoped, sunday, firstDays),
-                presentIds = idsOn(attendance, sunday),
-                excusedIds = extras.excusedByDay[sunday.toEpochDay()] ?: emptySet()
+                presentIds = idsOn(attendance, sunday)
             )
         }
         val recordedSundays = sundays.filter { hasMarksOn(attendance, it) }
         val recordedScopes = recordedSundays.map { scopes.getValue(it) }
-        // Attendance 2.0: excused rows get their own column and anonymous
-        // walk-ins their own number; with old data neither appears at all.
-        val monthHasExcused = sundays.any { scopes.getValue(it).excused.isNotEmpty() }
-        val monthExcusedCount = sundays.sumOf { scopes.getValue(it).excused.size }
+        // Attendance 2.0: anonymous walk-ins get their own number; with old
+        // data (none counted) that number does not appear at all.
         val monthWalkIns = recordedSundays.sumOf { extras.walkInsByDay[it.toEpochDay()] ?: 0 }
         // Both sides of the rate come from the same members on the same Sundays.
         val ratePresent = recordedScopes.sumOf { it.present.size }
@@ -293,7 +286,6 @@ object ReportBuilder {
                     add(DateUtils.formatSheetWeek(sunday))
                     add(state)
                     add("—")
-                    if (monthHasExcused) add(if (scope.excused.isEmpty()) "—" else scope.excused.size.toString())
                     add("—")
                     add("—")
                     add("—")
@@ -304,7 +296,6 @@ object ReportBuilder {
                     add(DateUtils.formatSheetWeek(sunday))
                     add(scope.present.size.toString())
                     add(scope.absent.size.toString())
-                    if (monthHasExcused) add(scope.excused.size.toString())
                     add(presentPeople.count { it.hasProfile(Profile.FT) }.toString())
                     add(presentPeople.count { it.hasProfile(Profile.VISIT) }.toString())
                     add(percent(scope.present.size, scope.rateBase))
@@ -348,7 +339,6 @@ object ReportBuilder {
             add(w.name)
             add("Present")
             add("Absent")
-            if (monthHasExcused) add("Excused")
             add("First-timers")
             add("Visitors")
             add("Attendance rate")
@@ -356,7 +346,6 @@ object ReportBuilder {
         val sundayWeights = buildList {
             add(1.45f); add(0.78f)
             add(0.7f)
-            if (monthHasExcused) add(0.78f)
             add(1f); add(0.78f); add(1.28f)
         }
 
@@ -374,7 +363,6 @@ object ReportBuilder {
                             add(Kpi("Total attendances", totalMarks.toString()))
                             add(Kpi("Avg ${w.per}", oneDecimal(avgPerSunday)))
                             add(Kpi("${w.plural} recorded", "$takenSundays of ${sundays.size}"))
-                            if (monthHasExcused) add(Kpi("Excused", monthExcusedCount.toString()))
                             add(Kpi("Attendance rate", percent(ratePresent, rateBase)))
                             if (monthWalkIns > 0) add(Kpi("Walk-ins", monthWalkIns.toString()))
                         }
@@ -418,7 +406,6 @@ object ReportBuilder {
             footnotes = buildList {
                 add("Averages divide by ${w.plural} with attendance recorded ($takenSundays of ${sundays.size}).")
                 add("Active members are counted as of ${DateUtils.formatShort(monthEnd)}; the rate uses each ${w.recorded}'s own active members.")
-                if (monthHasExcused) add("Excused members are not counted as present or absent and are left out of the attendance rate.")
                 if (monthWalkIns > 0) add("Walk-ins are counted at the door without a person record and are not part of Present, Absent or the rate.")
             },
             glossary = buildList {
@@ -433,7 +420,6 @@ object ReportBuilder {
                 add(GlossaryEntry("First-timers / Visitors", "People marked present that ${w.name} whose profile carries the FT (First Timer) or VISIT (Visitor) check, in either profile position."))
                 add(GlossaryEntry("Share", "This profile's attendances as a percentage of the month's total attendances."))
                 add(GlossaryEntry("Profile", "The member profile group: M, W, YA, KKB, KIDS by age band, plus FT (First Timer) and VISIT (Visitor) guest checks."))
-                if (monthHasExcused) add(GlossaryEntry("Excused", "Active members who told the church in advance they could not come that ${w.name}. Shown in their own column and never counted as present or absent; they are left out of the rate base (Present divided by active members minus excused)."))
                 if (monthWalkIns > 0) add(GlossaryEntry("Walk-ins", "Anonymous visitors and children counted at the door on ${w.recordedPlural} without a person record. Shown as their own number; not part of Present, Absent or the rate."))
             },
             includeGlossary = spec.includeGlossary,
@@ -457,13 +443,11 @@ object ReportBuilder {
         val active = activeOn(scoped, sunday, firstDays)
         val scope = dayScope(
             active = active,
-            presentIds = idsOn(attendance, sunday),
-            excusedIds = extras.excusedByDay[sunday.toEpochDay()] ?: emptySet()
+            presentIds = idsOn(attendance, sunday)
         )
         val walkIns = extras.walkInsByDay[sunday.toEpochDay()] ?: 0
         val presentPersons = scope.present.sortedWith(sheetOrder())
         val absentPersons = scope.absent.sortedWith(sheetOrder())
-        val excusedPersons = scope.excused.sortedWith(sheetOrder())
 
         // Guests present at Sunday service appear in guest tables (under FT/VISIT),
         // but never in member active/absent tables.
@@ -540,7 +524,6 @@ object ReportBuilder {
                             add(Kpi("Active members", scope.active.size.toString()))
                             add(Kpi("Present", scope.present.size.toString()))
                             add(Kpi("Absent", scope.absent.size.toString()))
-                            if (scope.excused.isNotEmpty()) add(Kpi("Excused", scope.excused.size.toString()))
                             add(Kpi("Attendance rate", percent(scope.present.size, scope.rateBase)))
                             add(Kpi("First-timers present", ftPresent.size.toString()))
                             add(Kpi("Visitors present", visitPresent.size.toString()))
@@ -582,23 +565,10 @@ object ReportBuilder {
                         )
                     }
                 )
-                if (excusedPersons.isNotEmpty()) {
-                    add(
-                        TableSection(
-                            title = "Excused (not counted as present or absent)",
-                            headers = listOf("Name", "Profile", "Cellphone"),
-                            rows = excusedPersons.map { member ->
-                                listOf(member.name, member.profileDisplayCode, member.phone.ifBlank { "—" })
-                            },
-                            columnWeights = listOf(2f, 0.8f, 1.2f)
-                        )
-                    )
-                }
                 if (walkIns > 0) add(ParagraphSection("Walk-ins counted at the door (no person record): $walkIns. Not included in Present, Absent or the rate."))
             },
             footnotes = buildList {
                 add("Active members are those created on or before this ${w.name} and not archived before it; a member with attendance recorded before their creation date (e.g. after a restore) counts from their first attended ${w.name}.")
-                if (scope.excused.isNotEmpty()) add("Excused members are not counted as present or absent and are left out of the attendance rate.")
                 if (walkIns > 0) add("Walk-ins are anonymous visitors and children counted at the door without a person record.")
             },
             glossary = buildList {
@@ -610,7 +580,6 @@ object ReportBuilder {
                 add(GlossaryEntry("Visitors present", "People marked present this ${w.name} carrying the VISIT (Visitor) check, including Guests."))
                 add(GlossaryEntry("Last attended", "The most recent gathering before this one that the member was marked present; “Never” if there is none."))
                 add(GlossaryEntry("Cellphone", "The member's phone number on file, shown for follow-up calls; “—” means none recorded."))
-                if (scope.excused.isNotEmpty()) add(GlossaryEntry("Excused", "Active members who told the church in advance they could not come this ${w.name}. Neither present nor absent, and left out of the rate base (Present divided by active members minus excused)."))
                 if (walkIns > 0) add(GlossaryEntry("Walk-ins", "Anonymous visitors and children counted at the door without a person record. Shown as their own number; not part of Present, Absent or the rate."))
             },
             includeGlossary = spec.includeGlossary,

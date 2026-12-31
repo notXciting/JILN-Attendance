@@ -128,6 +128,7 @@ fun SettingsScreen(
     var showAppLockSetup by remember { mutableStateOf(false) }
     var showAppLockDisable by remember { mutableStateOf(false) }
     var recoveryCodeToShow by remember { mutableStateOf<String?>(null) }
+    var diagShare by remember { mutableStateOf<ShareDraft?>(null) }
 
     fun loadDuplicates() {
         viewModel.loadDuplicateCandidates { list ->
@@ -598,6 +599,27 @@ fun SettingsScreen(
             }
         }
 
+        // ---- Reminders & notifications (5.2, opt-in, on this phone only) -----
+        SectionLabel("Reminders & notifications", Modifier.padding(start = 4.dp, top = 6.dp))
+        JilnCard {
+            RemindersSettingsCard(viewModel = viewModel, settings = settings)
+        }
+
+        // ---- Home screen widget (5.2) -----------------------------------------
+        SectionLabel("Home screen widget", Modifier.padding(start = 4.dp, top = 6.dp))
+        JilnCard {
+            WidgetInfoCard()
+        }
+
+        // ---- Sample data & language (5.5 / Q3) --------------------------------
+        SectionLabel("Sample data & language", Modifier.padding(start = 4.dp, top = 6.dp))
+        JilnCard {
+            SampleDataCard(viewModel = viewModel, settings = settings)
+        }
+        JilnCard {
+            LanguageSettingsCard(viewModel = viewModel, settings = settings)
+        }
+
         // ---- Care & help (5.0) ------------------------------------------------
         SectionLabel("Care & help", Modifier.padding(start = 4.dp, top = 6.dp))
         JilnCard(padding = 0.dp) {
@@ -634,6 +656,30 @@ fun SettingsScreen(
             InfoRow("Current month", DateUtils.formatMonthYear(YearMonth.now()))
             val nextServiceDay = DateUtils.nextWeeklyDay(java.time.LocalDate.now(), settings.weeklyServiceDay)
             InfoRow("Next ${DateUtils.dayName(settings.weeklyServiceDay)}", DateUtils.formatDisplay(nextServiceDay))
+        }
+        JilnCard {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                IconTile(
+                    icon = Icons.Filled.Info,
+                    container = MaterialTheme.colorScheme.surfaceVariant,
+                    tint = MaterialTheme.colorScheme.primary
+                )
+                Spacer(Modifier.width(12.dp))
+                Text("Diagnostics", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
+            }
+            Spacer(Modifier.height(8.dp))
+            DiagnosticsCard(onExport = {
+                viewModel.prepareDiagnosticsShare { file, _ ->
+                    if (file != null) {
+                        diagShare = ShareDraft.Document(
+                            file = file,
+                            mime = "application/zip",
+                            subject = file.name,
+                            note = "A redacted report: app version, device model, record counts and recent errors. No names, phones or QR tokens."
+                        )
+                    }
+                }
+            })
         }
         JilnCard {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -679,6 +725,15 @@ fun SettingsScreen(
             )
         }
         Spacer(Modifier.height(8.dp))
+    }
+
+    diagShare?.let { draft ->
+        SharePreviewDialog(
+            draft = draft,
+            title = "Share diagnostics preview",
+            chooserTitle = "Share diagnostics",
+            onDismiss = { diagShare = null }
+        )
     }
 
     if (showDuplicates) {

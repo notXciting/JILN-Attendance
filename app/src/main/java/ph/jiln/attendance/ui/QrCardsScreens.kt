@@ -143,6 +143,7 @@ fun QrCardsExportPanel(
     onSelectionChange: (ExportSelection) -> Unit,
     onChooseFolder: () -> Unit,
     onPreview: (QrExportSpec) -> Unit,
+    onOpenQrImagePreview: (QrExportSpec) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val members by viewModel.members.collectAsState()
@@ -150,9 +151,6 @@ fun QrCardsExportPanel(
     val settings = settingsOrNull ?: AppSettings()
     val busy by viewModel.busy.collectAsState()
 
-    var lastExported by remember { mutableStateOf<String?>(null) }
-    var showExportConfirm by remember { mutableStateOf(false) }
-    var showImageConfirm by remember { mutableStateOf(false) }
     var showMemberPicker by remember { mutableStateOf(false) }
     var showProfileSheet by remember { mutableStateOf(false) }
     var showLayoutSheet by remember { mutableStateOf(false) }
@@ -307,22 +305,16 @@ fun QrCardsExportPanel(
                 modifier = Modifier.fillMaxWidth()
             )
 
+            // The PNG export is saved from the swipeable card preview, so the
+            // user sees every card before a file is written.
             JilnSecondaryButton(
                 text = "Export PNG images (one per member)",
                 icon = Icons.Filled.Description,
-                enabled = !busy && selectedMembers.isNotEmpty() && settings.hasFolder,
-                onClick = { showImageConfirm = true },
+                enabled = !busy && selectedMembers.isNotEmpty(),
+                onClick = { onOpenQrImagePreview(spec) },
                 modifier = Modifier.fillMaxWidth()
             )
 
-            if (lastExported != null) {
-                StatusBanner(
-                    tone = BannerTone.SUCCESS,
-                    title = "Exported successfully",
-                    message = "${lastExported!!} — find it in the Exports subfolder" +
-                        (settings.folderName?.let { " of $it" } ?: " you selected") + "."
-                )
-            }
         }
 
         // ---- Pinned Export footer (above the bottom navigation) ----------------
@@ -343,7 +335,7 @@ fun QrCardsExportPanel(
                 text = if (busy) "Preparing…" else "Export ${spec.layout.label} PDF",
                 icon = if (busy) null else Icons.Filled.Share,
                 enabled = !busy && selectedMembers.isNotEmpty() && settings.hasFolder,
-                onClick = { showExportConfirm = true },
+                onClick = { onPreview(spec) },
                 modifier = Modifier.fillMaxWidth()
             )
         }
@@ -421,34 +413,6 @@ fun QrCardsExportPanel(
                     Text("Done", fontWeight = FontWeight.Bold)
                 }
             }
-        )
-    }
-
-    if (showExportConfirm) {
-        ConfirmDialog(
-            title = "Export ${spec.layout.label.lowercase()}?",
-            message = "This PDF encodes each member's current QR code. If you regenerate a member's QR code later, their printed card or sticker will stop working and should be reprinted.",
-            confirmLabel = "Export PDF",
-            onConfirm = {
-                showExportConfirm = false
-                viewModel.exportQrCards(spec) { fileName -> lastExported = fileName }
-            },
-            onDismiss = { showExportConfirm = false }
-        )
-    }
-
-    if (showImageConfirm) {
-        ConfirmDialog(
-            title = "Export ${spec.layout.label.lowercase()} as images?",
-            message = "This saves one PNG image for each of the ${selectedMembers.size} selected member${if (selectedMembers.size == 1) "" else "s"} into one folder in Exports/. Each image has the same ${spec.layout.label.lowercase()} layout as the PDF, and carries the member's current QR code — regenerating their QR code later makes the old image stop working.",
-            confirmLabel = "Export PNG images",
-            onConfirm = {
-                showImageConfirm = false
-                viewModel.exportQrCardImages(spec) { folderName ->
-                    lastExported = "$folderName/ (${selectedMembers.size} image${if (selectedMembers.size == 1) "" else "s"})"
-                }
-            },
-            onDismiss = { showImageConfirm = false }
         )
     }
 
@@ -709,7 +673,9 @@ fun QrCardsPreviewScreen(
     var members by remember(spec) { mutableStateOf<List<Pair<Person, String>>>(emptyList()) }
     var loaded by remember(spec) { mutableStateOf(false) }
     var shareDraft by remember(spec) { mutableStateOf<ShareDraft?>(null) }
+    var savedName by remember(spec) { mutableStateOf<String?>(null) }
     LaunchedEffect(spec) {
+        savedName = null
         members = viewModel.loadQrCards(spec)
         loaded = true
     }
@@ -737,7 +703,7 @@ fun QrCardsPreviewScreen(
         pageHeight = QrCardPainter.PAGE_HEIGHT,
         showLoading = !loaded,
         emptyMessage = if (loaded && members.isEmpty()) "No active members to print." else null,
-        caption = "File: ${spec.fileName}",
+        caption = savedName?.let { "Saved: $it" } ?: "File: ${spec.fileName}",
         topActions = {
             IconButton(
                 onClick = {
@@ -784,7 +750,7 @@ fun QrCardsPreviewScreen(
         },
         footerAction = {
             Button(
-                onClick = { viewModel.exportQrCards(spec) },
+                onClick = { viewModel.exportQrCards(spec) { fileName -> savedName = fileName } },
                 enabled = !busy && hasCards,
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(JilnTokens.Radius.lg),

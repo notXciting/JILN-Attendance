@@ -55,12 +55,6 @@ object OverallReportBuilder {
         // the average; a gathering nobody was marked at is not counted.
         val recordedGatherings = marks.map { it.gathering.uuid }.toSet().size
 
-        // Attendance 2.0: excused rows are never attendance; they appear as
-        // their own count only when there are any (old reports unchanged).
-        val excusedCount = attendance.count { a ->
-            a.isExcused && a.gatheringUuid in allowedGatheringIds &&
-                personByUuid[a.personUuid]?.let { spec.includeGuests || !it.isGuest } == true
-        }
         val walkInTotal = filteredGatherings.sumOf { it.walkInCount.coerceAtLeast(0) }
 
         data class Bucket(val label: String, val start: LocalDate)
@@ -126,7 +120,6 @@ object OverallReportBuilder {
             add(Kpi("Gatherings", recordedGatherings.toString()))
             add(Kpi("Period", "${DateUtils.formatShort(start)} – ${DateUtils.formatShort(end)}"))
             add(Kpi("Average per gathering", if (recordedGatherings == 0) "0.0" else "%.1f".format(totalAttendance.toDouble() / recordedGatherings)))
-            if (excusedCount > 0) add(Kpi("Excused", excusedCount.toString()))
             if (walkInTotal > 0) add(Kpi("Walk-ins", walkInTotal.toString()))
         }
         val sections = buildList {
@@ -193,9 +186,6 @@ object OverallReportBuilder {
             sections = sections,
             footnotes = emptyList(),
             glossary = ReportBuilder.overallGlossary(spec) + buildList {
-                if (excusedCount > 0) add(
-                    GlossaryEntry("Excused", "Members who told the church in advance they could not come; never counted as present or as a miss.")
-                )
                 if (walkInTotal > 0) add(
                     GlossaryEntry("Walk-ins", "Anonymous visitors and children counted at the door without a person record. Not included in Total attendance or Unique people.")
                 )

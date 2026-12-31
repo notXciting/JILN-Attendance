@@ -160,6 +160,7 @@ fun ExportScreen(
     onChooseFolder: () -> Unit,
     onOpenReport: (ph.jiln.attendance.report.ReportKind) -> Unit = {},
     onOpenQrPreview: (QrExportSpec) -> Unit = {},
+    onOpenQrImagePreview: (QrExportSpec) -> Unit = {},
     onOpenPulse: () -> Unit = {},
     onOpenPackets: () -> Unit = {}
 ) {
@@ -281,6 +282,7 @@ fun ExportScreen(
                 onSelectionChange = onSelectionChange,
                 onChooseFolder = onChooseFolder,
                 onPreview = onOpenQrPreview,
+                onOpenQrImagePreview = onOpenQrImagePreview,
                 modifier = Modifier.weight(1f).fillMaxWidth()
             )
         } else {

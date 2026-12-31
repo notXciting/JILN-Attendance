@@ -7,6 +7,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.dynamicDarkColorScheme
+import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -14,6 +16,7 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
@@ -22,6 +25,7 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import ph.jiln.attendance.data.AccentPalette
 import ph.jiln.attendance.data.AccentTheme
 import ph.jiln.attendance.data.AppearanceMath
 import ph.jiln.attendance.data.Profile
@@ -455,16 +459,42 @@ fun isDarkTheme(mode: ThemeMode, systemDark: Boolean): Boolean = when (mode) {
     ThemeMode.DARK -> true
 }
 
+/**
+ * Swaps the accent roles of [base] for a palette derived from a custom seed
+ * (5.2). Text on the accent is chosen for contrast by [AccentPalette], so a
+ * bright seed can never leave white-on-yellow buttons.
+ */
+internal fun customSeedScheme(base: ColorScheme, dark: Boolean, seedArgb: Int): ColorScheme {
+    val p = AccentPalette.fromSeed(seedArgb)
+    val primaryArgb = if (dark) p.primaryDark else p.primaryLight
+    val primary = Color(primaryArgb)
+    // White or black, whichever passes 4.5:1 on the generated primary.
+    val onPrimary = Color(AccentPalette.textOn(primaryArgb))
+    val container = Color(if (dark) p.containerDark else p.containerLight)
+    val onContainer = Color(if (dark) p.onContainerDark else p.onContainerLight)
+    return base.copy(
+        primary = primary,
+        onPrimary = onPrimary,
+        primaryContainer = container,
+        onPrimaryContainer = onContainer,
+        surfaceTint = primary,
+        inversePrimary = primary
+    )
+}
+
 @Composable
 fun JilnTheme(
     themeMode: ThemeMode = ThemeMode.SYSTEM,
     accent: AccentTheme = AccentTheme.NAVY_GOLD,
     textScale: Float = 1f,
     uiScale: Float = 1f,
+    materialYou: Boolean = false,
+    customAccentSeed: Int = 0,
     content: @Composable () -> Unit
 ) {
     val systemDark = isSystemInDarkTheme()
     val dark = isDarkTheme(themeMode, systemDark)
+    val context = LocalContext.current
     val baseDensity = LocalDensity.current
     val adjustedUiScale = AppearanceMath.uiScale(uiScale)
     val density = Density(
@@ -475,7 +505,14 @@ fun JilnTheme(
             uiScale = adjustedUiScale
         )
     )
-    val scheme = jilnColorScheme(dark, accent)
+    // Material You (wallpaper colors) on Android 12+; a custom accent seed
+    // next; otherwise the eight hand-tuned accents.
+    val scheme = when {
+        materialYou && android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S ->
+            if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+        customAccentSeed != 0 -> customSeedScheme(jilnColorScheme(dark, accent), dark, customAccentSeed)
+        else -> jilnColorScheme(dark, accent)
+    }
     val extras = jilnExtraColors(dark, scheme)
     CompositionLocalProvider(
         LocalDensity provides density,

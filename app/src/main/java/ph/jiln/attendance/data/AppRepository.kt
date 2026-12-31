@@ -650,7 +650,7 @@ class AppRepository(private val context: Context) {
     }
 
     /**
-     * Marks a person PRESENT or EXCUSED in a gathering (Attendance 2.0).
+     * Marks a person PRESENT or ABSENT in a gathering (Attendance 2.0).
      * Both are active rows; the plain toggle's "not marked" is
      * [unmarkAttendance]. Re-marking keeps the old note and creation time.
      */
@@ -709,7 +709,7 @@ class AppRepository(private val context: Context) {
     }
 
     /**
-     * Marks many rows PRESENT/EXCUSED in one transaction with one counter
+     * Marks many rows PRESENT/ABSENT in one transaction with one counter
      * bump (Select mode, Mark visible). The existing note is kept unless a
      * [note] is given; existing creation time is kept.
      */
@@ -950,7 +950,7 @@ class AppRepository(private val context: Context) {
                 tokenFound = tokenRow != null,
                 personFound = person != null,
                 personInactive = person != null && (person.isArchived || person.deletedAt != null),
-                // An excused member who shows up at the door is present now.
+                // Anyone who shows up at the door is present now.
                 alreadyMarkedActive = existing?.isPresent == true,
                 tokenExpired = QrCheckIn.isExpired(tokenRow?.expiresAt, now)
             )
@@ -1775,7 +1775,7 @@ class AppRepository(private val context: Context) {
         val people = database.personDao().getAllOnce().filter { person ->
             person.deletedAt == null && (includeGuests || !person.isGuest)
         }
-        // Only PRESENT marks count as attendance: excused rows are active but
+        // Only PRESENT marks count as attendance: absent rows are active but
         // never present, so every existing report keeps its old meaning.
         val legacy = database.attendanceDao().getActiveOnce()
             .filter { it.isPresent }
@@ -1930,25 +1930,17 @@ class AppRepository(private val context: Context) {
     }
 
     /**
-     * Attendance 2.0 extras for the classic reports: who was excused on each
-     * date and how many anonymous walk-ins were counted at the door. Empty
-     * when no excused rows or walk-ins exist, so old reports do not change.
+     * Attendance 2.0 extras for the classic reports: how many anonymous
+     * walk-ins were counted at the door. Empty when no walk-ins exist, so old
+     * reports do not change.
      */
     private suspend fun reportExtras(): ReportExtras {
         val gatherings = database.gatheringDao().getAllOnce().filter { it.deletedAt == null }
-        val dateByGathering = gatherings.associate { it.uuid to it.dateEpochDay }
-        val excusedByDay = mutableMapOf<Long, MutableSet<String>>()
-        for (record in database.attendanceDao().getActiveOnce()) {
-            if (!record.isExcused) continue
-            val day = dateByGathering[record.gatheringUuid] ?: continue
-            excusedByDay.getOrPut(day) { mutableSetOf() }.add(record.personUuid)
-        }
         val walkInsByDay = mutableMapOf<Long, Int>()
         for (g in gatherings) {
             if (g.walkInCount > 0) walkInsByDay[g.dateEpochDay] = (walkInsByDay[g.dateEpochDay] ?: 0) + g.walkInCount
         }
         return ReportExtras(
-            excusedByDay = excusedByDay.mapValues { it.value.toSet() },
             walkInsByDay = walkInsByDay
         )
     }
@@ -1961,7 +1953,7 @@ class AppRepository(private val context: Context) {
         val location = database.locationDao().getByUuid(gathering.locationUuid)
         val type = database.gatheringTypeDao().getByUuid(gathering.typeUuid)
         val people = database.personDao().getAllOnce().filter { it.deletedAt == null }.associateBy { it.uuid }
-        // Only PRESENT marks are listed; excused rows are active but not attendees.
+        // Only PRESENT marks are listed; absent rows are active but not attendees.
         val records = database.attendanceDao().getActiveOnce()
             .filter { it.isPresent && it.gatheringUuid == gatheringUuid }
             .mapNotNull { record -> people[record.personUuid]?.let { it to record } }
@@ -2519,6 +2511,89 @@ class AppRepository(private val context: Context) {
         }
         dirty.set(true)
         return log
+    }
+
+    // ---------- 5.2 sample data (DEMO, removable in one tap) ----------
+
+    /**
+     * Adds the tagged sample members, a few past weekly services and their
+     * attendance. Every sample record carries the DEMO marker so
+     * [clearDemoData] removes it and never touches real records.
+     */
+    suspend fun seedDemoData(today: LocalDate = LocalDate.now()) {
+        seedDefaultsIfNeeded()
+        val location = database.locationDao().getAllOnce()
+            .firstOrNull { it.deletedAt == null } ?: storeLocationName(DemoData.LOCATION_NAME)
+        val locUuid = location.uuid
+        val now = System.currentTimeMillis()
+        val peopleNow = database.personDao().getActiveOnce()
+        val memberUuids = mutableListOf<String>()
+        for (member in DemoData.MEMBERS) {
+            val existing = peopleNow.firstOrNull { DemoData.isDemoPerson(it) && it.name == member.name }
+            if (existing != null) {
+                memberUuids += existing.uuid
+                continue
+            }
+            val profile = Profile.fromCode(member.profileCode)
+            val uuid = addPerson(
+                Person(
+                    uuid = SyncIds.newUuid(),
+                    name = member.name,
+                    phone = member.phone,
+                    manualAge = member.age,
+                    profile = profile.code,
+                    status = if (profile.isGuest) PersonStatus.GUEST.name else PersonStatus.MEMBER.name,
+                    notes = DemoData.NOTE_TAG,
+                    createdAt = now,
+                    updatedAt = now
+                )
+            )
+            memberUuids += uuid
+        }
+        val serviceDay = settingsRepository.settings.first().weeklyServiceDay
+        val dates = mutableListOf<LocalDate>()
+        var cursor = today.minusDays(1)
+        while (dates.size < DemoData.PAST_SERVICES) {
+            if (cursor.dayOfWeek == serviceDay) dates += cursor
+            cursor = cursor.minusDays(1)
+        }
+        dates.reversed().forEachIndexed { index, date ->
+            val gatheringUuid = saveGathering(
+                Gathering(
+                    uuid = "",
+                    typeUuid = SyncIds.sundayServiceTypeUuid,
+                    locationUuid = locUuid,
+                    dateEpochDay = date.toEpochDay(),
+                    timeMinutes = null,
+                    title = DemoData.TITLE_PREFIX + DateUtils.weeklyServiceTitle(date),
+                    notes = DemoData.NOTE_TAG,
+                    createdAt = now,
+                    updatedAt = now
+                )
+            )
+            memberUuids.forEachIndexed { personIndex, personUuid ->
+                val isVisitor = DemoData.MEMBERS.getOrNull(personIndex)?.profileCode == Profile.FT.code
+                if (!isVisitor || index == 0) {
+                    setAttendanceInGathering(personUuid, gatheringUuid, true)
+                }
+            }
+        }
+        settingsRepository.setDemoActive(true)
+        markDirtyAndScheduleBackup()
+    }
+
+    /** Removes every DEMO record; real members and gatherings are untouched. */
+    suspend fun clearDemoData() {
+        val demoPeople = database.personDao().getActiveOnce().filter { DemoData.isDemoPerson(it) }
+        for (person in demoPeople) {
+            deletePerson(person.uuid)
+            removePersonForever(person.uuid)
+        }
+        val demoGatherings = database.gatheringDao().getAllOnce()
+            .filter { it.deletedAt == null && DemoData.isDemoGathering(it) }
+        for (gathering in demoGatherings) deleteGathering(gathering.uuid)
+        settingsRepository.setDemoActive(false)
+        markDirtyAndScheduleBackup()
     }
 
     companion object {

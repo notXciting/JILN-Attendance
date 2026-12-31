@@ -10,4 +10,61 @@
     <string name="shortcut_add_member">Add member</string>
     <string name="shortcut_add_member_long">Add a member or guest</string>
     <string name="shortcut_disabled">This shortcut is unavailable in this profile.</string>
+
+    <!-- Home-screen widget (5.2). -->
+    <string name="widget_name">This service</string>
+    <string name="widget_description">This service\'s attendance count and the next gathering. Opens JILN Attendance when tapped.</string>
+
+    <!-- Navigation tabs: bottom bar on phones, side rail on tablets and landscape. -->
+    <string name="tab_home">Home</string>
+    <string name="tab_members">Members</string>
+    <string name="tab_attendance">Attendance</string>
+    <string name="tab_export">Export</string>
+    <string name="tab_settings">Settings</string>
+
+    <!-- Common actions (localization groundwork: English only in 5.x). -->
+    <string name="action_back">Back</string>
+    <string name="action_cancel">Cancel</string>
+    <string name="action_save">Save</string>
+    <string name="action_delete">Delete</string>
+    <string name="action_share">Share</string>
+    <string name="action_ok">OK</string>
+    <string name="action_done">Done</string>
+
+    <!-- Appearance: language and custom accents. -->
+    <string name="language_title">Language</string>
+    <string name="language_note">English only for now. More languages can be dropped in later without changing any layout.</string>
+    <string name="appearance_material_you">Material You (wallpaper colors)</string>
+    <string name="appearance_material_you_note">Android 12 and newer can tint the app with your wallpaper colors.</string>
+    <string name="appearance_material_you_unavailable">Material You needs Android 12 or newer on this phone.</string>
+    <string name="appearance_custom_accent">Custom accent</string>
+    <string name="appearance_custom_accent_note">Pick any color. Text and buttons are adjusted automatically so they stay readable.</string>
+    <string name="appearance_custom_accent_off">None</string>
+
+    <!-- Reminders & notifications (opt-in, on this phone only). -->
+    <string name="reminders_title">Reminders &amp; notifications</string>
+    <string name="reminders_intro">Off by default. Reminders are created on this phone only — no server, no accounts, no internet permission. Allow notifications when your phone asks.</string>
+    <string name="reminders_service">Service day reminder</string>
+    <string name="reminders_service_detail">A reminder on your weekly service day to take attendance.</string>
+    <string name="reminders_birthdays">Birthday reminders</string>
+    <string name="reminders_birthdays_detail">A notice on the day a member\'s birthday falls.</string>
+    <string name="reminders_backup">Backup overdue reminder</string>
+    <string name="reminders_backup_detail">A nudge when it has been more than 7 days since the last backup.</string>
+    <string name="reminders_packet">Weekly packet reminder</string>
+    <string name="reminders_packet_detail">A Monday reminder to build this week\'s shepherd packet.</string>
+    <string name="reminders_time">Reminder time</string>
+    <string name="reminders_time_detail">Birthdays, backup and packet notices are also checked at this time each day.</string>
+    <string name="reminders_test">Send test notification</string>
+    <string name="reminders_blocked">Notifications are blocked for this app. Allow them in your phone\'s Settings → Apps → JILN Attendance → Notifications.</string>
+
+    <!-- Onboarding sample data (DEMO). -->
+    <string name="demo_explore">Explore with sample data</string>
+    <string name="demo_note">Try the app with clearly marked DEMO members and services. Remove them in one tap — real data is never mixed with DEMO data.</string>
+    <string name="demo_banner_title">Sample data is on</string>
+    <string name="demo_banner_body">This is DEMO data, not your church\'s real records.</string>
+    <string name="demo_remove">Remove sample data</string>
+    <string name="demo_removed">Sample data removed. Set up this phone to continue.</string>
+
+    <!-- What's new after an update. -->
+    <string name="whats_new_title">What\'s new in %1$s</string>
 </resources>

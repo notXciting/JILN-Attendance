@@ -51,7 +51,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.EventBusy
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material.icons.filled.QrCodeScanner
@@ -212,13 +211,9 @@ fun AttendanceScreen(
     val presentIds = remember(recordsByPerson) {
         recordsByPerson.values.filter { it.isPresent }.map { it.personUuid }.toSet()
     }
-    val excusedIds = remember(recordsByPerson) {
-        recordsByPerson.values.filter { it.isExcused }.map { it.personUuid }.toSet()
-    }
     // Headcount and progress are members only; guests are shown separately.
     val peopleById = remember(activeMembers) { activeMembers.associateBy { it.uuid } }
     val memberPresentCount = presentIds.count { peopleById[it]?.isGuest == false }
-    val memberExcusedCount = excusedIds.count { peopleById[it]?.isGuest == false }
     val guestPresentCount = presentIds.count { peopleById[it]?.isGuest == true }
     val memberActiveCount = activeMembers.count { !it.isGuest }
     val filtered = remember(activeMembers, query) {
@@ -388,9 +383,7 @@ fun AttendanceScreen(
 
             if (selectedGatheringUuid != null) {
                 item(key = "summary") {
-                    // Excused members are not expected, so they leave the progress base too.
-                    val expectedCount = (memberActiveCount - memberExcusedCount).coerceAtLeast(0)
-                    val progress = if (expectedCount == 0) 0f else memberPresentCount.toFloat() / expectedCount
+                    val progress = if (memberActiveCount == 0) 0f else memberPresentCount.toFloat() / memberActiveCount
                     val animatedProgress by animateFloatAsState(
                         targetValue = progress.coerceIn(0f, 1f),
                         label = "attendanceProgress"
@@ -503,7 +496,6 @@ fun AttendanceScreen(
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(
                                 text = "$memberPresentCount of $memberActiveCount present" +
-                                    (if (memberExcusedCount > 0) " · $memberExcusedCount excused" else "") +
                                     (if (guestPresentCount > 0) " · $guestPresentCount guest${if (guestPresentCount == 1) "" else "s"}" else ""),
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -635,14 +627,6 @@ fun AttendanceScreen(
                             ) { Text("Present") }
                             TextButton(
                                 onClick = {
-                                    viewModel.markAttendanceBulk(pairs, AttendanceStatus.EXCUSED)
-                                    selectedIds = emptySet()
-                                },
-                                enabled = selectedIds.isNotEmpty(),
-                                modifier = Modifier.heightIn(min = JilnTokens.Size.touchTarget)
-                            ) { Text("Excused") }
-                            TextButton(
-                                onClick = {
                                     viewModel.markAttendanceBulk(pairs, null)
                                     selectedIds = emptySet()
                                 },
@@ -693,7 +677,6 @@ fun AttendanceScreen(
                     items(group, key = { it.uuid }) { member ->
                         val record = recordsByPerson[member.uuid]
                         val isPresent = record?.isPresent == true
-                        val isExcused = record?.isExcused == true
                         val detailLabel = record?.takeIf { isPresent }?.let { r ->
                             when (r.methodEnum) {
                                 AttendanceMethod.QR -> AttendanceSession.formatCheckedInTime(r.checkedInAt)
@@ -706,7 +689,6 @@ fun AttendanceScreen(
                         AttendanceGatheringRow(
                             member = member,
                             isPresent = isPresent,
-                            isExcused = isExcused,
                             detailLabel = detailLabel,
                             selectMode = selectMode,
                             selected = member.uuid in selectedIds,
@@ -797,18 +779,14 @@ fun AttendanceScreen(
         )
     }
 
-    // Row quick sheet: long-press a member (Present / Excused / Not marked / Note).
+    // Row quick sheet: long-press a member (Present / Not marked / Note).
     val rowSheetPerson = rowSheetPersonUuid?.let { id -> activeMembers.firstOrNull { it.uuid == id } }
     if (rowSheetPerson != null && selectedGatheringUuid != null) {
         val g = selectedGatheringUuid
         val record = recordsByPerson[rowSheetPerson.uuid]
         AttendanceRowSheet(
             personName = rowSheetPerson.name,
-            currentStatus = when {
-                record?.isPresent == true -> AttendanceStatus.PRESENT
-                record?.isExcused == true -> AttendanceStatus.EXCUSED
-                else -> null
-            },
+            currentStatus = if (record?.isPresent == true) AttendanceStatus.PRESENT else null,
             currentNote = record?.note,
             checkedInAt = record?.checkedInAt,
             methodLabel = record?.takeIf { it.isPresent }?.methodEnum?.label,
@@ -840,10 +818,8 @@ fun AttendanceScreen(
         }
         val presentNames = marks.filter { it.statusEnum == AttendanceStatus.PRESENT }
             .mapNotNull { peopleById[it.personUuid]?.name }.sorted()
-        val excusedNames = marks.filter { it.statusEnum == AttendanceStatus.EXCUSED }
-            .mapNotNull { peopleById[it.personUuid]?.name }.sorted()
         val absentNames = activeMembers
-            .filter { !it.isGuest && it.uuid !in presentIds && it.uuid !in excusedIds }
+            .filter { !it.isGuest && it.uuid !in presentIds }
             .map { it.name }.sorted()
         val timeLabel = selectedGathering?.let { formatGatheringTime(it.timeMinutes) }
             ?.takeIf { it.isNotEmpty() }?.let { " · $it" } ?: ""
@@ -852,7 +828,6 @@ fun AttendanceScreen(
             dateLabel = selectedDate?.let { DateUtils.formatDisplay(it) + timeLabel } ?: "",
             summary = summary,
             presentNames = presentNames,
-            excusedNames = excusedNames,
             absentNames = absentNames,
             notes = selectedGathering?.notes ?: "",
             onWalkInChange = { viewModel.setWalkInCount(g, it) },
@@ -869,7 +844,6 @@ fun AttendanceScreen(
 private fun AttendanceGatheringRow(
     member: Person,
     isPresent: Boolean,
-    isExcused: Boolean,
     detailLabel: String?,
     selectMode: Boolean,
     selected: Boolean,
@@ -885,7 +859,6 @@ private fun AttendanceGatheringRow(
         targetValue = when {
             selected -> MaterialTheme.colorScheme.secondaryContainer
             isPresent -> MaterialTheme.colorScheme.primaryContainer
-            isExcused -> MaterialTheme.colorScheme.surfaceVariant
             else -> MaterialTheme.colorScheme.surface
         },
         label = "presentContainer"
@@ -905,7 +878,6 @@ private fun AttendanceGatheringRow(
                 when {
                     selected -> MaterialTheme.colorScheme.primary
                     isPresent -> MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)
-                    isExcused -> MaterialTheme.colorScheme.outline
                     else -> MaterialTheme.colorScheme.outlineVariant
                 },
                 shape
@@ -953,7 +925,6 @@ private fun AttendanceGatheringRow(
             val subtitle = listOfNotNull(
                 age?.let { "Age $it" },
                 member.secondaryProfileEnum?.title,
-                if (isExcused) "Excused" else null,
                 detailLabel
             ).joinToString(" · ")
             if (subtitle.isNotEmpty()) {
@@ -981,7 +952,6 @@ private fun AttendanceGatheringRow(
                     .background(
                         when {
                             isPresent -> MaterialTheme.colorScheme.primary
-                            isExcused -> MaterialTheme.colorScheme.tertiary
                             else -> MaterialTheme.colorScheme.surfaceVariant
                         }
                     )
@@ -989,7 +959,6 @@ private fun AttendanceGatheringRow(
                         2.dp,
                         when {
                             isPresent -> MaterialTheme.colorScheme.primary
-                            isExcused -> MaterialTheme.colorScheme.tertiary
                             else -> MaterialTheme.colorScheme.outline
                         },
                         CircleShape
@@ -1002,13 +971,6 @@ private fun AttendanceGatheringRow(
                         contentDescription = "Present",
                         tint = MaterialTheme.colorScheme.onPrimary,
                         modifier = Modifier.size(22.dp)
-                    )
-                } else if (isExcused) {
-                    Icon(
-                        Icons.Filled.EventBusy,
-                        contentDescription = "Excused",
-                        tint = MaterialTheme.colorScheme.onTertiary,
-                        modifier = Modifier.size(20.dp)
                     )
                 }
             }
