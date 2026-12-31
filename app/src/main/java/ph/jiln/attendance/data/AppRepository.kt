@@ -99,7 +99,8 @@ class AppRepository(private val context: Context) {
             JilnDatabase.MIGRATION_1_2,
             JilnDatabase.MIGRATION_2_3,
             JilnDatabase.MIGRATION_3_4,
-            JilnDatabase.MIGRATION_4_5
+            JilnDatabase.MIGRATION_4_5,
+            JilnDatabase.MIGRATION_5_6
         )
             .build()
     }
@@ -125,6 +126,10 @@ class AppRepository(private val context: Context) {
     val locations: Flow<List<Location>> = database.locationDao().observeAll()
         .map { list -> list.filter { it.deletedAt == null } }
     val gatheringTypes: Flow<List<GatheringType>> = database.gatheringTypeDao().observeAll()
+        .map { list -> list.filter { it.deletedAt == null } }
+    val followUpTasks: Flow<List<FollowUpTask>> = database.followUpTaskDao().observeAll()
+        .map { list -> list.filter { it.deletedAt == null } }
+    val contactLogs: Flow<List<ContactLog>> = database.contactLogDao().observeAll()
         .map { list -> list.filter { it.deletedAt == null } }
 
     private val startupNormalization: Deferred<Unit> = scope.async {
@@ -1320,7 +1325,9 @@ class AppRepository(private val context: Context) {
             people = database.personDao().getAllOnce(),
             qrTokens = database.personQrTokenDao().getAllOnce(),
             gatherings = database.gatheringDao().getAllOnce(),
-            attendance = database.attendanceDao().getAllOnce()
+            attendance = database.attendanceDao().getAllOnce(),
+            followUpTasks = database.followUpTaskDao().getAllOnce(),
+            contactLogs = database.contactLogDao().getAllOnce()
         )
     }
 
@@ -1465,6 +1472,12 @@ class AppRepository(private val context: Context) {
             database.personQrTokenDao().insertAll(finalTokens)
             database.gatheringDao().insertAll(payload.gatherings)
             database.attendanceDao().insertAll(payload.attendance)
+            // Care Queue (schema v6). The payload's tasks are written verbatim
+            // so closed tasks and contact history survive the restore.
+            database.followUpTaskDao().deleteAll()
+            database.contactLogDao().deleteAll()
+            database.followUpTaskDao().insertAll(payload.followUpTasks)
+            database.contactLogDao().insertAll(payload.contactLogs)
         }
         payload.settings?.let { settingsRepository.applyBackupSettings(it) }
 
@@ -1881,6 +1894,178 @@ class AppRepository(private val context: Context) {
         val file = File(dir, spec.fileName)
         file.writeBytes(bytes)
         return file
+    }
+
+    // ---------- Care Queue tasks & contact log (5.0, schema v6) ----------
+
+    /**
+     * Reconciles the durable follow-up tasks with the current attendance.
+     *
+     * - Creates the deterministic task for every care item that has none yet
+     *   (idempotent: a second run writes nothing).
+     * - Closes automatic tasks whose reason is gone (attended again, guest
+     *   returned/promoted, birthday passed), recording how they closed.
+     * - Carries over the Contacted / Snoozed choices made in the 5.0 preview
+     *   builds, which kept them as plain id sets in settings.
+     */
+    suspend fun reconcileCareTasks(today: LocalDate = LocalDate.now()) {
+        val device = deviceId()
+        val people = database.personDao().getAllOnce()
+        val gatherings = database.gatheringDao().getAllOnce()
+        val attendance = database.attendanceDao().getAllOnce()
+        val settings = settingsRepository.settings.first()
+        val careSettings = CareSettings(absentThreshold = settings.careAbsentThreshold)
+        val existing = database.followUpTaskDao().getAllOnce()
+        val now = System.currentTimeMillis()
+        val plan = CareTaskEngine.plan(
+            today = today,
+            people = people,
+            gatherings = gatherings,
+            attendance = attendance,
+            settings = careSettings,
+            existing = existing,
+            now = now,
+            deviceId = device
+        )
+
+        val personByUuid = people.associateBy { it.uuid }
+        val items = CareRules.build(today, people, gatherings, attendance, careSettings)
+        val itemIdByTask = items.associate { item ->
+            val kind = CareTaskEngine.kindOf(item, personByUuid[item.personUuid])
+            SyncIds.followUpTaskUuid(kind.name, item.personUuid, CareTaskEngine.anchorEpochDay(item, today)) to
+                item.id
+        }
+        val legacyHandled = settings.careHandledIds
+        val legacySnoozed = settings.careSnoozedIds
+        var carried = false
+        val creates = plan.create.map { task ->
+            val itemId = itemIdByTask[task.uuid]
+            when {
+                itemId != null && itemId in legacyHandled -> {
+                    carried = true
+                    task.copy(status = FollowUpStatus.DONE.name, outcome = "Contacted")
+                }
+                itemId != null && itemId in legacySnoozed -> {
+                    carried = true
+                    task.copy(status = FollowUpStatus.SNOOZED.name)
+                }
+                else -> task
+            }
+        }
+        if (creates.isEmpty() && plan.resolve.isEmpty()) return
+
+        val toWrite = mutableListOf<FollowUpTask>()
+        for (task in creates) {
+            val (vv, _) = bumpedVector(task.versionMap)
+            toWrite += task.copy(versionVector = vv)
+        }
+        for (task in plan.resolve) {
+            val (vv, _) = bumpedVector(task.versionMap)
+            toWrite += task.copy(versionVector = vv)
+        }
+        database.withTransaction { database.followUpTaskDao().insertAll(toWrite) }
+        if (carried) {
+            runCatching { settingsRepository.setCareHandledIds(emptySet()) }
+            runCatching { settingsRepository.setCareSnoozedIds(emptySet()) }
+        }
+        dirty.set(true)
+    }
+
+    /** Moves a task to [status] (OPEN, SNOOZED or DONE). Closing records [outcome]. */
+    suspend fun setCareTaskStatus(uuid: String, status: FollowUpStatus, outcome: String? = null) {
+        val existing = database.followUpTaskDao().getByUuid(uuid) ?: return
+        val device = deviceId()
+        val now = System.currentTimeMillis()
+        val (vv, _) = bumpedVector(existing.versionMap)
+        val updated = existing.copy(
+            status = status.name,
+            outcome = if (status == FollowUpStatus.DONE) (outcome ?: existing.outcome ?: "Done") else null,
+            updatedAt = now,
+            updatedByDevice = device,
+            versionVector = vv,
+            deletedAt = null
+        )
+        database.followUpTaskDao().upsert(updated)
+        dirty.set(true)
+    }
+
+    /** Adds a hand-made follow-up task (never auto-closed). */
+    suspend fun addCustomCareTask(
+        personUuid: String,
+        note: String,
+        dueEpochDay: Long? = null,
+        assignedTo: String = ""
+    ): FollowUpTask {
+        val device = deviceId()
+        val now = System.currentTimeMillis()
+        val uuid = SyncIds.newTaskUuid()
+        val task = FollowUpTask(
+            uuid = uuid,
+            personUuid = personUuid,
+            kind = FollowUpKind.CUSTOM.name,
+            status = FollowUpStatus.OPEN.name,
+            dueEpochDay = dueEpochDay,
+            assignedTo = assignedTo,
+            note = note.trim(),
+            auto = false,
+            createdAt = now,
+            updatedAt = now,
+            updatedByDevice = device,
+            versionVector = VersionVector.encode(mapOf(device to 1L))
+        )
+        database.followUpTaskDao().upsert(task)
+        dirty.set(true)
+        return task
+    }
+
+    /**
+     * Records one contact with a person: stamps the log entry, and when
+     * [taskUuid] is given and [closeTask] is true the task is marked Done with
+     * [summary] as its outcome.
+     */
+    suspend fun logContact(
+        personUuid: String,
+        taskUuid: String? = null,
+        method: ContactMethod = ContactMethod.OTHER,
+        summary: String = "",
+        nextStep: String = "",
+        closeTask: Boolean = true,
+        at: Long = System.currentTimeMillis()
+    ): ContactLog {
+        val device = deviceId()
+        val log = ContactLog(
+            uuid = SyncIds.newUuid(),
+            personUuid = personUuid,
+            taskUuid = taskUuid,
+            at = at,
+            method = method.name,
+            summary = summary.trim(),
+            nextStep = nextStep.trim(),
+            createdAt = at,
+            updatedAt = at,
+            updatedByDevice = device,
+            versionVector = VersionVector.encode(mapOf(device to 1L))
+        )
+        database.contactLogDao().upsert(log)
+        if (taskUuid != null && closeTask) {
+            setCareTaskStatus(taskUuid, FollowUpStatus.DONE, outcome = contactOutcome(method, summary))
+        }
+        dirty.set(true)
+        return log
+    }
+
+    companion object {
+        /** How a logged contact reads on a closed task. */
+        fun contactOutcome(method: ContactMethod, summary: String): String {
+            val verb = when (method) {
+                ContactMethod.CALL -> "Called"
+                ContactMethod.TEXT -> "Texted"
+                ContactMethod.VISIT -> "Visited"
+                ContactMethod.OTHER -> "Contacted"
+            }
+            val note = summary.trim()
+            return if (note.isEmpty()) verb else "$verb — $note"
+        }
     }
 }
 

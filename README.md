@@ -93,12 +93,22 @@ phones.
 
 - **Care queue** (Settings -> Care & help -> Care queue, or the Home Care
   card): sorted follow-up suggestions built from attendance history -
-  first-timers to welcome, guests to invite back, members who have missed N
-  recorded Sundays in a row (default 2), and birthdays this month. Buckets:
-  **Open**, **Snoozed**, **Handled**. Each card shows the person, the reason
-  and when they last attended, with one-tap **Call** / **Text** (opens the
-  dialer or SMS app; no extra permissions), **Contacted**, **Snooze** and
-  **Restore**; tapping a card opens the member.
+  first-timers to welcome, returning guests, guests to promote after three
+  visits, members who have missed N recorded Sundays in a row (default 3,
+  adjustable 2-5), and birthdays in the next week. Buckets: **Open**,
+  **Snoozed**, **Done**. Each card shows the person, the reason, their phone
+  number and the last contact, with **Call** / **Text** (opens the dialer or
+  SMS app; no extra permissions), **Log contact** (call, text, visit or
+  other, with a note and an optional next step), **Contacted**, **Snooze**,
+  **Move to open** and **Reopen**; tapping a card opens the member.
+- **Durable follow-ups (5.0, schema v6):** every care item becomes a stored
+  follow-up task and every logged contact is kept in a contact log on the
+  device and in backups. Tasks close by themselves when the reason is gone
+  (the member attends again, a guest returns or is promoted, the birthday
+  passes) and record how they closed. Member detail has a **Care &
+  follow-ups** card with the person's tasks, **Log contact** and **Add
+  follow-up** (hand-made tasks are never auto-closed) plus their contact
+  history.
 - **Global search**: one query across members (name, phone), gatherings,
   reports, settings pages and help topics. Results are grouped and ranked;
   tapping opens the member, that gathering's attendance, that report setup or
@@ -169,12 +179,18 @@ phones.
   **Scan QR** and **Add member**. Each opens the app straight on that task
   without breaking the Back stack.
 - **Scan QR** is an action chip in the scrolling content (it never covers
-  members). It opens the camera scanner for the selected gathering: a valid
-  card marks the member present with a beep/vibration and name banner;
-  rescanning shows **Already present** and never unmarks them; archived or
-  unknown cards are reported without marking. Torch toggle included; camera
-  permission is requested only when scanning is first used. The result banner
-  is announced by TalkBack.
+  members). It opens Scanner 2.0 for the selected gathering, a continuous
+  **door mode** meant to stay open while people come in: a valid card marks
+  the member present with a beep/vibration and name banner; rescanning shows
+  **Already present** and never unmarks them; a second family member's card
+  scanned too soon shows an overlap warning; expired or retired cards are
+  reported without marking; archived or unknown cards are reported without
+  marking. A live **Checked in (N)** strip lists the newest scans with their
+  time and an **Undo last** button; the header has torch, camera switch
+  (front camera for a member's own phone) and close, and **New here? Add a
+  first-timer or visitor** opens the quick guest form already set to this
+  gathering. Camera permission is requested only when scanning is first used.
+  The result banner is announced by TalkBack.
 - Search, and quick-add for first-timers and visitors. Other gatherings of
   the month are listed as a single scrolling row of chips.
 

@@ -16,10 +16,13 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Person
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -31,24 +34,29 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import ph.jiln.attendance.data.CareItem
-import ph.jiln.attendance.data.CareKind
-import ph.jiln.attendance.data.CareRules
+import ph.jiln.attendance.data.CareCard
+import ph.jiln.attendance.data.CareQueueModel
 import ph.jiln.attendance.data.CareSettings
+import ph.jiln.attendance.data.ContactMethod
+import ph.jiln.attendance.data.FollowUpStatus
 import ph.jiln.attendance.data.Person
 import java.time.LocalDate
 
 private enum class CareBucket(val label: String) {
     OPEN("Open"),
     SNOOZED("Snoozed"),
-    HANDLED("Handled")
+    DONE("Done")
 }
 
 /**
  * Care Queue — turns attendance history into a short, sorted list of people
- * who need a shepherd's attention. The rules are pure and unit-tested in
- * [CareRules]; this screen only presents them and records the user's
- * contacted / snoozed choices (persisted in DataStore settings).
+ * who need a shepherd's attention.
+ *
+ * The rules are pure and unit-tested in [ph.jiln.attendance.data.CareRules];
+ * the cards join them with durable follow-up tasks and the contact log
+ * (schema v6) via [CareQueueModel]. Contacted / Snoozed / Done and every
+ * logged call, text or visit are stored in the database, so they survive
+ * restarts and travel with backups.
  */
 @Composable
 fun CareQueueScreen(
@@ -61,45 +69,47 @@ fun CareQueueScreen(
     val attendance by viewModel.attendance.collectAsState()
     val settingsOrNull by viewModel.settings.collectAsState()
     val settings = settingsOrNull ?: ph.jiln.attendance.data.AppSettings()
+    val tasks by viewModel.followUpTasks.collectAsState()
+    val contacts by viewModel.contactLogs.collectAsState()
     val context = LocalContext.current
 
     var bucket by remember { mutableStateOf(CareBucket.OPEN) }
+    var logFor by remember { mutableStateOf<CareCard?>(null) }
     val today = remember { LocalDate.now() }
+
+    // Keep the durable tasks in step with attendance and the threshold.
+    LaunchedEffect(members.size, gatherings.size, attendance.size, settings.careAbsentThreshold) {
+        viewModel.reconcileCareTasks()
+    }
 
     val careSettings = remember(settings.careAbsentThreshold) {
         CareSettings(absentThreshold = settings.careAbsentThreshold)
     }
-    val items = remember(members, gatherings, attendance, careSettings) {
-        CareRules.build(today, members, gatherings, attendance, careSettings)
+    val cards = remember(members, gatherings, attendance, careSettings, tasks, contacts) {
+        CareQueueModel.build(
+            today = today,
+            people = members,
+            gatherings = gatherings,
+            attendance = attendance,
+            settings = careSettings,
+            tasks = tasks,
+            contacts = contacts
+        )
     }
-    val handled = settings.careHandledIds
-    val snoozed = settings.careSnoozedIds
     val personByUuid = remember(members) { members.associateBy { it.uuid } }
 
-    val open = items.filter { it.id !in handled && it.id !in snoozed }
-    val snoozedItems = items.filter { it.id in snoozed && it.id !in handled }
-    val handledItems = items.filter { it.id in handled }
+    val open = cards.filter { it.status == FollowUpStatus.OPEN }
+    val snoozedCards = cards.filter { it.status == FollowUpStatus.SNOOZED }
+    val doneCards = cards.filter { it.status == FollowUpStatus.DONE }
     val shown = when (bucket) {
         CareBucket.OPEN -> open
-        CareBucket.SNOOZED -> snoozedItems
-        CareBucket.HANDLED -> handledItems
+        CareBucket.SNOOZED -> snoozedCards
+        CareBucket.DONE -> doneCards
     }
 
-    fun markContacted(item: CareItem) {
-        val nextHandled = handled + item.id
-        val nextSnoozed = snoozed - item.id
-        viewModel.setCareHandledIds(nextHandled)
-        viewModel.setCareSnoozedIds(nextSnoozed)
-    }
-
-    fun snooze(item: CareItem) {
-        viewModel.setCareSnoozedIds(snoozed + item.id)
-        viewModel.setCareHandledIds(handled - item.id)
-    }
-
-    fun restore(item: CareItem) {
-        viewModel.setCareHandledIds(handled - item.id)
-        viewModel.setCareSnoozedIds(snoozed - item.id)
+    fun moveTo(card: CareCard, status: FollowUpStatus, outcome: String? = null) {
+        val uuid = card.taskUuid ?: return
+        viewModel.setCareTaskStatus(uuid, status, outcome)
     }
 
     fun dial(phone: String) {
@@ -137,7 +147,7 @@ fun CareQueueScreen(
                 color = MaterialTheme.colorScheme.onSurface
             )
             Text(
-                "Generated from attendance: absent members, guests to welcome or promote, and coming birthdays.",
+                "Generated from attendance: absent members, guests to welcome or promote, and coming birthdays. Follow-ups and contact history are saved with your data and backups.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -153,16 +163,16 @@ fun CareQueueScreen(
                     onClick = { bucket = CareBucket.OPEN }
                 )
                 SelectableChip(
-                    text = "Snoozed ${snoozedItems.size}",
+                    text = "Snoozed ${snoozedCards.size}",
                     selected = bucket == CareBucket.SNOOZED,
                     modifier = Modifier.weight(1f),
                     onClick = { bucket = CareBucket.SNOOZED }
                 )
                 SelectableChip(
-                    text = "Done ${handledItems.size}",
-                    selected = bucket == CareBucket.HANDLED,
+                    text = "Done ${doneCards.size}",
+                    selected = bucket == CareBucket.DONE,
                     modifier = Modifier.weight(1f),
-                    onClick = { bucket = CareBucket.HANDLED }
+                    onClick = { bucket = CareBucket.DONE }
                 )
             }
 
@@ -193,46 +203,67 @@ fun CareQueueScreen(
                     title = when (bucket) {
                         CareBucket.OPEN -> "No open follow-ups"
                         CareBucket.SNOOZED -> "Nothing snoozed"
-                        CareBucket.HANDLED -> "Nothing marked contacted yet"
+                        CareBucket.DONE -> "Nothing finished yet"
                     },
                     message = when (bucket) {
                         CareBucket.OPEN -> "When someone misses several Sundays in a row, or a guest needs a welcome, they will appear here."
                         CareBucket.SNOOZED -> "Snoozed people come back here so you can follow up later."
-                        CareBucket.HANDLED -> "People you mark as contacted or done appear here."
+                        CareBucket.DONE -> "Follow-ups you log contact for, or that close by themselves, appear here with how they ended."
                     },
                     icon = Icons.Filled.Favorite
                 )
             } else {
-                for (item in shown) {
-                    val person = personByUuid[item.personUuid]
-                    CareItemCard(
-                        item = item,
+                for (card in shown) {
+                    val person = personByUuid[card.personUuid]
+                    CareCardView(
+                        card = card,
                         person = person,
                         bucket = bucket,
-                        onOpen = { onOpenMember(item.personUuid) },
+                        onOpen = { onOpenMember(card.personUuid) },
                         onCall = { dial(person?.phone.orEmpty()) },
                         onText = { text(person?.phone.orEmpty()) },
-                        onContacted = { markContacted(item) },
-                        onSnooze = { snooze(item) },
-                        onRestore = { restore(item) }
+                        onLog = { logFor = card },
+                        onContacted = { moveTo(card, FollowUpStatus.DONE, "Contacted") },
+                        onSnooze = { moveTo(card, FollowUpStatus.SNOOZED) },
+                        onReopen = { moveTo(card, FollowUpStatus.OPEN) }
                     )
                 }
             }
         }
     }
+
+    val logging = logFor
+    if (logging != null) {
+        LogContactDialog(
+            personName = logging.personName,
+            onDismiss = { logFor = null },
+            onSave = { method, summary, nextStep ->
+                viewModel.logCareContact(
+                    personUuid = logging.personUuid,
+                    taskUuid = logging.taskUuid,
+                    method = method,
+                    summary = summary,
+                    nextStep = nextStep,
+                    closeTask = true
+                )
+                logFor = null
+            }
+        )
+    }
 }
 
 @Composable
-private fun CareItemCard(
-    item: CareItem,
+private fun CareCardView(
+    card: CareCard,
     person: Person?,
     bucket: CareBucket,
     onOpen: () -> Unit,
     onCall: () -> Unit,
     onText: () -> Unit,
+    onLog: () -> Unit,
     onContacted: () -> Unit,
     onSnooze: () -> Unit,
-    onRestore: () -> Unit
+    onReopen: () -> Unit
 ) {
     JilnCard(onClick = onOpen) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -244,21 +275,21 @@ private fun CareItemCard(
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 Text(
-                    text = item.title,
+                    text = card.title,
                     style = MaterialTheme.typography.titleSmall,
                     color = MaterialTheme.colorScheme.onSurface,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(
-                    text = item.detail,
+                    text = card.detail,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
             Spacer(Modifier.width(8.dp))
             Text(
-                text = careKindLabel(item.kind),
+                text = card.kindLabel,
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.primary,
                 fontWeight = FontWeight.SemiBold
@@ -273,19 +304,38 @@ private fun CareItemCard(
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
 
-        Spacer(Modifier.height(6.dp))
+        val outcome = card.outcome
+        if (bucket == CareBucket.DONE && !outcome.isNullOrBlank()) {
+            Text(
+                text = "Outcome: $outcome",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.primary
+            )
+        }
+        card.latestContactLabel?.let { label ->
+            Text(
+                text = "Last contact: $label",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+
+        if (bucket == CareBucket.OPEN && phone.isNotEmpty()) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                TextButton(onClick = onCall) { Text("Call") }
+                TextButton(onClick = onText) { Text("Text") }
+            }
+        }
+
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically
         ) {
             when (bucket) {
                 CareBucket.OPEN -> {
-                    if (phone.isNotEmpty()) {
-                        TextButton(onClick = onCall) { Text("Call") }
-                        TextButton(onClick = onText) { Text("Text") }
-                    }
-                    Spacer(Modifier.weight(1f))
                     TextButton(onClick = onSnooze) { Text("Snooze") }
+                    Spacer(Modifier.weight(1f))
+                    TextButton(onClick = onLog) { Text("Log contact") }
                     TextButton(onClick = onContacted) { Text("Contacted", fontWeight = FontWeight.Bold) }
                 }
                 CareBucket.SNOOZED -> {
@@ -293,22 +343,124 @@ private fun CareItemCard(
                         TextButton(onClick = onCall) { Text("Call") }
                     }
                     Spacer(Modifier.weight(1f))
-                    TextButton(onClick = onRestore) { Text("Move to open") }
-                    TextButton(onClick = onContacted) { Text("Contacted", fontWeight = FontWeight.Bold) }
+                    TextButton(onClick = onReopen) { Text("Move to open") }
+                    TextButton(onClick = onLog) { Text("Log contact") }
                 }
-                CareBucket.HANDLED -> {
+                CareBucket.DONE -> {
                     Spacer(Modifier.weight(1f))
-                    TextButton(onClick = onRestore) { Text("Reopen") }
+                    TextButton(onClick = onLog) { Text("Log contact") }
+                    TextButton(onClick = onReopen) { Text("Reopen") }
                 }
             }
         }
     }
 }
 
-private fun careKindLabel(kind: CareKind): String = when (kind) {
-    CareKind.ABSENT_STREAK -> "ABSENT"
-    CareKind.PROMOTE_CANDIDATE -> "PROMOTE"
-    CareKind.RETURNING_GUEST -> "RETURNING"
-    CareKind.WELCOME_GUEST -> "WELCOME"
-    CareKind.BIRTHDAY -> "BIRTHDAY"
+@Composable
+internal fun AddFollowUpDialog(
+    personName: String,
+    onDismiss: () -> Unit,
+    onSave: (String) -> Unit
+) {
+    var note by remember { mutableStateOf("") }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Add follow-up for $personName", color = MaterialTheme.colorScheme.primary) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                OutlinedTextField(
+                    value = note,
+                    onValueChange = { note = it },
+                    label = { Text("What needs following up?") },
+                    modifier = Modifier.fillMaxWidth(),
+                    minLines = 2
+                )
+                Text(
+                    "Saved as an open follow-up on this person. Hand-made follow-ups stay open until you mark them done.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = { onSave(note) },
+                enabled = note.isNotBlank()
+            ) {
+                Text("Save follow-up", fontWeight = FontWeight.Bold)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Cancel") }
+        }
+    )
+}
+
+@Composable
+internal fun LogContactDialog(
+    personName: String,
+    closesTask: Boolean = true,
+    onDismiss: () -> Unit,
+    onSave: (ContactMethod, String, String) -> Unit
+) {
+    var method by remember { mutableStateOf(ContactMethod.CALL) }
+    var summary by remember { mutableStateOf("") }
+    var nextStep by remember { mutableStateOf("") }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Log contact with $personName", color = MaterialTheme.colorScheme.primary) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    "How did you reach out?",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    for (option in ContactMethod.entries) {
+                        SelectableChip(
+                            text = option.label,
+                            selected = method == option,
+                            modifier = Modifier.weight(1f),
+                            onClick = { method = option }
+                        )
+                    }
+                }
+                OutlinedTextField(
+                    value = summary,
+                    onValueChange = { summary = it },
+                    label = { Text("What happened?") },
+                    modifier = Modifier.fillMaxWidth(),
+                    minLines = 2
+                )
+                OutlinedTextField(
+                    value = nextStep,
+                    onValueChange = { nextStep = it },
+                    label = { Text("Next step (optional)") },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true
+                )
+                Text(
+                    if (closesTask) {
+                        "Saving closes this follow-up and keeps the note in the contact history."
+                    } else {
+                        "Saving keeps the note in the contact history on this phone and in backups."
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = { onSave(method, summary, nextStep) }) {
+                Text("Save contact", fontWeight = FontWeight.Bold)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Cancel") }
+        }
+    )
 }

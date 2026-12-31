@@ -12,13 +12,15 @@ Instrumented tests (`connectedDebugAndroidTest` on an emulator): **2 tests, 0 fa
 ## 0. What changed in 5.0.0 (revamp branch; Shepherd's Companion Waves 0-1)
 
 State at 5.0.0 (`versionCode 14`): `.\gradlew.bat testDebugUnitTest` -> **BUILD SUCCESSFUL,
-244 unit tests in 32 classes, 0 failures** (JDK 17 required). Sections 1-6 below describe the
+280 unit tests in 35 classes, 0 failures** (JDK 17 required). Sections 1-6 below describe the
 3.1.0 baseline and are kept as background; the 5.0.0 additions are:
 
 | Area | What the user can do | Main files | Tests |
 |------|----------------------|------------|-------|
 | Home command center | Today / Next gathering card (Open button), Care today card (count + top reasons, opens Care queue), Month pulse bar chart (tap a Sunday), Get started checklist while incomplete, header search icon. This Sunday hero, month snapshot and backup card remain | `data/HomeModel.kt`, `ui/HomeScreen.kt`, `ui/Charts.kt` | `V5EnginesTest` (HomeModel) |
-| Care queue | Settings -> Care & help -> Care queue, or Home Care card. Open / Snoozed / Done buckets; per-person reason, last attended, phone; Call / Text (system intents, no permissions), Contacted, Snooze, Reopen; absent threshold 2/3/4/5 recorded Sundays | `data/CareRules.kt`, `ui/CareQueueScreen.kt`, `data/SettingsRepository.kt` (careHandledIds, careSnoozedIds, careAbsentThreshold) | `V5EnginesTest` (CareRules) |
+| Care queue | Settings -> Care & help -> Care queue, or Home Care card. Open / Snoozed / Done buckets; per-person reason, phone, last contact; Call / Text (system intents, no permissions), Log contact, Contacted, Snooze, Move to open, Reopen; absent threshold 2/3/4/5 recorded Sundays | `data/CareRules.kt`, `data/CareQueueModel.kt`, `ui/CareQueueScreen.kt`, `data/SettingsRepository.kt` (careAbsentThreshold) | `V5EnginesTest` (CareRules), `CareTasksTest` (CareQueueModel) |
+| Care Queue durability (schema v6) | Every rule item becomes a stored `follow_up_tasks` row with a deterministic UUID (kind + person + anchor date), so two phones reading the same attendance produce the same row. Tasks close automatically with a recorded outcome when the reason is gone (attended again, guest returned/promoted, birthday passed); snoozed/contacted/done and hand-made tasks live in the database; `contact_logs` keeps each call/text/visit with note and next step. Member detail has a Care & follow-ups card (tasks, Log contact, Add follow-up, contact history). Contacted/Snoozed id sets from the 5.0 preview builds are carried over on the first reconcile. Tasks and logs round-trip through backups | `data/CareTaskEngine.kt`, `data/Entities.kt` (`FollowUpTask`, `ContactLog`, `MIGRATION_5_6`, DB version 6, `app/schemas/.../6.json`), `data/CareQueueModel.kt`, `data/AppRepository.kt` (`reconcileCareTasks`, `setCareTaskStatus`, `addCustomCareTask`, `logContact`), `data/SyncIds.kt` (`followUpTaskUuid`, `newTaskUuid`), `data/BackupJson.kt`, `data/BackupManager.kt`, `ui/AppViewModel.kt`, `ui/CareQueueScreen.kt`, `ui/MembersScreens.kt` | `CareTasksTest` (15) |
+| Scanner 2.0 (schema v5) | Door-mode scanner: header with torch, camera switch (front camera for a member's own phone) and close; live **Checked in (N)** strip newest-first with clock time and **Undo last**; duplicate, overlap (two cards scanned too close), expired, retired and unknown banners; **New here?** opens the guest form preset to the gathering. Pure `QrScanEngine` state machine, token expiry and purpose columns; legacy cards (no expiry/purpose) keep working | `data/QrScanEngine.kt`, `data/QrTokens.kt`, `data/QrCheckIn.kt`, `data/Entities.kt` (`MIGRATION_4_5`, `5.json`), `data/AppRepository.kt`, `ui/ScanQrScreen.kt` | `QrScanEngineTest` (17), `V5EnginesTest` |
 | Member 360 attendance card | Rate ring, current/longest streak, missed recently, last attended, recent present/absent timeline; guest visit count instead of a rate | `data/MemberMetrics.kt`, `ui/MembersScreens.kt` | `V5EnginesTest` (MemberMetrics) |
 | Global search | One query over members, gatherings, reports, settings pages and help topics; ranked, grouped, deep-links to Member detail / that gathering's attendance / Report setup / settings | `data/SearchEngine.kt`, `ui/SearchScreens.kt`, `ui/AppRoot.kt` (`Route.Search`) | `V5EnginesTest` (SearchEngine) |
 | Help & guides | Offline expandable volunteer guide topics from Settings -> Care & help -> Help & guides (also reachable from search) | `data/SearchEngine.kt` (`HelpTopics`), `ui/SearchScreens.kt` (`HelpScreen`), `ui/AppRoot.kt` (`Route.Help`) | Covered by search tests |
@@ -28,11 +30,12 @@ State at 5.0.0 (`versionCode 14`): `.\gradlew.bat testDebugUnitTest` -> **BUILD 
 | Attendance 2.0 (schema v4) | Status PRESENT/EXCUSED, checked-in time, method, note on every mark; walk-in headcount and notes on a gathering. Long-press sheet (Present / Excused / Not marked / Note), Select mode with bulk present/excused/unmark, multi-level session undo, Review & finish service sheet with walk-in stepper and Back up now. Excused rows are never present and never absent (excluded from rates and streaks). Legacy rows default to PRESENT/MANUAL, walk-ins 0, so old data and backups read unchanged | `data/Entities.kt` (`MIGRATION_3_4`, DB version 4, `app/schemas/.../4.json`), `data/AttendanceSession.kt`, `data/AppRepository.kt`, `ui/AttendanceSheets.kt`, `ui/AttendanceScreen.kt`, `ui/AppViewModel.kt`, `report/OverallReportBuilder.kt` (Excused and Walk-ins KPIs only when non-zero) | `V5AttendanceTest` (11), `V5EnginesTest` |
 | Launcher shortcuts | Long-press app icon: Take attendance, Scan QR, Add member. Handled in `MainActivity` (`onNewIntent`) and routed in `AppRoot` | `res/xml/shortcuts.xml`, `data/ShortcutRoutes.kt`, `MainActivity.kt`, `ui/AppRoot.kt`, `AndroidManifest.xml` (`android.app.shortcuts` meta-data) | `ShortcutRoutesTest` (4) |
 
-Still open from the roadmap (not in 5.0.0 yet): Scanner 2.0 continuous door mode + `QrScanEngine`,
-Care Queue schema v5 tables (`FollowUpTask`, `ContactLog`), member list upgrades (nickname, sort,
-smart filters, Trash, Merge 2.0), App lock, and Waves 2-5. The Room schema is at version 4 in
-5.0.0 (`MIGRATION_3_4`; `4.json` exported). Instrumented `MigrationTest` still covers 1->2->3
-and needs a 3->4 step (runs on a device/emulator only).
+Still open from the roadmap (not in 5.0.0 yet): member list upgrades (nickname, sort,
+smart filters, Trash, Merge 2.0), Member 360 extras (Call/SMS actions, per-person
+report), App lock + privacy mode, and Waves 2-5. The Room schema is at version 6 in
+5.0.0 (`MIGRATION_3_4`, `MIGRATION_4_5`, `MIGRATION_5_6`; `4.json`, `5.json` and `6.json`
+exported). Instrumented `MigrationTest` now covers 1->2->3->4->5->6 including the care
+tables (runs on a device/emulator only; not yet run since 4->5/5->6 were added).
 
 ---
 
@@ -46,7 +49,7 @@ and needs a 3->4 step (runs on a device/emulator only).
 | Language / UI | Kotlin 2.0.21, Jetpack Compose (Material 3) | `build.gradle.kts` |
 | Build plugins | Android Gradle Plugin 8.13.0, KSP 2.0.21-1.0.28 | root `build.gradle.kts` |
 | Java level | 17 | `app/build.gradle.kts` |
-| Database | Room 2.6.1, schema version 4 (5.0.0), exported schemas | `Entities.kt`, `app/schemas` |
+| Database | Room 2.6.1, schema version 6 (5.0.0), exported schemas | `Entities.kt`, `app/schemas` |
 | Local settings | DataStore Preferences 1.1.1 | `SettingsRepository.kt` |
 | File access | Storage Access Framework (`OpenDocumentTree`), DocumentFile 1.0.1 | `FolderAccess.kt` |
 | QR scanning | CameraX 1.3.4 + bundled ML Kit barcode-scanning 17.3.0 | `ScanQrScreen.kt` |

@@ -391,6 +391,86 @@ data class AttendanceRecord(
     val versionMap: Map<String, Long> get() = VersionVector.decode(versionVector)
 }
 
+/**
+ * One follow-up task in the Care Queue (schema v6). Tasks created by the care
+ * rules have a deterministic UUID ([SyncIds.followUpTaskUuid]); custom ones
+ * get a random UUID. [outcome] records how a task was closed.
+ */
+@Entity(
+    tableName = "follow_up_tasks",
+    foreignKeys = [
+        ForeignKey(
+            entity = Person::class,
+            parentColumns = ["uuid"],
+            childColumns = ["personUuid"],
+            onDelete = ForeignKey.NO_ACTION
+        )
+    ],
+    indices = [
+        Index(value = ["personUuid"]),
+        Index(value = ["status"]),
+        Index(value = ["dueEpochDay"])
+    ]
+)
+data class FollowUpTask(
+    @PrimaryKey val uuid: String,
+    val personUuid: String,
+    val kind: String = FollowUpKind.CUSTOM.name,
+    val status: String = FollowUpStatus.OPEN.name,
+    val dueEpochDay: Long? = null,
+    val assignedTo: String = "",
+    val note: String = "",
+    /** How the task was closed, e.g. "Attended again — closed automatically". */
+    val outcome: String? = null,
+    /** True when the care rules created it; custom tasks are never auto-closed. */
+    val auto: Boolean = true,
+    val createdAt: Long = System.currentTimeMillis(),
+    val updatedAt: Long = System.currentTimeMillis(),
+    val updatedByDevice: String = LEGACY_DEVICE_ID,
+    val versionVector: String = "",
+    val deletedAt: Long? = null
+) {
+    val kindEnum: FollowUpKind get() = FollowUpKind.fromName(kind)
+    val statusEnum: FollowUpStatus get() = FollowUpStatus.fromName(status)
+    val isDeleted: Boolean get() = deletedAt != null
+    val versionMap: Map<String, Long> get() = VersionVector.decode(versionVector)
+}
+
+/** One contact attempt with a person, optionally tied to a follow-up task. */
+@Entity(
+    tableName = "contact_logs",
+    foreignKeys = [
+        ForeignKey(
+            entity = Person::class,
+            parentColumns = ["uuid"],
+            childColumns = ["personUuid"],
+            onDelete = ForeignKey.NO_ACTION
+        )
+    ],
+    indices = [
+        Index(value = ["personUuid"]),
+        Index(value = ["taskUuid"])
+    ]
+)
+data class ContactLog(
+    @PrimaryKey val uuid: String,
+    val personUuid: String,
+    val taskUuid: String? = null,
+    val at: Long = System.currentTimeMillis(),
+    val method: String = ContactMethod.OTHER.name,
+    val summary: String = "",
+    val nextStep: String = "",
+    val createdAt: Long = System.currentTimeMillis(),
+    val updatedAt: Long = System.currentTimeMillis(),
+    val updatedByDevice: String = LEGACY_DEVICE_ID,
+    val versionVector: String = "",
+    val deletedAt: Long? = null
+) {
+    val methodEnum: ContactMethod get() = ContactMethod.fromName(method)
+    val isDeleted: Boolean get() = deletedAt != null
+    val versionMap: Map<String, Long> get() = VersionVector.decode(versionVector)
+}
+
 @Entity(tableName = "report_presets")
 data class ReportPreset(
     @PrimaryKey val uuid: String,
@@ -618,6 +698,48 @@ interface ReportPresetDao {
     suspend fun deleteAll()
 }
 
+@Dao
+interface FollowUpTaskDao {
+    @Query("SELECT * FROM follow_up_tasks ORDER BY createdAt ASC")
+    fun observeAll(): Flow<List<FollowUpTask>>
+
+    @Query("SELECT * FROM follow_up_tasks ORDER BY createdAt ASC")
+    suspend fun getAllOnce(): List<FollowUpTask>
+
+    @Query("SELECT * FROM follow_up_tasks WHERE uuid = :uuid")
+    suspend fun getByUuid(uuid: String): FollowUpTask?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(task: FollowUpTask)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertAll(tasks: List<FollowUpTask>)
+
+    @Query("DELETE FROM follow_up_tasks")
+    suspend fun deleteAll()
+}
+
+@Dao
+interface ContactLogDao {
+    @Query("SELECT * FROM contact_logs ORDER BY at DESC")
+    fun observeAll(): Flow<List<ContactLog>>
+
+    @Query("SELECT * FROM contact_logs ORDER BY at DESC")
+    suspend fun getAllOnce(): List<ContactLog>
+
+    @Query("SELECT * FROM contact_logs WHERE personUuid = :personUuid ORDER BY at DESC")
+    suspend fun getForPerson(personUuid: String): List<ContactLog>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(log: ContactLog)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertAll(logs: List<ContactLog>)
+
+    @Query("DELETE FROM contact_logs")
+    suspend fun deleteAll()
+}
+
 @Database(
     entities = [
         Location::class,
@@ -626,9 +748,11 @@ interface ReportPresetDao {
         PersonQrToken::class,
         Gathering::class,
         AttendanceRecord::class,
-        ReportPreset::class
+        ReportPreset::class,
+        FollowUpTask::class,
+        ContactLog::class
     ],
-    version = 5,
+    version = 6,
     exportSchema = true
 )
 abstract class JilnDatabase : RoomDatabase() {
@@ -639,6 +763,8 @@ abstract class JilnDatabase : RoomDatabase() {
     abstract fun gatheringDao(): GatheringDao
     abstract fun attendanceDao(): AttendanceDao
     abstract fun reportPresetDao(): ReportPresetDao
+    abstract fun followUpTaskDao(): FollowUpTaskDao
+    abstract fun contactLogDao(): ContactLogDao
 
     companion object {
         /**
@@ -703,6 +829,59 @@ abstract class JilnDatabase : RoomDatabase() {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("ALTER TABLE `person_qr_tokens` ADD COLUMN `expiresAt` INTEGER")
                 db.execSQL("ALTER TABLE `person_qr_tokens` ADD COLUMN `purpose` TEXT")
+            }
+        }
+
+        /**
+         * v5 -> v6 (Care tables). Adds the durable follow-up tasks and the
+         * contact log. Both start empty: the Care Queue keeps generating its
+         * items from attendance and creates the matching task rows on the
+         * first reconciliation, so an upgrade never duplicates anything.
+         */
+        val MIGRATION_5_6: Migration = object : Migration(5, 6) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `follow_up_tasks` (" +
+                        "`uuid` TEXT NOT NULL, `personUuid` TEXT NOT NULL, `kind` TEXT NOT NULL, " +
+                        "`status` TEXT NOT NULL, `dueEpochDay` INTEGER, `assignedTo` TEXT NOT NULL, " +
+                        "`note` TEXT NOT NULL, `outcome` TEXT, `auto` INTEGER NOT NULL, " +
+                        "`createdAt` INTEGER NOT NULL, `updatedAt` INTEGER NOT NULL, " +
+                        "`updatedByDevice` TEXT NOT NULL, `versionVector` TEXT NOT NULL, " +
+                        "`deletedAt` INTEGER, PRIMARY KEY(`uuid`), " +
+                        "FOREIGN KEY(`personUuid`) REFERENCES `people`(`uuid`) " +
+                        "ON UPDATE NO ACTION ON DELETE NO ACTION )"
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_follow_up_tasks_personUuid` " +
+                        "ON `follow_up_tasks` (`personUuid`)"
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_follow_up_tasks_status` " +
+                        "ON `follow_up_tasks` (`status`)"
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_follow_up_tasks_dueEpochDay` " +
+                        "ON `follow_up_tasks` (`dueEpochDay`)"
+                )
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `contact_logs` (" +
+                        "`uuid` TEXT NOT NULL, `personUuid` TEXT NOT NULL, `taskUuid` TEXT, " +
+                        "`at` INTEGER NOT NULL, `method` TEXT NOT NULL, `summary` TEXT NOT NULL, " +
+                        "`nextStep` TEXT NOT NULL, `createdAt` INTEGER NOT NULL, " +
+                        "`updatedAt` INTEGER NOT NULL, `updatedByDevice` TEXT NOT NULL, " +
+                        "`versionVector` TEXT NOT NULL, `deletedAt` INTEGER, " +
+                        "PRIMARY KEY(`uuid`), " +
+                        "FOREIGN KEY(`personUuid`) REFERENCES `people`(`uuid`) " +
+                        "ON UPDATE NO ACTION ON DELETE NO ACTION )"
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_contact_logs_personUuid` " +
+                        "ON `contact_logs` (`personUuid`)"
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_contact_logs_taskUuid` " +
+                        "ON `contact_logs` (`taskUuid`)"
+                )
             }
         }
 

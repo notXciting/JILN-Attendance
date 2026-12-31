@@ -146,6 +146,46 @@ internal object BackupJson {
         }
         root.put("attendance", attendanceArray)
 
+        val taskArray = JSONArray()
+        for (t in payload.followUpTasks) {
+            val obj = JSONObject()
+            obj.put("uuid", t.uuid)
+            obj.put("personUuid", t.personUuid)
+            obj.put("kind", t.kindEnum.name)
+            obj.put("status", t.statusEnum.name)
+            obj.put("dueEpochDay", t.dueEpochDay ?: JSONObject.NULL)
+            obj.put("assignedTo", t.assignedTo)
+            obj.put("note", t.note)
+            obj.put("outcome", t.outcome ?: JSONObject.NULL)
+            obj.put("auto", t.auto)
+            obj.put("createdAt", t.createdAt)
+            obj.put("updatedAt", t.updatedAt)
+            obj.put("updatedByDevice", t.updatedByDevice)
+            obj.put("versionVector", vectorJson(t.versionMap))
+            t.deletedAt?.let { obj.put("deletedAt", it) } ?: obj.put("deletedAt", JSONObject.NULL)
+            taskArray.put(obj)
+        }
+        root.put("followUpTasks", taskArray)
+
+        val contactArray = JSONArray()
+        for (c in payload.contactLogs) {
+            val obj = JSONObject()
+            obj.put("uuid", c.uuid)
+            obj.put("personUuid", c.personUuid)
+            obj.put("taskUuid", c.taskUuid ?: JSONObject.NULL)
+            obj.put("at", c.at)
+            obj.put("method", c.methodEnum.name)
+            obj.put("summary", c.summary)
+            obj.put("nextStep", c.nextStep)
+            obj.put("createdAt", c.createdAt)
+            obj.put("updatedAt", c.updatedAt)
+            obj.put("updatedByDevice", c.updatedByDevice)
+            obj.put("versionVector", vectorJson(c.versionMap))
+            c.deletedAt?.let { obj.put("deletedAt", it) } ?: obj.put("deletedAt", JSONObject.NULL)
+            contactArray.put(obj)
+        }
+        root.put("contactLogs", contactArray)
+
         if (settings != null) {
             val settingsObj = JSONObject()
             settingsObj.put("themeMode", settings.themeMode.name)
@@ -361,6 +401,54 @@ internal object BackupJson {
             )
         }
 
+        val followUpTasks = mutableListOf<FollowUpTask>()
+        val taskArray = root.optJSONArray("followUpTasks") ?: JSONArray()
+        for (i in 0 until taskArray.length()) {
+            val obj = taskArray.optJSONObject(i) ?: continue
+            val uuid = obj.optString("uuid").trim()
+            val personUuid = obj.optString("personUuid").trim()
+            if (uuid.isEmpty() || personUuid.isEmpty()) continue
+            followUpTasks += FollowUpTask(
+                uuid = uuid,
+                personUuid = personUuid,
+                kind = FollowUpKind.fromName(obj.optString("kind")).name,
+                status = FollowUpStatus.fromName(obj.optString("status")).name,
+                dueEpochDay = optLongOrNull(obj, "dueEpochDay"),
+                assignedTo = obj.optString("assignedTo", ""),
+                note = obj.optString("note", ""),
+                outcome = if (obj.isNull("outcome")) null else obj.optString("outcome").ifBlank { null },
+                auto = obj.optBoolean("auto", true),
+                createdAt = obj.optLong("createdAt", now),
+                updatedAt = obj.optLong("updatedAt", now),
+                updatedByDevice = obj.optString("updatedByDevice", LEGACY_DEVICE_ID),
+                versionVector = VersionVector.encode(parseVector(obj)),
+                deletedAt = optLongOrNull(obj, "deletedAt")
+            )
+        }
+
+        val contactLogs = mutableListOf<ContactLog>()
+        val contactArray = root.optJSONArray("contactLogs") ?: JSONArray()
+        for (i in 0 until contactArray.length()) {
+            val obj = contactArray.optJSONObject(i) ?: continue
+            val uuid = obj.optString("uuid").trim()
+            val personUuid = obj.optString("personUuid").trim()
+            if (uuid.isEmpty() || personUuid.isEmpty()) continue
+            contactLogs += ContactLog(
+                uuid = uuid,
+                personUuid = personUuid,
+                taskUuid = if (obj.isNull("taskUuid")) null else obj.optString("taskUuid").ifBlank { null },
+                at = obj.optLong("at", now),
+                method = ContactMethod.fromName(obj.optString("method")).name,
+                summary = obj.optString("summary", ""),
+                nextStep = obj.optString("nextStep", ""),
+                createdAt = obj.optLong("createdAt", now),
+                updatedAt = obj.optLong("updatedAt", now),
+                updatedByDevice = obj.optString("updatedByDevice", LEGACY_DEVICE_ID),
+                versionVector = VersionVector.encode(parseVector(obj)),
+                deletedAt = optLongOrNull(obj, "deletedAt")
+            )
+        }
+
         return BackupPayload(
             version = 2,
             locations = locations,
@@ -369,7 +457,9 @@ internal object BackupJson {
             qrTokens = tokens,
             gatherings = gatherings,
             attendance = attendance,
-            settings = settings
+            settings = settings,
+            followUpTasks = followUpTasks,
+            contactLogs = contactLogs
         )
     }
 

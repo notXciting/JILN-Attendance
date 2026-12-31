@@ -12,16 +12,19 @@ Unit tests at audit time: `.\gradlew.bat testDebugUnitTest` → **BUILD SUCCESSF
 > **5.0.0 note (revamp branch).** This audit was written against v3.0.0 / v3.1.0 and its findings drove
 > 4.0.0. In 5.0.0 (Waves 0-1 of the Shepherd's Companion roadmap) the following shipped on top of
 > 4.0.0: Home command center (Today/Next card, Care today card, Month pulse chart, Get started
-> checklist), Care Queue (CareRules + CareQueueScreen + persisted handled/snoozed/threshold), Member 360
-> attendance card (MemberMetrics), Global search (SearchEngine + GlobalSearchScreen), Help & guides
-> (HelpTopics), backup SHA-256 checksum (BackupChecksum, backward compatible), DataIntegrity checks,
-> and a manifest privacy regression test. Also shipped: Attendance 2.0 (schema v4: PRESENT/EXCUSED,
-> checked-in time, method, note, walk-in headcount; long-press sheet, Select mode, multi-level undo,
-> Review & finish service; Overall report Excused/Walk-ins KPIs only when non-zero; MIGRATION_3_4)
-> and static launcher shortcuts (Take attendance, Scan QR, Add member). Unit tests: 244 in 32
-> classes, 0 failures. Scanner 2.0, Care Queue schema v5 tables, member list upgrades (nickname, sort,
-> smart filters, Trash, Merge 2.0), App lock and Waves 2-5 remain open; see `docs/APP_STATE.md`
-> section 0.
+> checklist), Care Queue (CareRules + CareQueueScreen + threshold setting; now backed by durable
+> tasks), Member 360 attendance card (MemberMetrics), Global search (SearchEngine +
+> GlobalSearchScreen), Help & guides (HelpTopics), backup SHA-256 checksum (BackupChecksum,
+> backward compatible), DataIntegrity checks, and a manifest privacy regression test. Also shipped:
+> Attendance 2.0 (schema v4: PRESENT/EXCUSED, checked-in time, method, note, walk-in headcount;
+> long-press sheet, Select mode, multi-level undo, Review & finish service; Overall report
+> Excused/Walk-ins KPIs only when non-zero; MIGRATION_3_4), static launcher shortcuts (Take
+> attendance, Scan QR, Add member), Scanner 2.0 (schema v5: continuous door mode, QrScanEngine,
+> token expiry/purpose; MIGRATION_4_5) and Care Queue durability (schema v6: FollowUpTask and
+> ContactLog tables, deterministic task ids, automatic closing with outcome, contact log, member
+> detail Care card; MIGRATION_5_6; tasks and logs in backups). Unit tests: 280 in 35 classes, 0
+> failures. Member list upgrades (nickname, sort, smart filters, Trash, Merge 2.0), Member 360
+> extras, App lock and Waves 2-5 remain open; see `docs/APP_STATE.md` section 0.
 
 ---
 

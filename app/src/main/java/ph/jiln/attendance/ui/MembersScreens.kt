@@ -101,6 +101,10 @@ import ph.jiln.attendance.data.Person
 import ph.jiln.attendance.data.Profile
 import ph.jiln.attendance.data.PersonStatus
 import ph.jiln.attendance.data.QrImportCheck
+import ph.jiln.attendance.data.CareQueueModel
+import ph.jiln.attendance.data.CareTaskEngine
+import ph.jiln.attendance.data.ContactMethod
+import ph.jiln.attendance.data.FollowUpStatus
 import java.time.Instant
 import java.time.LocalDate
 import java.time.YearMonth
@@ -360,8 +364,14 @@ fun MemberDetailScreen(
     var showRegenerateQr by remember { mutableStateOf(false) }
     var hasQrToken by remember(personUuid) { mutableStateOf<Boolean?>(null) }
     var importQrState by remember(personUuid) { mutableStateOf<ImportQrUiState?>(null) }
+    // Care card (schema v6): follow-up tasks and contact log for this person.
+    val careTasks by viewModel.followUpTasks.collectAsState()
+    val careLogs by viewModel.contactLogs.collectAsState()
+    var showLogContact by remember(personUuid) { mutableStateOf(false) }
+    var showAddTask by remember(personUuid) { mutableStateOf(false) }
     LaunchedEffect(personUuid) {
         hasQrToken = viewModel.primaryTokenFor(personUuid) != null
+        viewModel.reconcileCareTasks()
     }
 
     fun handleImportedPayload(payload: String?) {
@@ -598,6 +608,110 @@ fun MemberDetailScreen(
                 }
             }
 
+            // Care & follow-ups: durable tasks and the contact history for this person.
+            val memberTasks = remember(careTasks, member.uuid) {
+                careTasks.filter { it.personUuid == member.uuid && it.deletedAt == null }
+                    .sortedWith(
+                        compareBy<ph.jiln.attendance.data.FollowUpTask>({ it.statusEnum == FollowUpStatus.DONE }, { it.createdAt })
+                    )
+            }
+            val memberLogs = remember(careLogs, member.uuid) {
+                careLogs.filter { it.personUuid == member.uuid && it.deletedAt == null }
+                    .sortedByDescending { it.at }
+            }
+            JilnCard {
+                Text("Care & follow-ups", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
+                Spacer(Modifier.height(6.dp))
+                if (memberTasks.isEmpty()) {
+                    Text(
+                        "No follow-ups for ${member.name} right now.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                } else {
+                    for (task in memberTasks) {
+                        val statusLabel = when (task.statusEnum) {
+                            FollowUpStatus.OPEN -> "OPEN"
+                            FollowUpStatus.SNOOZED -> "SNOOZED"
+                            FollowUpStatus.DONE -> "DONE"
+                        }
+                        val detailText = when (task.statusEnum) {
+                            FollowUpStatus.DONE -> task.outcome?.ifBlank { null } ?: task.note.ifBlank { "Done" }
+                            else -> task.note.ifBlank { "Follow up when you can." }
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                            verticalAlignment = Alignment.Top
+                        ) {
+                            Column(Modifier.weight(1f)) {
+                                Text(
+                                    text = CareTaskEngine.title(task.kindEnum, member.name),
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Text(
+                                    text = detailText,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                text = statusLabel,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (task.statusEnum == FollowUpStatus.DONE) MaterialTheme.colorScheme.onSurfaceVariant
+                                else MaterialTheme.colorScheme.primary,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(
+                        onClick = { showLogContact = true },
+                        modifier = Modifier.weight(1f).heightIn(min = 46.dp),
+                        shape = RoundedCornerShape(14.dp)
+                    ) {
+                        Text("Log contact", fontWeight = FontWeight.SemiBold)
+                    }
+                    OutlinedButton(
+                        onClick = { showAddTask = true },
+                        modifier = Modifier.weight(1f).heightIn(min = 46.dp),
+                        shape = RoundedCornerShape(14.dp)
+                    ) {
+                        Text("Add follow-up", fontWeight = FontWeight.SemiBold)
+                    }
+                }
+                Spacer(Modifier.height(10.dp))
+                Text("Contact history", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                Spacer(Modifier.height(2.dp))
+                if (memberLogs.isEmpty()) {
+                    Text(
+                        "No contact logged yet.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                } else {
+                    for (log in memberLogs.take(10)) {
+                        Column(Modifier.fillMaxWidth().padding(vertical = 2.dp)) {
+                            Text(
+                                text = CareQueueModel.contactLabel(log),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            if (log.nextStep.isNotBlank()) {
+                                Text(
+                                    text = "Next: ${log.nextStep}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
             // QR check-in
             JilnCard {
                 Text("QR check-in", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
@@ -760,6 +874,34 @@ fun MemberDetailScreen(
                     viewModel.regenerateQr(member.uuid)
                 },
                 onDismiss = { showRegenerateQr = false }
+            )
+        }
+        if (showLogContact) {
+            LogContactDialog(
+                personName = member.name,
+                closesTask = false,
+                onDismiss = { showLogContact = false },
+                onSave = { method, summary, nextStep ->
+                    viewModel.logCareContact(
+                        personUuid = member.uuid,
+                        taskUuid = null,
+                        method = method,
+                        summary = summary,
+                        nextStep = nextStep,
+                        closeTask = false
+                    )
+                    showLogContact = false
+                }
+            )
+        }
+        if (showAddTask) {
+            AddFollowUpDialog(
+                personName = member.name,
+                onDismiss = { showAddTask = false },
+                onSave = { note ->
+                    viewModel.addCareTask(member.uuid, note)
+                    showAddTask = false
+                }
             )
         }
     }

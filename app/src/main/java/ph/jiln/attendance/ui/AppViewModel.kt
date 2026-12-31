@@ -60,6 +60,15 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     val settings: StateFlow<AppSettings?> = repository.settings.stateIn(
         viewModelScope, SharingStarted.WhileSubscribed(5_000), null
     )
+    // Care Queue durability (schema v6): follow-up tasks and the contact log.
+    val followUpTasks: StateFlow<List<ph.jiln.attendance.data.FollowUpTask>> =
+        repository.followUpTasks.stateIn(
+            viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList()
+        )
+    val contactLogs: StateFlow<List<ph.jiln.attendance.data.ContactLog>> =
+        repository.contactLogs.stateIn(
+            viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList()
+        )
 
     private val _message = MutableStateFlow<String?>(null)
     val message: StateFlow<String?> = _message
@@ -928,7 +937,74 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setCareAbsentThreshold(count: Int) {
         viewModelScope.launch(Dispatchers.IO) {
-            runCatching { repository.settingsRepository.setCareAbsentThreshold(count) }
+            runCatching {
+                repository.settingsRepository.setCareAbsentThreshold(count)
+                repository.reconcileCareTasks()
+            }
+        }
+    }
+
+    /** Reconciles the durable follow-up tasks with the current attendance. */
+    fun reconcileCareTasks() {
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching { repository.reconcileCareTasks() }
+        }
+    }
+
+    /**
+     * Moves a follow-up task to [status] (OPEN / SNOOZED / DONE).
+     * Closing records [outcome] as how it was handled.
+     */
+    fun setCareTaskStatus(
+        uuid: String,
+        status: ph.jiln.attendance.data.FollowUpStatus,
+        outcome: String? = null
+    ) {
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching { repository.setCareTaskStatus(uuid, status, outcome) }
+        }
+    }
+
+    /**
+     * Logs a contact attempt. With [closeTask] the task is closed with the
+     * summary as its outcome; otherwise it stays open with history attached.
+     */
+    fun logCareContact(
+        personUuid: String,
+        taskUuid: String?,
+        method: ph.jiln.attendance.data.ContactMethod,
+        summary: String,
+        nextStep: String = "",
+        closeTask: Boolean = true
+    ) {
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching {
+                repository.logContact(
+                    personUuid = personUuid,
+                    taskUuid = taskUuid,
+                    method = method,
+                    summary = summary,
+                    nextStep = nextStep,
+                    closeTask = closeTask
+                )
+            }
+        }
+    }
+
+    /** Adds a hand-made follow-up task for a person. */
+    fun addCareTask(
+        personUuid: String,
+        note: String,
+        dueEpochDay: Long? = null,
+        callback: ((Boolean) -> Unit)? = null
+    ) {
+        viewModelScope.launch {
+            val ok = withContext(Dispatchers.IO) {
+                runCatching {
+                    repository.addCustomCareTask(personUuid, note, dueEpochDay)
+                }.isSuccess
+            }
+            callback?.invoke(ok)
         }
     }
 

@@ -41,7 +41,11 @@ data class BackupPayload(
     val attendance: List<AttendanceRecord>,
     val settings: BackupSettings? = null,
     /** Verified file checksum (sha256:...), or null for older backups without one. */
-    val checksum: String? = null
+    val checksum: String? = null,
+    /** Care Queue tasks (schema v6). Older backups simply have none. */
+    val followUpTasks: List<FollowUpTask> = emptyList(),
+    /** Contact log entries (schema v6). Older backups simply have none. */
+    val contactLogs: List<ContactLog> = emptyList()
 ) {
     /**
      * True when this snapshot carries actual church data (members,

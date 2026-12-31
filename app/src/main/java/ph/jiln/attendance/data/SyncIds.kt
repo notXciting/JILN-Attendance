@@ -25,6 +25,7 @@ object SyncIds {
     private val NS_SUNDAY_GATHERING = namespace("first-sunday-gathering")
     private val NS_ATTENDANCE = namespace("attendance")
     private val NS_PRESET = namespace("report-preset")
+    private val NS_TASK = namespace("follow-up-task")
 
     fun newUuid(): String = UUID.randomUUID().toString()
 
@@ -95,6 +96,18 @@ object SyncIds {
         uuidV5(NS_ATTENDANCE, "$personUuid:$gatheringUuid")
 
     fun newPresetUuid(): String = uuidV5(NS_PRESET, newUuid())
+
+    // --- Care Queue (schema v6) ----------------------------------------------
+
+    /**
+     * Deterministic task id for a rule-generated follow-up: the same kind,
+     * person and anchor date on two phones produces the same row.
+     */
+    fun followUpTaskUuid(kind: String, personUuid: String, anchorEpochDay: Long?): String =
+        uuidV5(NS_TASK, "${kind.uppercase()}:$personUuid:${anchorEpochDay ?: "-"}")
+
+    /** Id for a hand-made task (v5 of a fresh random UUID). */
+    fun newTaskUuid(): String = uuidV5(NS_TASK, newUuid())
 
     /** Deterministic v5-style UUID (SHA-1, name-based). Stable across phones. */
     fun uuidV5(namespace: UUID, name: String): String {

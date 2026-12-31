@@ -178,5 +178,33 @@ class MigrationTest {
         )
         assertTrue(db.isOpen)
         db.close()
+
+        // ---- 5 -> 6 (Care Queue: follow-up tasks and contact log) ----
+        db = helper.runMigrationsAndValidate(testDb, 6, true, JilnDatabase.MIGRATION_5_6)
+        // Both tables start empty; nothing from before the upgrade is invented.
+        assertEquals("0", queryOne("SELECT COUNT(*) FROM follow_up_tasks"))
+        assertEquals("0", queryOne("SELECT COUNT(*) FROM contact_logs"))
+        // A task can be written for the member migrated from v1.
+        val personUuid = queryOne("SELECT uuid FROM people WHERE name='Ana Reyes'")!!
+        db.execSQL(
+            "INSERT INTO follow_up_tasks (uuid, personUuid, kind, status, dueEpochDay, assignedTo, note, " +
+                "outcome, auto, createdAt, updatedAt, updatedByDevice, versionVector, deletedAt) " +
+                "VALUES ('t-1', '$personUuid', 'CUSTOM', 'OPEN', NULL, '', 'Call about transport', NULL, 0, 1, 1, 'dev', '{}', NULL)"
+        )
+        assertEquals(
+            "Call about transport",
+            queryOne("SELECT note FROM follow_up_tasks WHERE uuid='t-1'")
+        )
+        db.execSQL(
+            "INSERT INTO contact_logs (uuid, personUuid, taskUuid, at, method, summary, nextStep, " +
+                "createdAt, updatedAt, updatedByDevice, versionVector, deletedAt) " +
+                "VALUES ('c-1', '$personUuid', 't-1', 5, 'CALL', 'Prayed together', 'Visit next week', 5, 5, 'dev', '{}', NULL)"
+        )
+        assertEquals(
+            "CALL",
+            queryOne("SELECT method FROM contact_logs WHERE uuid='c-1'")
+        )
+        assertTrue(db.isOpen)
+        db.close()
     }
 }
