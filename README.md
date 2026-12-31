@@ -132,8 +132,7 @@ phones.
 ### Pulse insights (new in 5.1)
 
 - **Pulse** is the attendance insights page: open it from the Home Month
-  pulse card, from Home's Attendance goals card, from Export -> Reports, or
-  from Settings -> Attendance goals.
+  pulse card, from Home's Attendance goals card, or from Export -> Reports.
 - Every number is deterministic, local and explained in plain language, with a
   "How this is calculated" glossary: average attendance and rate over the
   last recorded services (with delta vs the previous window), the last 12
