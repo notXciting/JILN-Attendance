@@ -96,6 +96,9 @@ sealed interface Route {
     data class ReportPreview(val spec: ph.jiln.attendance.report.ReportSpec) : Route
     data class ScanQr(val gatheringUuid: String, val gatheringTitle: String? = null) : Route
     data class QrCardsPreview(val spec: QrExportSpec) : Route
+    data object Search : Route
+    data class Help(val topicId: String? = null) : Route
+    data object CareQueue : Route
 }
 
 /**
@@ -120,6 +123,7 @@ fun AppRoot(viewModel: AppViewModel) {
         )
         return
     }
+    val gatherings by viewModel.gatherings.collectAsState()
     val message by viewModel.message.collectAsState()
     val passwordKept by viewModel.backupPasswordKept.collectAsState()
     val snackbarHostState = remember { SnackbarHostState() }
@@ -149,6 +153,7 @@ fun AppRoot(viewModel: AppViewModel) {
     var tab by remember { mutableStateOf(Tab.HOME) }
     var exportSelection by remember { mutableStateOf(ExportSelection()) }
     var attendanceSelection by remember { mutableStateOf(AttendanceSelection()) }
+    var searchQuery by remember { mutableStateOf("") }
     var nextNavId by remember { mutableLongStateOf(1L) }
     val backStack = remember { mutableStateListOf(NavEntry(0L, Route.Main, 0)) }
     // Keeps each screen's saveable state (scroll positions, filters, list
@@ -308,6 +313,11 @@ fun AppRoot(viewModel: AppViewModel) {
                                             onAddMember = { push(Route.AddMember()) },
                                             onExport = { goTab(Tab.EXPORT) },
                                             onOpenSettings = { goTab(Tab.SETTINGS) },
+                                            onOpenSearch = {
+                                                searchQuery = ""
+                                                push(Route.Search)
+                                            },
+                                            onOpenCare = { push(Route.CareQueue) },
                                             onChooseFolder = chooseFolder
                                         )
                                         Tab.MEMBERS -> MembersScreen(
@@ -348,7 +358,9 @@ fun AppRoot(viewModel: AppViewModel) {
                                             onOpenAppearance = { push(Route.Appearance) },
                                             onOpenGatheringTypes = { push(Route.GatheringTypes) },
                                             onOpenGatherings = { push(Route.Gatherings) },
-                                            onOpenBackups = { push(Route.Backups()) }
+                                            onOpenBackups = { push(Route.Backups()) },
+                                            onOpenHelp = { push(Route.Help()) },
+                                            onOpenCare = { push(Route.CareQueue) }
                                         )
                                     }
                                 }
@@ -464,6 +476,77 @@ fun AppRoot(viewModel: AppViewModel) {
                             viewModel = viewModel,
                             spec = route.spec,
                             onBack = { pop() }
+                        )
+                        is Route.Search -> GlobalSearchScreen(
+                            viewModel = viewModel,
+                            query = searchQuery,
+                            onQueryChange = { searchQuery = it },
+                            onBack = { pop() },
+                            onResult = { result ->
+                                val key = result.actionKey
+                                when {
+                                    key.startsWith("member:") -> {
+                                        searchQuery = ""
+                                        push(Route.MemberDetail(key.removePrefix("member:")))
+                                    }
+                                    key.startsWith("gathering:") -> {
+                                        searchQuery = ""
+                                        val uuid = key.removePrefix("gathering:")
+                                        val gathering = gatherings.firstOrNull { it.uuid == uuid }
+                                        if (gathering != null) {
+                                            attendanceSelection = AttendancePreset.selectionFor(gathering)
+                                        }
+                                        goTab(Tab.ATTENDANCE)
+                                    }
+                                    key.startsWith("report:") -> {
+                                        searchQuery = ""
+                                        val kind = runCatching {
+                                            ph.jiln.attendance.report.ReportKind.valueOf(key.removePrefix("report:"))
+                                        }.getOrNull()
+                                        if (kind != null) {
+                                            goTab(Tab.EXPORT)
+                                            push(Route.ReportSetup(kind, viewModel.initialReportState(kind)))
+                                        }
+                                    }
+                                    key == "settings:appearance" -> {
+                                        searchQuery = ""
+                                        goTab(Tab.SETTINGS)
+                                        push(Route.Appearance)
+                                    }
+                                    key == "settings:backups" -> {
+                                        searchQuery = ""
+                                        goTab(Tab.SETTINGS)
+                                        push(Route.Backups())
+                                    }
+                                    key == "settings:gatherings" -> {
+                                        searchQuery = ""
+                                        goTab(Tab.SETTINGS)
+                                        push(Route.Gatherings)
+                                    }
+                                    key == "settings:gathering-types" -> {
+                                        searchQuery = ""
+                                        goTab(Tab.SETTINGS)
+                                        push(Route.GatheringTypes)
+                                    }
+                                    key == "help" -> {
+                                        searchQuery = ""
+                                        push(Route.Help())
+                                    }
+                                    key.startsWith("help:") -> {
+                                        searchQuery = ""
+                                        push(Route.Help(key.removePrefix("help:")))
+                                    }
+                                }
+                            }
+                        )
+                        is Route.Help -> HelpScreen(
+                            focusTopicId = route.topicId,
+                            onBack = { pop() }
+                        )
+                        is Route.CareQueue -> CareQueueScreen(
+                            viewModel = viewModel,
+                            onBack = { pop() },
+                            onOpenMember = { push(Route.MemberDetail(it)) }
                         )
                     }
                 }

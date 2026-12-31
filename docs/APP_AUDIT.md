@@ -9,6 +9,15 @@ installed version; the church's DOCX sheet layout stays unless a change is clear
 
 Unit tests at audit time: `.\gradlew.bat testDebugUnitTest` → **BUILD SUCCESSFUL, 132 tests, 0 failures**.
 
+> **5.0.0 note (revamp branch).** This audit was written against v3.0.0 / v3.1.0 and its findings drove
+> 4.0.0. In 5.0.0 (Waves 0-1 of the Shepherd's Companion roadmap) the following shipped on top of
+> 4.0.0: Home command center (Today/Next card, Care today card, Month pulse chart, Get started
+> checklist), Care Queue (CareRules + CareQueueScreen + persisted handled/snoozed/threshold), Member 360
+> attendance card (MemberMetrics), Global search (SearchEngine + GlobalSearchScreen), Help & guides
+> (HelpTopics), backup SHA-256 checksum (BackupChecksum, backward compatible), DataIntegrity checks,
+> and a manifest privacy regression test. Unit tests: 229 in 31 classes, 0 failures. Attendance 2.0
+> (schema v4), Scanner 2.0, App lock and Waves 2-5 remain open; see `docs/APP_STATE.md` section 0.
+
 ---
 
 # Phase 1 — Inventory

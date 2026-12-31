@@ -152,6 +152,9 @@ internal object BackupJson {
             root.put("settings", settingsObj)
         }
 
+        // Integrity checksum over the whole document (excluding this key).
+        // Computed last so it covers every entity and the settings block.
+        root.put(BackupChecksum.KEY, BackupChecksum.compute(root))
         return root.toString(2)
     }
 
@@ -170,7 +173,18 @@ internal object BackupJson {
             throw BackupException("This backup was made by a newer version of the app. Please update the app first.")
         }
         val settings = parseSettings(root)
-        return if (version >= 2) parseV2(root, settings) else parseV1(root, settings)
+        val payload = if (version >= 2) parseV2(root, settings) else parseV1(root, settings)
+        // Additive integrity check: backups written before 5.0 carry no
+        // checksum and restore exactly as before. A present checksum that
+        // does not match means the file was damaged or edited after saving.
+        val expected = root.optString(BackupChecksum.KEY, "").trim()
+        if (expected.isEmpty()) return payload
+        if (!BackupChecksum.matches(root, expected)) {
+            throw BackupException(
+                "This backup file failed its integrity check. It may be damaged or changed after it was saved."
+            )
+        }
+        return payload.copy(checksum = expected.lowercase())
     }
 
     private fun parseSettings(root: JSONObject): BackupSettings? {

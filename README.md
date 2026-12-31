@@ -14,13 +14,13 @@ there is no phone-to-phone sync, so backups are how data moves between
 phones.
 
 - Package: `ph.jiln.attendance`
-- Latest release: **v4.0.0** (`versionCode 13`; see [Releases](https://github.com/notXciting/JILN-Attendance/releases))
+- Latest release: **v5.0.0** (`versionCode 14`; see [Releases](https://github.com/notXciting/JILN-Attendance/releases))
 - Minimum Android: 8.0 (API 26)
 
 ## Download & install
 
-1. Download `JILN-Attendance-4.0.0.apk` from the
-   [v4.0.0 release](https://github.com/notXciting/JILN-Attendance/releases/tag/v4.0.0).
+1. Download `JILN-Attendance-5.0.0.apk` from the
+   [v5.0.0 release](https://github.com/notXciting/JILN-Attendance/releases/tag/v5.0.0).
 2. Copy it to the phone and tap it (allow installation from unknown sources
    if prompted). Updates install right over previous versions.
 3. On first launch, **Set up this phone** opens: choose the backup folder
@@ -66,12 +66,42 @@ phones.
 - **This Sunday** hero card, themed with the chosen accent colour: present
   count out of active members, animated progress and the **Take attendance**
   button (navy ink on gold for contrast).
+- **Today / Next gathering** card: the gathering happening today (any type)
+  with present count and an **Open** button, or the next upcoming gathering
+  when today is empty.
+- **Care today** card: how many people need follow-up from attendance history
+  (first-timers awaiting welcome, returning guests, members absent 2+ recorded
+  Sundays, birthdays this month) with the top reasons; tap to open the Care
+  queue.
+- **Month pulse** chart: one bar per Sunday of the month; tap a bar to open
+  that Sunday's attendance.
+- **Get started** checklist, shown only while incomplete: name the location,
+  add the first member, take attendance, choose a backup folder.
+- A search icon in the header opens **Search everything**.
 - Quick actions: **Add member** and **Export month**.
 - **Month snapshot**: every Sunday of the month with its count ("N present"),
   **Upcoming** for a future Sunday and **No record** for a past Sunday with
   no attendance recorded.
 - **Backup card**: shows the date and time of the last backup with **Back up
   now**; replaced by the backup-folder reminder above when no folder is set.
+
+### Care queue, search & help (new in 5.0)
+
+- **Care queue** (Settings -> Care & help -> Care queue, or the Home Care
+  card): sorted follow-up suggestions built from attendance history -
+  first-timers to welcome, guests to invite back, members who have missed N
+  recorded Sundays in a row (default 2), and birthdays this month. Buckets:
+  **Open**, **Snoozed**, **Handled**. Each card shows the person, the reason
+  and when they last attended, with one-tap **Call** / **Text** (opens the
+  dialer or SMS app; no extra permissions), **Contacted**, **Snooze** and
+  **Restore**; tapping a card opens the member.
+- **Global search**: one query across members (name, phone), gatherings,
+  reports, settings pages and help topics. Results are grouped and ranked;
+  tapping opens the member, that gathering's attendance, that report setup or
+  the setting.
+- **Help & guides** (Settings -> Care & help -> Help & guides): built-in,
+  offline, searchable volunteer guide covering taking attendance, scanning at
+  the door, adding people, follow-up, exports and backups.
 
 ### Members
 
@@ -92,6 +122,10 @@ phones.
   Timer** or **Visitor** check. The form is ordered name → member/guest →
   gender → birthdate/age → main profile → optional checks → phone → notes,
   and pads correctly around the on-screen keyboard.
+- **Member 360** attendance card on member detail: a rate ring (attended out of
+  recorded gatherings), current and longest streak, "missed recently", last
+  attended and a recent timeline of present/absent marks. Guests see their
+  visit count instead of an attendance rate.
 - Archive/unarchive members without losing their history, and regenerate a
   member's QR code from Member detail when a card is lost.
 - **Import old QR** on Member detail (next to Regenerate QR) brings an old
@@ -475,7 +509,7 @@ app/src/androidTest/   Compose UI + rendering checks on a device/emulator
 
 ## Tests
 
-`app/src/test` has **206 unit tests in 29 classes** covering Sunday/week
+`app/src/test` has **229 unit tests in 31 classes** covering Sunday/week
 mapping, age calculation, profile suggestions, profile derivation at every
 age-band boundary, QR token format/payload/uniqueness and restore-time token
 issuing, dual-check sheet ticking, QR selection/layout geometry and page
@@ -497,7 +531,11 @@ glossary dialog sizing, the preview zoom/pan maths, the backup JSON codec,
 setup rules (one location per phone, name trimming, Start-button rule,
 empty backups skipped), remembered report filters, initials with
 generational suffixes, ID-card member selection and layout geometry, the ID
-card's location label and the QR check-in decision logic.
+card's location label and the QR check-in decision logic, plus the 5.0
+engines (care rules, Home command-center model, member attendance metrics and
+streaks, ranked search, data-integrity checks, backup checksum round trip) and
+a manifest privacy guard that fails if `INTERNET` or
+`ACCESS_NETWORK_STATE` is ever declared.
 
 `app/src/androidTest` adds Compose UI and render checks for setup flow and
 insets, report and sheet page rendering (long names, three-digit counts,

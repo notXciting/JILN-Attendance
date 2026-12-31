@@ -96,6 +96,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import ph.jiln.attendance.data.DateUtils
 import ph.jiln.attendance.data.Gender
+import ph.jiln.attendance.data.MemberMetrics
 import ph.jiln.attendance.data.Person
 import ph.jiln.attendance.data.Profile
 import ph.jiln.attendance.data.PersonStatus
@@ -515,16 +516,86 @@ fun MemberDetailScreen(
                 }
             }
 
-            // Attendance summary
+            // Attendance summary (Member 360): rate ring, streaks and recent timeline.
+            val recordedGatherings = remember(gatherings, attendance) {
+                MemberMetrics.recordedGatherings(gatherings, attendance)
+            }
+            val attendanceSummary = remember(member, recordedGatherings) {
+                MemberMetrics.forPerson(member, recordedGatherings)
+            }
             JilnCard {
-                Text("Attendance", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
-                Spacer(Modifier.height(6.dp))
-                InfoRow("Sundays attended", memberAttendance.size.toString())
-                InfoRow("This month", thisMonthPresent.toString())
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Attendance", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
+                        Spacer(Modifier.height(2.dp))
+                        Text(
+                            if (member.isGuest) {
+                                val visits = attendanceSummary.guestVisitCount
+                                if (visits == 0) "No visits recorded yet" else "$visits visit${if (visits == 1) "" else "s"} as a guest"
+                            } else {
+                                "${attendanceSummary.attendedCount} of ${attendanceSummary.possibleCount} recorded gatherings"
+                            },
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Spacer(Modifier.height(2.dp))
+                        Text(
+                            "Sundays attended: ${memberAttendance.size} Â· This month: $thisMonthPresent",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    RateRing(
+                        percent = attendanceSummary.ratePercent,
+                        caption = "rate"
+                    )
+                }
+                Spacer(Modifier.height(10.dp))
                 InfoRow(
                     "Last attended",
-                    lastAttended?.let { DateUtils.formatDisplay(it) } ?: "Never recorded"
+                    attendanceSummary.lastAttendedEpochDay?.let { DateUtils.formatDisplay(LocalDate.ofEpochDay(it)) }
+                        ?: "Never recorded"
                 )
+                InfoRow(
+                    "Current streak",
+                    if (attendanceSummary.currentStreak > 0) "${attendanceSummary.currentStreak} in a row" else "â€”"
+                )
+                InfoRow("Longest streak", attendanceSummary.longestStreak.toString())
+                if (attendanceSummary.currentAbsentStreak > 0) {
+                    InfoRow(
+                        "Missed recently",
+                        "${attendanceSummary.currentAbsentStreak} recorded gathering${if (attendanceSummary.currentAbsentStreak == 1) "" else "s"} in a row"
+                    )
+                }
+                if (attendanceSummary.recent.isNotEmpty()) {
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        "Recent",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    for (mark in attendanceSummary.recent) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = if (mark.present) "âœ“" else "â—‹",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = if (mark.present) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                text = "${DateUtils.formatDisplay(LocalDate.ofEpochDay(mark.dateEpochDay))} Â· ${mark.title}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
             }
 
             // QR check-in

@@ -28,11 +28,14 @@ import androidx.compose.material.icons.filled.Backup
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FileDownload
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -58,7 +61,9 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import ph.jiln.attendance.R
+import ph.jiln.attendance.data.CareSettings
 import ph.jiln.attendance.data.DateUtils
+import ph.jiln.attendance.data.HomeModel
 import ph.jiln.attendance.data.SyncIds
 import java.time.Instant
 import java.time.LocalDate
@@ -77,6 +82,8 @@ fun HomeScreen(
     onExport: () -> Unit,
     onTakeAttendanceForGathering: (AttendanceTarget) -> Unit = { onTakeAttendance() },
     onOpenSettings: () -> Unit = {},
+    onOpenSearch: () -> Unit = {},
+    onOpenCare: () -> Unit = {},
     onChooseFolder: () -> Unit = onOpenSettings
 ) {
     val members by viewModel.members.collectAsState()
@@ -125,6 +132,22 @@ fun HomeScreen(
         presentNextSunday == 0 -> "Not yet taken"
         presentNextSunday >= active.size -> "All present"
         else -> "In progress"
+    }
+
+    val homeSnapshot = remember(
+        today, members, gatherings, attendance, locations,
+        settings.careAbsentThreshold, settings.hasFolder, settings.folderName
+    ) {
+        HomeModel.build(
+            today = today,
+            location = locations.firstOrNull(),
+            people = members,
+            gatherings = gatherings,
+            attendance = attendance,
+            careSettings = CareSettings(absentThreshold = settings.careAbsentThreshold),
+            hasBackupFolder = settings.hasFolder,
+            backupFolderName = settings.folderName
+        )
     }
 
     var homeMonth by remember { mutableStateOf(YearMonth.now()) }
@@ -187,6 +210,9 @@ fun HomeScreen(
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
+            }
+            IconButton(onClick = onOpenSearch) {
+                Icon(Icons.Filled.Search, contentDescription = "Search everything")
             }
         }
 
@@ -279,6 +305,148 @@ fun HomeScreen(
             )
         }
 
+        // Today / Next gathering (5.0 command center)
+        val focusGathering = homeSnapshot.todayGathering ?: homeSnapshot.nextGathering
+        val focusDate = LocalDate.ofEpochDay(focusGathering.dateEpochDay)
+        JilnCard {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                IconTile(
+                    icon = Icons.Filled.CalendarMonth,
+                    container = MaterialTheme.colorScheme.surfaceVariant,
+                    tint = MaterialTheme.colorScheme.primary
+                )
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        text = if (homeSnapshot.todayGathering != null) "Today" else "Next gathering",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Text(
+                        text = "${focusGathering.title} · ${DateUtils.formatDisplay(focusDate)}",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Text(
+                        text = when {
+                            focusGathering.total == 0 -> "No members yet"
+                            focusGathering.recorded -> "${focusGathering.present} of ${focusGathering.total} present"
+                            else -> "Not yet recorded"
+                        },
+                        style = MaterialTheme.typography.bodySmall.tabular(),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                TextButton(onClick = {
+                    onTakeAttendanceForGathering(
+                        AttendanceTarget(
+                            gatheringUuid = focusGathering.gatheringUuid,
+                            sunday = focusDate
+                        )
+                    )
+                }) { Text("Open") }
+            }
+        }
+
+        // Care today: follow-up suggestions from attendance history.
+        val careItems = homeSnapshot.careItems
+        if (careItems.isNotEmpty()) {
+            JilnCard(onClick = onOpenCare) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconTile(
+                        icon = Icons.Filled.Favorite,
+                        container = MaterialTheme.colorScheme.surfaceVariant,
+                        tint = MaterialTheme.colorScheme.primary
+                    )
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            text = if (careItems.size == 1) "1 person needs care" else "${careItems.size} people need care",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = "Follow-up suggestions from attendance",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Icon(
+                        Icons.Filled.ChevronRight,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Spacer(Modifier.height(6.dp))
+                for (item in careItems.take(3)) {
+                    Text(
+                        text = "• ${item.title}",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                }
+            }
+        }
+
+        // Month pulse mini chart: one bar per Sunday.
+        JilnCard {
+            Text(
+                text = "Month pulse",
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            Text(
+                text = "${homeSnapshot.activeMemberCount} active members · Sundays in ${DateUtils.formatMonthYear(YearMonth.now())}",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Spacer(Modifier.height(10.dp))
+            PulseBars(
+                pulses = homeSnapshot.monthSundays,
+                onTap = { pulse ->
+                    onTakeAttendanceForGathering(
+                        AttendanceTarget(
+                            gatheringUuid = pulse.gatheringUuid,
+                            sunday = LocalDate.ofEpochDay(pulse.dateEpochDay)
+                        )
+                    )
+                }
+            )
+        }
+
+        // Setup checklist only while incomplete.
+        if (!homeSnapshot.setupComplete) {
+            JilnCard {
+                Text(
+                    text = "Get started",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Spacer(Modifier.height(6.dp))
+                for (step in homeSnapshot.setupSteps) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            text = if (step.done) "\u2713" else "\u25CB",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = if (step.done) extras.success else MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Spacer(Modifier.width(10.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                text = step.title,
+                                style = MaterialTheme.typography.bodyLarge,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = step.detail,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
+            }
+        }
         // Quick actions: the two things Home is for. Backing up lives on the
         // backup card below instead of competing for this row.
         Row(

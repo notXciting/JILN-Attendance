@@ -793,4 +793,23 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 .onFailure { error -> callback(null, error.message ?: "Could not prepare share file.") }
         }
     }
+    // ---------- Care Queue (5.0) ----------
+
+    fun setCareHandledIds(ids: Set<String>) {
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching { repository.settingsRepository.setCareHandledIds(ids) }
+        }
+    }
+
+    fun setCareSnoozedIds(ids: Set<String>) {
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching { repository.settingsRepository.setCareSnoozedIds(ids) }
+        }
+    }
+
+    fun setCareAbsentThreshold(count: Int) {
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching { repository.settingsRepository.setCareAbsentThreshold(count) }
+        }
+    }
 }

@@ -28,7 +28,9 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Backup
 import androidx.compose.material.icons.filled.CalendarMonth
+import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FolderOpen
+import androidx.compose.material.icons.filled.HelpOutline
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Palette
@@ -85,7 +87,9 @@ fun SettingsScreen(
     onOpenAppearance: () -> Unit = {},
     onOpenGatheringTypes: () -> Unit = {},
     onOpenGatherings: () -> Unit = {},
-    onOpenBackups: () -> Unit = {}
+    onOpenBackups: () -> Unit = {},
+    onOpenHelp: () -> Unit = {},
+    onOpenCare: () -> Unit = {}
 ) {
     val members by viewModel.members.collectAsState()
     val attendance by viewModel.attendance.collectAsState()
@@ -318,6 +322,23 @@ fun SettingsScreen(
                 title = "Backups & restore",
                 subtitle = "Restore, recent backups, share latest, password",
                 onClick = onOpenBackups
+            )
+        }
+        // ---- Care & help (5.0) ------------------------------------------------
+        SectionLabel("Care & help", Modifier.padding(start = 4.dp, top = 6.dp))
+        JilnCard(padding = 0.dp) {
+            SettingsRow(
+                icon = Icons.Filled.Favorite,
+                title = "Care queue",
+                subtitle = "People to follow up with, from attendance history",
+                onClick = onOpenCare
+            )
+            SettingsRowDivider()
+            SettingsRow(
+                icon = Icons.Filled.HelpOutline,
+                title = "Help & guides",
+                subtitle = "How-to guides for every part of the app",
+                onClick = onOpenHelp
             )
         }
         // ---- About -----------------------------------------------------------

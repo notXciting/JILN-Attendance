@@ -9,6 +9,28 @@ Unit tests at documentation time: `.\gradlew.bat testDebugUnitTest` → **BUILD 
 170 tests, 0 failures** (JDK 17 required; the machine's default JDK 25 cannot run Gradle 8.13).
 Instrumented tests (`connectedDebugAndroidTest` on an emulator): **2 tests, 0 failures**.
 
+## 0. What changed in 5.0.0 (revamp branch; Shepherd's Companion Waves 0-1)
+
+State at 5.0.0 (`versionCode 14`): `.\gradlew.bat testDebugUnitTest` -> **BUILD SUCCESSFUL,
+229 unit tests in 31 classes, 0 failures** (JDK 17 required). Sections 1-6 below describe the
+3.1.0 baseline and are kept as background; the 5.0.0 additions are:
+
+| Area | What the user can do | Main files | Tests |
+|------|----------------------|------------|-------|
+| Home command center | Today / Next gathering card (Open button), Care today card (count + top reasons, opens Care queue), Month pulse bar chart (tap a Sunday), Get started checklist while incomplete, header search icon. This Sunday hero, month snapshot and backup card remain | `data/HomeModel.kt`, `ui/HomeScreen.kt`, `ui/Charts.kt` | `V5EnginesTest` (HomeModel) |
+| Care queue | Settings -> Care & help -> Care queue, or Home Care card. Open / Snoozed / Done buckets; per-person reason, last attended, phone; Call / Text (system intents, no permissions), Contacted, Snooze, Reopen; absent threshold 2/3/4/5 recorded Sundays | `data/CareRules.kt`, `ui/CareQueueScreen.kt`, `data/SettingsRepository.kt` (careHandledIds, careSnoozedIds, careAbsentThreshold) | `V5EnginesTest` (CareRules) |
+| Member 360 attendance card | Rate ring, current/longest streak, missed recently, last attended, recent present/absent timeline; guest visit count instead of a rate | `data/MemberMetrics.kt`, `ui/MembersScreens.kt` | `V5EnginesTest` (MemberMetrics) |
+| Global search | One query over members, gatherings, reports, settings pages and help topics; ranked, grouped, deep-links to Member detail / that gathering's attendance / Report setup / settings | `data/SearchEngine.kt`, `ui/SearchScreens.kt`, `ui/AppRoot.kt` (`Route.Search`) | `V5EnginesTest` (SearchEngine) |
+| Help & guides | Offline expandable volunteer guide topics from Settings -> Care & help -> Help & guides (also reachable from search) | `data/SearchEngine.kt` (`HelpTopics`), `ui/SearchScreens.kt` (`HelpScreen`), `ui/AppRoot.kt` (`Route.Help`) | Covered by search tests |
+| Backup integrity | New backups carry a top-level `"checksum": "sha256:..."` over the canonical JSON; restore verifies it when present. Older backups without a checksum restore exactly as before; a mismatch is refused with a clear message | `data/BackupChecksum.kt`, `data/BackupJson.kt`, `data/BackupManager.kt` (`BackupPayload.checksum`) | `V5EnginesTest`, `BackupJsonTest` |
+| Data integrity checks | Pure helpers that report broken references (attendance to missing person/gathering, orphan tokens, duplicate primaries) | `data/DataIntegrity.kt` | `V5EnginesTest` |
+| Privacy guard | JVM test reads `AndroidManifest.xml` and fails if `INTERNET`, `ACCESS_NETWORK_STATE` or any unexpected permission is declared (only `CAMERA` remains) | `app/src/test/.../ManifestPrivacyTest.kt` | `ManifestPrivacyTest` (2 tests) |
+
+Still open from the roadmap (not in 5.0.0): Attendance 2.0 (schema v4: EXCUSED / checkedInAt / method /
+note / walk-in headcount, session undo, review sheet, select mode), Scanner 2.0 continuous door
+mode + `QrScanEngine`, launcher shortcuts, App lock, and Waves 2-5. The Room schema stays at
+version 3 in 5.0.0.
+
 ---
 
 ## 1. Overview

@@ -39,7 +39,9 @@ data class BackupPayload(
     val qrTokens: List<PersonQrToken>,
     val gatherings: List<Gathering>,
     val attendance: List<AttendanceRecord>,
-    val settings: BackupSettings? = null
+    val settings: BackupSettings? = null,
+    /** Verified file checksum (sha256:...), or null for older backups without one. */
+    val checksum: String? = null
 ) {
     /**
      * True when this snapshot carries actual church data (members,

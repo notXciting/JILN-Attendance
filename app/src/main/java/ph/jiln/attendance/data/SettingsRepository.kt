@@ -7,6 +7,7 @@ import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
@@ -33,7 +34,12 @@ data class AppSettings(
     // Phase 1 foundation: permanent device identity/version counter. These are
     // local-only and are never restored from (or written to) a backup file.
     val deviceId: String? = null,
-    val localCounter: Long = 0L
+    val localCounter: Long = 0L,
+    /** Care Queue items the user already handled or snoozed (survives restarts). */
+    val careHandledIds: Set<String> = emptySet(),
+    val careSnoozedIds: Set<String> = emptySet(),
+    /** Consecutive missed recorded Sundays before someone appears in the Care Queue. */
+    val careAbsentThreshold: Int = CareSettings.DEFAULT_ABSENT_THRESHOLD
 ) {
     val hasFolder: Boolean get() = folderUriString != null
 
@@ -65,6 +71,9 @@ class SettingsRepository(private val context: Context) {
         val DEVICE_ID = stringPreferencesKey("device_id")
         val LOCAL_COUNTER = longPreferencesKey("local_counter")
         val REPORT_LAST_FILTERS = stringPreferencesKey("report_last_filters")
+        val CARE_HANDLED = stringSetPreferencesKey("care_handled")
+        val CARE_SNOOZED = stringSetPreferencesKey("care_snoozed")
+        val CARE_ABSENT_THRESHOLD = intPreferencesKey("care_absent_threshold")
     }
 
     val settings: Flow<AppSettings> = context.dataStore.data.map { prefs ->
@@ -84,7 +93,11 @@ class SettingsRepository(private val context: Context) {
             uiSize = UiSizeOption.fromName(prefs[Keys.UI_SIZE]),
             tabLabelMode = TabLabelMode.fromName(prefs[Keys.TAB_LABELS]),
             deviceId = prefs[Keys.DEVICE_ID],
-            localCounter = prefs[Keys.LOCAL_COUNTER] ?: 0L
+            localCounter = prefs[Keys.LOCAL_COUNTER] ?: 0L,
+            careHandledIds = prefs[Keys.CARE_HANDLED] ?: emptySet(),
+            careSnoozedIds = prefs[Keys.CARE_SNOOZED] ?: emptySet(),
+            careAbsentThreshold = (prefs[Keys.CARE_ABSENT_THRESHOLD]
+                ?: CareSettings.DEFAULT_ABSENT_THRESHOLD).coerceIn(1, 12)
         )
     }
 
@@ -182,6 +195,18 @@ class SettingsRepository(private val context: Context) {
 
     suspend fun setReportLastFiltersJson(json: String) {
         context.dataStore.edit { it[Keys.REPORT_LAST_FILTERS] = json }
+    }
+
+    suspend fun setCareHandledIds(ids: Set<String>) {
+        context.dataStore.edit { it[Keys.CARE_HANDLED] = ids }
+    }
+
+    suspend fun setCareSnoozedIds(ids: Set<String>) {
+        context.dataStore.edit { it[Keys.CARE_SNOOZED] = ids }
+    }
+
+    suspend fun setCareAbsentThreshold(count: Int) {
+        context.dataStore.edit { it[Keys.CARE_ABSENT_THRESHOLD] = count.coerceIn(1, 12) }
     }
 
     suspend fun setThemeMode(mode: ThemeMode) {
