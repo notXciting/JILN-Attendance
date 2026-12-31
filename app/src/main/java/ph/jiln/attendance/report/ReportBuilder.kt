@@ -35,12 +35,13 @@ object ReportBuilder {
         members: List<Person>,
         attendance: List<LegacyAttendance>,
         today: LocalDate = LocalDate.now(),
-        generatedAtMillis: Long = System.currentTimeMillis()
+        generatedAtMillis: Long = System.currentTimeMillis(),
+        extras: ReportExtras = ReportExtras()
     ): ReportDocument = when (spec.kind) {
         ReportKind.MONTHLY_SUMMARY ->
-            monthlySummary(spec, members, attendance, generatedAtMillis, today)
+            monthlySummary(spec, members, attendance, generatedAtMillis, today, extras)
         ReportKind.SUNDAY_SERVICE ->
-            sundayService(spec, members, attendance, generatedAtMillis)
+            sundayService(spec, members, attendance, generatedAtMillis, extras)
         ReportKind.ROSTER -> roster(spec, members, today, generatedAtMillis)
         ReportKind.TRENDS -> trends(spec, members, attendance, generatedAtMillis)
         ReportKind.FOLLOW_UP ->
@@ -149,18 +150,23 @@ object ReportBuilder {
     private data class DayScope(
         val active: List<Person>,
         val present: List<Person>,
-        val absent: List<Person>
+        val absent: List<Person>,
+        /** Active members excused for that day: neither present nor absent. */
+        val excused: List<Person> = emptyList()
     ) {
-        val rateBase: Int get() = active.size
+        /** Expected members: active minus those excused in advance. */
+        val rateBase: Int get() = active.size - excused.size
     }
 
     private fun dayScope(
         active: List<Person>,
-        presentIds: Set<String>
+        presentIds: Set<String>,
+        excusedIds: Set<String> = emptySet()
     ): DayScope {
         val present = active.filter { it.uuid in presentIds }
-        val absent = active.filter { it.uuid !in presentIds }
-        return DayScope(active, present, absent)
+        val excused = active.filter { it.uuid in excusedIds && it.uuid !in presentIds }
+        val absent = active.filter { it.uuid !in presentIds && it.uuid !in excusedIds }
+        return DayScope(active, present, absent, excused)
     }
 
     /** Earliest day a member counts as joined: creation, or first attendance if earlier. */
@@ -202,7 +208,8 @@ object ReportBuilder {
         members: List<Person>,
         attendance: List<LegacyAttendance>,
         generatedAtMillis: Long,
-        today: LocalDate
+        today: LocalDate,
+        extras: ReportExtras = ReportExtras()
     ): ReportDocument {
         val month = spec.month
         val (_, monthEnd) = DateUtils.monthRange(month)
@@ -215,11 +222,17 @@ object ReportBuilder {
         val scopes = sundays.associateWith { sunday ->
             dayScope(
                 active = activeOn(scoped, sunday, firstDays),
-                presentIds = idsOn(attendance, sunday)
+                presentIds = idsOn(attendance, sunday),
+                excusedIds = extras.excusedByDay[sunday.toEpochDay()] ?: emptySet()
             )
         }
         val recordedSundays = sundays.filter { hasMarksOn(attendance, it) }
         val recordedScopes = recordedSundays.map { scopes.getValue(it) }
+        // Attendance 2.0: excused rows get their own column and anonymous
+        // walk-ins their own number; with old data neither appears at all.
+        val monthHasExcused = sundays.any { scopes.getValue(it).excused.isNotEmpty() }
+        val monthExcusedCount = sundays.sumOf { scopes.getValue(it).excused.size }
+        val monthWalkIns = recordedSundays.sumOf { extras.walkInsByDay[it.toEpochDay()] ?: 0 }
         // Both sides of the rate come from the same members on the same Sundays.
         val ratePresent = recordedScopes.sumOf { it.present.size }
         val rateBase = recordedScopes.sumOf { it.rateBase }
@@ -229,13 +242,22 @@ object ReportBuilder {
             if (!hasMarksOn(attendance, sunday)) {
                 // Unrecorded Sundays: no absences, rates or first-timer counts.
                 val state = if (sunday.isAfter(today)) "Upcoming" else "No record"
-                listOf(DateUtils.formatSheetWeek(sunday), state, "—", "—", "—", "—")
+                buildList {
+                    add(DateUtils.formatSheetWeek(sunday))
+                    add(state)
+                    add("—")
+                    if (monthHasExcused) add(if (scope.excused.isEmpty()) "—" else scope.excused.size.toString())
+                    add("—")
+                    add("—")
+                    add("—")
+                }
             } else {
                 val presentPeople = idsOn(attendance, sunday).mapNotNull { memberById[it] }
                 buildList {
                     add(DateUtils.formatSheetWeek(sunday))
                     add(scope.present.size.toString())
                     add(scope.absent.size.toString())
+                    if (monthHasExcused) add(scope.excused.size.toString())
                     add(presentPeople.count { it.hasProfile(Profile.FT) }.toString())
                     add(presentPeople.count { it.hasProfile(Profile.VISIT) }.toString())
                     add(percent(scope.present.size, scope.rateBase))
@@ -279,13 +301,16 @@ object ReportBuilder {
             add("Sunday")
             add("Present")
             add("Absent")
+            if (monthHasExcused) add("Excused")
             add("First-timers")
             add("Visitors")
             add("Attendance rate")
         }
         val sundayWeights = buildList {
             add(1.45f); add(0.78f)
-            add(0.7f); add(1f); add(0.78f); add(1.28f)
+            add(0.7f)
+            if (monthHasExcused) add(0.78f)
+            add(1f); add(0.78f); add(1.28f)
         }
 
         return ReportDocument(
@@ -296,14 +321,16 @@ object ReportBuilder {
             sections = buildList {
                 add(
                     KpiSection(
-                        listOf(
-                            Kpi("Active members", activeAtEnd.size.toString()),
-                            Kpi("Unique attendees", uniqueAttendees.toString()),
-                            Kpi("Total attendances", totalMarks.toString()),
-                            Kpi("Avg per Sunday", oneDecimal(avgPerSunday)),
-                            Kpi("Sundays recorded", "$takenSundays of ${sundays.size}"),
-                            Kpi("Attendance rate", percent(ratePresent, rateBase))
-                        )
+                        buildList {
+                            add(Kpi("Active members", activeAtEnd.size.toString()))
+                            add(Kpi("Unique attendees", uniqueAttendees.toString()))
+                            add(Kpi("Total attendances", totalMarks.toString()))
+                            add(Kpi("Avg per Sunday", oneDecimal(avgPerSunday)))
+                            add(Kpi("Sundays recorded", "$takenSundays of ${sundays.size}"))
+                            if (monthHasExcused) add(Kpi("Excused", monthExcusedCount.toString()))
+                            add(Kpi("Attendance rate", percent(ratePresent, rateBase)))
+                            if (monthWalkIns > 0) add(Kpi("Walk-ins", monthWalkIns.toString()))
+                        }
                     )
                 )
                 add(
@@ -341,10 +368,12 @@ object ReportBuilder {
                 )
                 alsoPresent?.let { add(ParagraphSection(it)) }
             },
-            footnotes = listOf(
-                "Averages divide by Sundays with attendance recorded ($takenSundays of ${sundays.size}).",
-                "Active members are counted as of ${DateUtils.formatShort(monthEnd)}; the rate uses each recorded Sunday's own active members."
-            ),
+            footnotes = buildList {
+                add("Averages divide by Sundays with attendance recorded ($takenSundays of ${sundays.size}).")
+                add("Active members are counted as of ${DateUtils.formatShort(monthEnd)}; the rate uses each recorded Sunday's own active members.")
+                if (monthHasExcused) add("Excused members are not counted as present or absent and are left out of the attendance rate.")
+                if (monthWalkIns > 0) add("Walk-ins are counted at the door without a person record and are not part of Present, Absent or the rate.")
+            },
             glossary = buildList {
                 add(GlossaryEntry("Active members", "Non-guest members active as of the end of this month: created on or before month end (or already attending by then) and not archived before it. In the By profile table, age-band rows count the primary profile only; FT/VISIT rows count that check anywhere, so rows can overlap."))
                 add(GlossaryEntry("Unique attendees", "How many different members of this location were marked present at least once this month. Attending every Sunday still counts as one person here. In the By profile table, Attended counts the different people of that profile."))
@@ -357,7 +386,10 @@ object ReportBuilder {
                 add(GlossaryEntry("First-timers / Visitors", "People marked present that Sunday whose profile carries the FT (First Timer) or VISIT (Visitor) check, in either profile position."))
                 add(GlossaryEntry("Share", "This profile's attendances as a percentage of the month's total attendances."))
                 add(GlossaryEntry("Profile", "The member profile group: M, W, YA, KKB, KIDS by age band, plus FT (First Timer) and VISIT (Visitor) guest checks."))
-            },            includeGlossary = spec.includeGlossary,
+                if (monthHasExcused) add(GlossaryEntry("Excused", "Active members who told the church in advance they could not come that Sunday. Shown in their own column and never counted as present or absent; they are left out of the rate base (Present divided by active members minus excused)."))
+                if (monthWalkIns > 0) add(GlossaryEntry("Walk-ins", "Anonymous visitors and children counted at the door on recorded Sundays without a person record. Shown as their own number; not part of Present, Absent or the rate."))
+            },
+            includeGlossary = spec.includeGlossary,
             locationLabel = locationLabel(spec)
         )
     }
@@ -368,7 +400,8 @@ object ReportBuilder {
         spec: ReportSpec,
         members: List<Person>,
         attendance: List<LegacyAttendance>,
-        generatedAtMillis: Long
+        generatedAtMillis: Long,
+        extras: ReportExtras = ReportExtras()
     ): ReportDocument {
         val sunday = spec.sunday ?: DateUtils.defaultSunday(spec.month) ?: spec.asOf
         val firstDays = firstAttendanceDays(attendance)
@@ -376,10 +409,13 @@ object ReportBuilder {
         val active = activeOn(scoped, sunday, firstDays)
         val scope = dayScope(
             active = active,
-            presentIds = idsOn(attendance, sunday)
+            presentIds = idsOn(attendance, sunday),
+            excusedIds = extras.excusedByDay[sunday.toEpochDay()] ?: emptySet()
         )
+        val walkIns = extras.walkInsByDay[sunday.toEpochDay()] ?: 0
         val presentPersons = scope.present.sortedWith(sheetOrder())
         val absentPersons = scope.absent.sortedWith(sheetOrder())
+        val excusedPersons = scope.excused.sortedWith(sheetOrder())
 
         // Guests present at Sunday service appear in guest tables (under FT/VISIT),
         // but never in member active/absent tables.
@@ -455,9 +491,11 @@ object ReportBuilder {
                             add(Kpi("Active members", scope.active.size.toString()))
                             add(Kpi("Present", scope.present.size.toString()))
                             add(Kpi("Absent", scope.absent.size.toString()))
+                            if (scope.excused.isNotEmpty()) add(Kpi("Excused", scope.excused.size.toString()))
                             add(Kpi("Attendance rate", percent(scope.present.size, scope.rateBase)))
                             add(Kpi("First-timers present", ftPresent.size.toString()))
                             add(Kpi("Visitors present", visitPresent.size.toString()))
+                            if (walkIns > 0) add(Kpi("Walk-ins", walkIns.toString()))
                         }
                     )
                 )
@@ -495,10 +533,25 @@ object ReportBuilder {
                         )
                     }
                 )
+                if (excusedPersons.isNotEmpty()) {
+                    add(
+                        TableSection(
+                            title = "Excused (not counted as present or absent)",
+                            headers = listOf("Name", "Profile", "Cellphone"),
+                            rows = excusedPersons.map { member ->
+                                listOf(member.name, member.profileDisplayCode, member.phone.ifBlank { "—" })
+                            },
+                            columnWeights = listOf(2f, 0.8f, 1.2f)
+                        )
+                    )
+                }
+                if (walkIns > 0) add(ParagraphSection("Walk-ins counted at the door (no person record): $walkIns. Not included in Present, Absent or the rate."))
             },
-            footnotes = listOf(
-                "Active members are those created on or before this Sunday and not archived before it; a member with attendance recorded before their creation date (e.g. after a restore) counts from their first attended Sunday."
-            ),
+            footnotes = buildList {
+                add("Active members are those created on or before this Sunday and not archived before it; a member with attendance recorded before their creation date (e.g. after a restore) counts from their first attended Sunday.")
+                if (scope.excused.isNotEmpty()) add("Excused members are not counted as present or absent and are left out of the attendance rate.")
+                if (walkIns > 0) add("Walk-ins are anonymous visitors and children counted at the door without a person record.")
+            },
             glossary = buildList {
                 add(GlossaryEntry("Active members", "Non-guest members active on this Sunday: created on or before it (or already attending by then) and not archived before it. In the profile table, age-band rows use the primary profile only; FT/VISIT rows count that check anywhere, so rows can overlap."))
                 add(GlossaryEntry("Present", "Active members of this location marked present this Sunday; Guests are listed separately and never counted here."))
@@ -508,6 +561,8 @@ object ReportBuilder {
                 add(GlossaryEntry("Visitors present", "People marked present this Sunday carrying the VISIT (Visitor) check, including Guests."))
                 add(GlossaryEntry("Last attended", "The most recent gathering before this one that the member was marked present; “Never” if there is none."))
                 add(GlossaryEntry("Cellphone", "The member's phone number on file, shown for follow-up calls; “—” means none recorded."))
+                if (scope.excused.isNotEmpty()) add(GlossaryEntry("Excused", "Active members who told the church in advance they could not come this Sunday. Neither present nor absent, and left out of the rate base (Present divided by active members minus excused)."))
+                if (walkIns > 0) add(GlossaryEntry("Walk-ins", "Anonymous visitors and children counted at the door without a person record. Shown as their own number; not part of Present, Absent or the rate."))
             },
             includeGlossary = spec.includeGlossary,
             locationLabel = locationLabel(spec)

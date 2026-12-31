@@ -27,6 +27,7 @@ import ph.jiln.attendance.report.PdfWriter
 import ph.jiln.attendance.report.ReportBuilder
 import ph.jiln.attendance.report.ReportCsv
 import ph.jiln.attendance.report.ReportDocument
+import ph.jiln.attendance.report.ReportExtras
 import ph.jiln.attendance.report.ReportFormat
 import ph.jiln.attendance.report.ReportLocationLabel
 import ph.jiln.attendance.report.ReportSpec
@@ -1517,7 +1518,32 @@ class AppRepository(private val context: Context) {
             spec = resolvedSpec,
             members = people,
             attendance = legacyAttendance,
-            today = today
+            today = today,
+            extras = reportExtras()
+        )
+    }
+
+    /**
+     * Attendance 2.0 extras for the classic reports: who was excused on each
+     * date and how many anonymous walk-ins were counted at the door. Empty
+     * when no excused rows or walk-ins exist, so old reports do not change.
+     */
+    private suspend fun reportExtras(): ReportExtras {
+        val gatherings = database.gatheringDao().getAllOnce().filter { it.deletedAt == null }
+        val dateByGathering = gatherings.associate { it.uuid to it.dateEpochDay }
+        val excusedByDay = mutableMapOf<Long, MutableSet<String>>()
+        for (record in database.attendanceDao().getActiveOnce()) {
+            if (!record.isExcused) continue
+            val day = dateByGathering[record.gatheringUuid] ?: continue
+            excusedByDay.getOrPut(day) { mutableSetOf() }.add(record.personUuid)
+        }
+        val walkInsByDay = mutableMapOf<Long, Int>()
+        for (g in gatherings) {
+            if (g.walkInCount > 0) walkInsByDay[g.dateEpochDay] = (walkInsByDay[g.dateEpochDay] ?: 0) + g.walkInCount
+        }
+        return ReportExtras(
+            excusedByDay = excusedByDay.mapValues { it.value.toSet() },
+            walkInsByDay = walkInsByDay
         )
     }
 

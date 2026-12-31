@@ -22,7 +22,10 @@ import ph.jiln.attendance.report.GlossaryEntry
 import ph.jiln.attendance.report.KpiSection
 import ph.jiln.attendance.report.OverallPeriod
 import ph.jiln.attendance.report.OverallReportBuilder
+import ph.jiln.attendance.report.ParagraphSection
+import ph.jiln.attendance.report.ReportBuilder
 import ph.jiln.attendance.report.ReportDocument
+import ph.jiln.attendance.report.ReportExtras
 import ph.jiln.attendance.report.ReportKind
 import ph.jiln.attendance.report.ReportSpec
 import ph.jiln.attendance.report.TableSection
@@ -304,5 +307,111 @@ class V5AttendanceTest {
         val k = kpis(doc)
         assertEquals("0", k["Total attendance"])
         assertEquals("4", k["Walk-ins"])
+    }
+
+    // ------------------------------------------------------------ classic reports
+
+    private val dec = YearMonth.of(2026, 12)
+    private val dec13 = LocalDate.of(2026, 12, 13)
+    private val today = LocalDate.of(2026, 12, 22)
+
+    private fun classic(
+        kind: ReportKind,
+        members: List<Person>,
+        attendance: List<ph.jiln.attendance.data.LegacyAttendance>,
+        extras: ReportExtras = ReportExtras()
+    ): ReportDocument = ReportBuilder.build(
+        ReportSpec(kind = kind, month = dec, sunday = dec13, asOf = today, locationLabel = "Main Church"),
+        members, attendance, today = today, generatedAtMillis = 0L, extras = extras
+    )
+
+    private fun table(doc: ReportDocument, title: String): TableSection =
+        doc.sections.filterIsInstance<TableSection>().first { it.title == title }
+
+    @Test
+    fun monthlySummaryWithoutExtrasHasNoExcusedOrWalkInColumns() {
+        val members = listOf(person("p-1", "Ana"), person("p-2", "Ben"), person("p-3", "Cora"))
+        val attendance = listOf(
+            ph.jiln.attendance.data.LegacyAttendance("p-1", dec13.toEpochDay()),
+            ph.jiln.attendance.data.LegacyAttendance("p-3", dec13.toEpochDay())
+        )
+        val doc = classic(ReportKind.MONTHLY_SUMMARY, members, attendance)
+        val k = kpis(doc)
+        assertEquals("67%", k["Attendance rate"])
+        assertFalse(k.containsKey("Excused"))
+        assertFalse(k.containsKey("Walk-ins"))
+        val sundayTable = table(doc, "Sunday by Sunday")
+        assertFalse(sundayTable.headers.contains("Excused"))
+        assertEquals(6, sundayTable.headers.size)
+        assertTrue(sundayTable.rows.all { it.size == 6 })
+        assertTrue(doc.glossary.none { it.term == "Excused" || it.term == "Walk-ins" })
+    }
+
+    @Test
+    fun monthlySummaryShowsExcusedColumnAndWalkInsWhenPresent() {
+        val members = listOf(person("p-1", "Ana"), person("p-2", "Ben"), person("p-3", "Cora"))
+        val attendance = listOf(
+            ph.jiln.attendance.data.LegacyAttendance("p-1", dec13.toEpochDay()),
+            ph.jiln.attendance.data.LegacyAttendance("p-3", dec13.toEpochDay())
+        )
+        val extras = ReportExtras(
+            excusedByDay = mapOf(dec13.toEpochDay() to setOf("p-2")),
+            walkInsByDay = mapOf(dec13.toEpochDay() to 3)
+        )
+        val doc = classic(ReportKind.MONTHLY_SUMMARY, members, attendance, extras)
+        val k = kpis(doc)
+        assertEquals("100%", k["Attendance rate"])
+        assertEquals("1", k["Excused"])
+        assertEquals("3", k["Walk-ins"])
+        val sundayTable = table(doc, "Sunday by Sunday")
+        assertTrue(sundayTable.headers.contains("Excused"))
+        assertEquals(sundayTable.rows.size, sundayTable.rows.count { it.size == sundayTable.headers.size })
+        val row = sundayTable.rows.first { it[0].contains("December 13") }
+        val idx = sundayTable.headers.indexOf("Excused")
+        assertEquals("1", row[idx])
+        assertEquals("2", row[sundayTable.headers.indexOf("Present")])
+        assertEquals("0", row[sundayTable.headers.indexOf("Absent")])
+        assertTrue(doc.glossary.any { it.term == "Excused" })
+        assertTrue(doc.glossary.any { it.term == "Walk-ins" })
+    }
+
+    @Test
+    fun sundayServiceWithoutExtrasIsUnchanged() {
+        val members = listOf(person("p-1", "Ana"), person("p-2", "Ben"), person("p-3", "Cora"))
+        val attendance = listOf(ph.jiln.attendance.data.LegacyAttendance("p-1", dec13.toEpochDay()))
+        val doc = classic(ReportKind.SUNDAY_SERVICE, members, attendance)
+        val k = kpis(doc)
+        assertEquals("1", k["Present"])
+        assertEquals("2", k["Absent"])
+        assertEquals("33%", k["Attendance rate"])
+        assertFalse(k.containsKey("Excused"))
+        assertFalse(k.containsKey("Walk-ins"))
+        assertEquals(2, table(doc, "Absent members (follow-up list)").rows.size)
+        assertTrue(doc.glossary.none { it.term == "Excused" || it.term == "Walk-ins" })
+    }
+
+    @Test
+    fun sundayServiceListsExcusedSeparatelyAndShowsWalkIns() {
+        val members = listOf(person("p-1", "Ana"), person("p-2", "Ben"), person("p-3", "Cora"))
+        val attendance = listOf(ph.jiln.attendance.data.LegacyAttendance("p-1", dec13.toEpochDay()))
+        val extras = ReportExtras(
+            excusedByDay = mapOf(dec13.toEpochDay() to setOf("p-2")),
+            walkInsByDay = mapOf(dec13.toEpochDay() to 4)
+        )
+        val doc = classic(ReportKind.SUNDAY_SERVICE, members, attendance, extras)
+        val k = kpis(doc)
+        assertEquals("1", k["Present"])
+        assertEquals("1", k["Absent"])
+        assertEquals("1", k["Excused"])
+        assertEquals("4", k["Walk-ins"])
+        assertEquals("50%", k["Attendance rate"])
+        val absentTable = table(doc, "Absent members (follow-up list)")
+        assertEquals(listOf("Cora"), absentTable.rows.map { it[0] })
+        val excusedTable = table(doc, "Excused (not counted as present or absent)")
+        assertEquals(listOf("Ben"), excusedTable.rows.map { it[0] })
+        assertTrue(doc.sections.filterIsInstance<ParagraphSection>().any { it.text.contains("Walk-ins") && it.text.contains("4") })
+        assertTrue(doc.glossary.any { it.term == "Excused" })
+        assertTrue(doc.glossary.any { it.term == "Walk-ins" })
+        assertTrue(doc.footnotes.any { it.contains("Excused") })
     }
 }
