@@ -396,7 +396,7 @@ fun HomeScreen(
                 color = MaterialTheme.colorScheme.onSurface
             )
             Text(
-                text = "${homeSnapshot.activeMemberCount} active members · Sundays in ${DateUtils.formatMonthYear(YearMonth.now())}",
+                text = "${homeSnapshot.activeMemberCount} active ${if (homeSnapshot.activeMemberCount == 1) "member" else "members"} · Sundays in ${DateUtils.formatMonthYear(YearMonth.now())}",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -480,7 +480,7 @@ fun HomeScreen(
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 Text(
-                    "${active.size} active members",
+                    "${active.size} active ${if (active.size == 1) "member" else "members"}",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
