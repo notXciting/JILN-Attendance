@@ -192,7 +192,7 @@ phones.
 
 - **Reminders & notifications** (Settings, off by default, on this phone
   only - no server, no accounts, no internet): weekly service-day reminder,
-  birthday reminders, backup-overdue reminder (after 30 days without a
+  birthday reminders, backup-overdue reminder (after 7 days without a
   backup), weekly packet reminder (Mondays), a reminder time (6:00 AM,
   8:00 AM, 6:00 PM, 8:00 PM) and **Send a test reminder**. Turning a switch
   on asks Android for notification permission the first time. The
