@@ -120,7 +120,7 @@ class V5EnginesTest {
         val bobSummary = MemberMetrics.forPerson(bob, recorded)
         assertEquals(2, bobSummary.attendedCount)
         assertEquals(3, bobSummary.possibleCount)
-        assertEquals(66, bobSummary.ratePercent)
+        assertEquals(67, bobSummary.ratePercent)
         assertEquals(0, bobSummary.currentStreak)
         assertEquals(2, bobSummary.longestStreak)
         assertEquals(1, bobSummary.currentAbsentStreak)

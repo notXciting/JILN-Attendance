@@ -1,5 +1,6 @@
 package ph.jiln.attendance.ui
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -37,6 +38,10 @@ import androidx.compose.ui.unit.dp
 import ph.jiln.attendance.data.AttendanceSession
 import ph.jiln.attendance.data.AttendanceSessionSummary
 import ph.jiln.attendance.data.AttendanceStatus
+import ph.jiln.attendance.data.DateUtils
+import ph.jiln.attendance.data.PastAttendance
+import java.time.LocalDate
+import java.time.YearMonth
 
 /**
  * Row quick sheet (long-press a member): Present, Not marked and a
@@ -51,7 +56,10 @@ fun AttendanceRowSheet(
     checkedInAt: Long?,
     methodLabel: String?,
     onSelect: (status: AttendanceStatus?, note: String?) -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    readOnly: Boolean = false,
+    readOnlyReason: String? = null,
+    readOnlyStatusLabel: String? = null
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var note by remember(personName) { mutableStateOf(currentNote ?: "") }
@@ -78,6 +86,33 @@ fun AttendanceRowSheet(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
+            }
+            if (readOnly) {
+                Text(
+                    readOnlyStatusLabel ?: if (currentStatus == AttendanceStatus.PRESENT) "Present" else "Not marked",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                if (!currentNote.isNullOrBlank()) {
+                    Text(
+                        "Note: $currentNote",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                readOnlyReason?.let { reason ->
+                    Text(
+                        reason,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Spacer(Modifier.height(8.dp))
+                TextButton(
+                    onClick = onDismiss,
+                    modifier = Modifier.fillMaxWidth().heightIn(min = JilnTokens.Size.touchTarget)
+                ) { Text("Close") }
+                return@Column
             }
 
             StatusOptionRow(
@@ -162,7 +197,8 @@ fun ServiceReviewSheet(
     onSaveNotes: (String) -> Unit,
     onBackupNow: (() -> Unit)?,
     onOpenCare: (() -> Unit)?,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    readOnly: Boolean = false
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var notesInput by remember(gatheringLabel) { mutableStateOf(notes) }
@@ -186,6 +222,13 @@ fun ServiceReviewSheet(
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
+            if (readOnly) {
+                Text(
+                    "Read-only — past attendance locked",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
 
             JilnCard(tonal = true, padding = 14.dp) {
                 SummaryLine("Members present", "${summary.presentMembers}")
@@ -211,45 +254,64 @@ fun ServiceReviewSheet(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
-                IconButton(
-                    onClick = {
-                        if (walkIns > 0) {
-                            walkIns -= 1
-                            onWalkInChange(walkIns)
-                        }
-                    },
-                    enabled = walkIns > 0
-                ) {
-                    Icon(Icons.Filled.Remove, contentDescription = "Fewer walk-ins")
+                if (!readOnly) {
+                    IconButton(
+                        onClick = {
+                            if (walkIns > 0) {
+                                walkIns -= 1
+                                onWalkInChange(walkIns)
+                            }
+                        },
+                        enabled = walkIns > 0
+                    ) {
+                        Icon(Icons.Filled.Remove, contentDescription = "Fewer walk-ins")
+                    }
                 }
                 Text(
                     "$walkIns",
                     style = MaterialTheme.typography.titleMedium.tabular(),
                     color = MaterialTheme.colorScheme.onSurface
                 )
-                IconButton(
-                    onClick = {
-                        walkIns += 1
-                        onWalkInChange(walkIns)
+                if (!readOnly) {
+                    IconButton(
+                        onClick = {
+                            walkIns += 1
+                            onWalkInChange(walkIns)
+                        }
+                    ) {
+                        Icon(Icons.Filled.Add, contentDescription = "More walk-ins")
                     }
-                ) {
-                    Icon(Icons.Filled.Add, contentDescription = "More walk-ins")
                 }
             }
 
-            JilnTextField(
-                value = notesInput,
-                onValueChange = { if (it.length <= 500) notesInput = it },
-                label = "Gathering notes (optional)",
-                placeholder = "e.g. Guest speaker, 2 baptisms",
-                singleLine = false,
-                maxLines = 3
-            )
-            if (notesInput.trim() != notes.trim()) {
-                TextButton(
-                    onClick = { onSaveNotes(notesInput.trim()) },
-                    modifier = Modifier.heightIn(min = JilnTokens.Size.touchTarget)
-                ) { Text("Save notes") }
+            if (readOnly) {
+                if (notes.isNotBlank()) {
+                    Text(
+                        "Notes: $notes",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Text(
+                    "Read-only — past attendance is locked. Unlock it in ⋮ or Settings to change walk-ins or notes.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            } else {
+                JilnTextField(
+                    value = notesInput,
+                    onValueChange = { if (it.length <= 500) notesInput = it },
+                    label = "Gathering notes (optional)",
+                    placeholder = "e.g. Guest speaker, 2 baptisms",
+                    singleLine = false,
+                    maxLines = 3
+                )
+                if (notesInput.trim() != notes.trim()) {
+                    TextButton(
+                        onClick = { onSaveNotes(notesInput.trim()) },
+                        modifier = Modifier.heightIn(min = JilnTokens.Size.touchTarget)
+                    ) { Text("Save notes") }
+                }
             }
 
             if (presentNames.isNotEmpty()) {
@@ -307,6 +369,89 @@ private fun ReviewNames(title: String, names: List<String>) {
             names.joinToString(", "),
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurface
+        )
+    }
+}
+
+/**
+ * 5.0 Unlock sheet: choose how much past attendance to unlock for now.
+ * Scoped unlocks (gathering / week / month) re-lock by themselves when
+ * Attendance closes or the app is closed; "All past gatherings" turns the
+ * device lock off until it is turned back on.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun PastUnlockSheet(
+    anchorDate: LocalDate,
+    onSelectScope: (PastAttendance.UnlockScope) -> Unit,
+    onAllPast: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val weekStart = LocalDate.ofEpochDay(PastAttendance.weekStartEpochDay(anchorDate.toEpochDay()))
+    val weekEnd = weekStart.plusDays(6)
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Text(
+                "Unlock past attendance",
+                style = MaterialTheme.typography.titleLarge,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            Text(
+                "Choose how much to unlock. This gathering, week and month lock themselves again when you leave Attendance or close the app.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Spacer(Modifier.height(8.dp))
+            UnlockScopeRow(
+                title = "This gathering",
+                hint = DateUtils.formatDisplay(anchorDate)
+            ) { onSelectScope(PastAttendance.UnlockScope.GATHERING) }
+            UnlockScopeRow(
+                title = "This week",
+                hint = "Mon–Sun · ${DateUtils.formatShort(weekStart)} to ${DateUtils.formatShort(weekEnd)}"
+            ) { onSelectScope(PastAttendance.UnlockScope.WEEK) }
+            UnlockScopeRow(
+                title = "This month",
+                hint = DateUtils.formatMonthYear(YearMonth.from(anchorDate))
+            ) { onSelectScope(PastAttendance.UnlockScope.MONTH) }
+            UnlockScopeRow(
+                title = "All past gatherings",
+                hint = "Turns the past-attendance lock off until you turn it back on"
+            ) { onAllPast() }
+            Spacer(Modifier.height(8.dp))
+            TextButton(
+                onClick = onDismiss,
+                modifier = Modifier.fillMaxWidth().heightIn(min = JilnTokens.Size.touchTarget)
+            ) { Text("Cancel") }
+        }
+    }
+}
+
+@Composable
+private fun UnlockScopeRow(title: String, hint: String, onClick: () -> Unit) {
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .heightIn(min = JilnTokens.Size.touchTarget)
+            .clickable(onClick = onClick)
+            .padding(vertical = 10.dp)
+    ) {
+        Text(
+            title,
+            style = MaterialTheme.typography.titleSmall,
+            color = MaterialTheme.colorScheme.onSurface
+        )
+        Text(
+            hint,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
         )
     }
 }

@@ -139,6 +139,7 @@ object QrScanEngine {
         QrScanStatus.PRESENT -> "Present${name?.let { " — $it" }.orEmpty()}"
         QrScanStatus.ALREADY_PRESENT -> "Already present${name?.let { " — $it" }.orEmpty()}"
         QrScanStatus.INACTIVE -> "Card inactive${name?.let { " — $it" }.orEmpty()}"
+        QrScanStatus.LOCKED -> "Past gathering is read-only"
         QrScanStatus.EXPIRED -> "Card expired${name?.let { " — $it" }.orEmpty()}"
         QrScanStatus.UNKNOWN -> "Card not recognized"
     }
@@ -157,6 +158,7 @@ object QrScanEngine {
             if (timeLabel != null) "Checked in at $timeLabel. Nothing changed."
             else "Already marked for $gatheringLabel. Nothing changed."
         QrScanStatus.INACTIVE -> "This member is archived, so they were not marked."
+        QrScanStatus.LOCKED -> "This gathering is dated before today and past attendance is locked, so nothing was marked. Turn the lock off in Attendance or Settings to change past attendance."
         QrScanStatus.EXPIRED -> "This card is no longer valid. Issue a new card from the member's page."
         QrScanStatus.UNKNOWN ->
             "This QR code is not a current JILN member card. Ask if they have a newer card, or mark them by search."
@@ -168,6 +170,7 @@ object QrScanEngine {
         QrScanStatus.ALREADY_PRESENT ->
             clockLabel(checkedInAt)?.let { "Already present · $it" } ?: "Already present"
         QrScanStatus.INACTIVE -> "Inactive card"
+        QrScanStatus.LOCKED -> "Read-only past"
         QrScanStatus.EXPIRED -> "Expired card"
         QrScanStatus.UNKNOWN -> "Not recognized"
     }

@@ -277,7 +277,10 @@ class QrCardPainter(
     }
 
     private fun qrMatrixFor(rawToken: String): com.google.zxing.common.BitMatrix {
-        val token = QrTokens.validTokenOrNull(rawToken) ?: QrTokens.generate()
+        // Never invent a token here: a malformed stored token must not print a
+        // QR code the app does not know. Selection filters these out first.
+        val token = QrTokens.validTokenOrNull(rawToken)
+            ?: throw IllegalArgumentException("Invalid QR token: a card cannot be printed for it.")
         qrCache[token]?.let { return it }
 
         val hints = EnumMap<EncodeHintType, Any>(EncodeHintType::class.java).apply {

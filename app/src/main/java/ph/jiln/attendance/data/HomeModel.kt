@@ -3,6 +3,7 @@ package ph.jiln.attendance.data
 import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.YearMonth
+import kotlin.math.roundToInt
 
 /** One gathering's attendance pulse. Pure data. */
 data class GatheringPulse(
@@ -15,7 +16,7 @@ data class GatheringPulse(
 ) {
     /** 0..100, or null when there are no members to count. */
     val ratePercent: Int?
-        get() = if (total <= 0) null else ((present * 100.0) / total).toInt().coerceIn(0, 100)
+        get() = if (total <= 0) null else ((present * 100.0) / total).roundToInt().coerceIn(0, 100)
 }
 
 /** One item of the first-run setup checklist. */

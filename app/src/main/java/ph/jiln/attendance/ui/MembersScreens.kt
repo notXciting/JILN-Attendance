@@ -26,7 +26,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -45,15 +44,18 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Email
 import androidx.compose.material.icons.filled.Image
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.Unarchive
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.DropdownMenu
@@ -67,8 +69,10 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.InputChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.MenuAnchorType
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -77,14 +81,21 @@ import androidx.compose.material3.SelectableDates
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -101,7 +112,11 @@ import androidx.compose.ui.unit.dp
 import ph.jiln.attendance.data.DateUtils
 import ph.jiln.attendance.data.DirectoryContext
 import ph.jiln.attendance.data.Gender
+import ph.jiln.attendance.data.MemberCsv
 import ph.jiln.attendance.data.MemberDirectory
+import ph.jiln.attendance.data.MemberFilterSelection
+import ph.jiln.attendance.data.MemberListFilters
+import ph.jiln.attendance.data.MemberListScope
 import ph.jiln.attendance.data.MemberMetrics
 import ph.jiln.attendance.data.MemberSmartFilter
 import ph.jiln.attendance.data.MemberSort
@@ -114,6 +129,7 @@ import ph.jiln.attendance.data.CareQueueModel
 import ph.jiln.attendance.data.CareTaskEngine
 import ph.jiln.attendance.data.ContactMethod
 import ph.jiln.attendance.data.FollowUpStatus
+import kotlinx.coroutines.launch
 import java.time.Instant
 import java.time.LocalDate
 import java.time.YearMonth
@@ -126,6 +142,7 @@ import java.util.Locale
 // Members list
 // ---------------------------------------------------------------------------
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun MembersScreen(
     viewModel: AppViewModel,
@@ -146,15 +163,50 @@ fun MembersScreen(
     // Saveable so the list comes back with the same search, filters and
     // scroll position after opening a member or another screen.
     var query by rememberSaveable { mutableStateOf(initialQuery) }
+    // Scope: Everyone (members, first-timers and guests) is the default;
+    // Members or Guests narrows the list to one side.
+    var scopeName by rememberSaveable { mutableStateOf(MemberListScope.EVERYONE.name) }
     var profileFilter by rememberSaveable { mutableStateOf<Profile?>(null) }
     var showArchived by rememberSaveable { mutableStateOf(false) }
-    var showGuests by rememberSaveable { mutableStateOf(false) }
     var sortName by rememberSaveable { mutableStateOf(MemberSort.NAME.name) }
-    var smartName by rememberSaveable { mutableStateOf(initialSmartFilter) }
-    var compact by rememberSaveable { mutableStateOf(false) }
+    // Quick filters combine with AND; saved as a comma-separated list of names.
+    var smartNames by rememberSaveable { mutableStateOf(initialSmartFilter ?: "") }
+    var filtersOpen by rememberSaveable { mutableStateOf(false) }
     var sortMenuOpen by remember { mutableStateOf(false) }
+    var membersMenuOpen by remember { mutableStateOf(false) }
+    var importPlan by remember { mutableStateOf<MemberCsv.Plan?>(null) }
+    // 5.0 multi-select delete: long-press a card or Members ⋮ -> Select members.
+    var selectMode by remember { mutableStateOf(false) }
+    var selectedUuids by remember { mutableStateOf(setOf<String>()) }
+    var showDeleteSelected by remember { mutableStateOf(false) }
+    var showExportCsvDialog by remember { mutableStateOf(false) }
+    var exportCsvIncludeRemoved by rememberSaveable { mutableStateOf(true) }
+    val uiScope = rememberCoroutineScope()
+    val snackbarHostState = remember { SnackbarHostState() }
+    BackHandler(enabled = selectMode) {
+        selectMode = false
+        selectedUuids = emptySet()
+    }
+    val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) viewModel.previewMembersImport(uri) { plan -> importPlan = plan }
+    }
     val sort = MemberSort.entries.firstOrNull { it.name == sortName } ?: MemberSort.NAME
-    val smart = MemberSmartFilter.entries.firstOrNull { it.name == smartName }
+    val scope = MemberListScope.fromName(scopeName)
+    val smartSelected = remember(smartNames) {
+        smartNames.split(',')
+            .mapNotNull { name -> MemberSmartFilter.entries.firstOrNull { it.name == name } }
+    }
+    val filterSelection = remember(scope, showArchived, profileFilter, smartSelected) {
+        MemberFilterSelection(
+            scope = scope,
+            archived = showArchived,
+            profile = profileFilter,
+            smart = smartSelected
+        )
+    }
+    val toggleQuick: (MemberSmartFilter) -> Unit = { filter ->
+        smartNames = filterSelection.toggleSmart(filter).smart.joinToString(",") { it.name }
+    }
 
     val today = remember { LocalDate.now() }
     val directoryContext = remember(today, members, attendance, gatherings) {
@@ -164,24 +216,20 @@ fun MembersScreen(
             recorded = MemberMetrics.recordedGatherings(gatherings, attendance)
         )
     }
-    // Scope toggles (archived / guests) first; search and smart filters live inside them.
-    val scope = remember(members, showArchived, showGuests) {
-        members
-            .filter { if (showArchived) it.isArchived else !it.isArchived }
-            .filter { if (showGuests) it.isGuest else !it.isGuest }
-    }
-    val visible = remember(scope, query, profileFilter, smart, sort, directoryContext) {
-        val byProfile = scope.filter { member ->
-            val filter = profileFilter
-            filter == null || member.hasProfile(filter)
-        }
-        val bySmart = if (smart == null) byProfile
-        else byProfile.filter { MemberDirectory.matchesSmart(it, smart, directoryContext) }
-        val byQuery = bySmart.filter { MemberDirectory.matchesQuery(it, query) }
-        MemberDirectory.sortPeople(byQuery, sort, directoryContext)
+    // Everyone active (members, first-timers and guests) shows by default; the
+    // scope, archived switch, profile and quick filters narrow it.
+    val visible = remember(members, filterSelection, query, sort, directoryContext) {
+        MemberListFilters.visible(
+            people = members,
+            context = directoryContext,
+            selection = filterSelection,
+            query = query,
+            sort = sort
+        )
     }
     val activeCount = members.count { !it.isArchived && !it.isGuest }
     val guestCount = members.count { !it.isArchived && it.isGuest }
+    val archivedCount = members.count { it.isArchived }
 
     Box(Modifier.fillMaxSize().imePadding()) {
         Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
@@ -190,8 +238,7 @@ fun MembersScreen(
                 Column(Modifier.weight(1f)) {
                     Text("Members", style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.primary)
                     Text(
-                        "$activeCount active · ${members.size - activeCount - guestCount} archived" +
-                            if (guestCount > 0) " · $guestCount guests" else "",
+                        "$activeCount members · $guestCount guests · $archivedCount archived",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -224,12 +271,37 @@ fun MembersScreen(
                                 } else null
                             )
                         }
-                        HorizontalDivider()
+                    }
+                }
+                Spacer(Modifier.width(4.dp))
+                Box {
+                    IconButton(onClick = { membersMenuOpen = true }) {
+                        Icon(Icons.Filled.MoreVert, contentDescription = "More member options")
+                    }
+                    DropdownMenu(expanded = membersMenuOpen, onDismissRequest = { membersMenuOpen = false }) {
                         DropdownMenuItem(
-                            text = { Text(if (compact) "Comfortable rows" else "Compact rows") },
+                            text = { Text("Export members (CSV)") },
+                            leadingIcon = { Icon(Icons.Filled.Share, contentDescription = null) },
                             onClick = {
-                                compact = !compact
-                                sortMenuOpen = false
+                                membersMenuOpen = false
+                                showExportCsvDialog = true
+                            }
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Import members (CSV)…") },
+                            leadingIcon = { Icon(Icons.Filled.Add, contentDescription = null) },
+                            onClick = {
+                                membersMenuOpen = false
+                                runCatching { importLauncher.launch(arrayOf("*/*")) }
+                            }
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Select members") },
+                            leadingIcon = { Icon(Icons.Filled.Check, contentDescription = null) },
+                            onClick = {
+                                membersMenuOpen = false
+                                selectMode = true
+                                selectedUuids = emptySet()
                             }
                         )
                     }
@@ -250,74 +322,87 @@ fun MembersScreen(
                 }
             )
             Spacer(Modifier.height(12.dp))
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                item {
-                    FilterChip(
-                        selected = profileFilter == null,
-                        onClick = { profileFilter = null },
-                        label = { Text("All") },
-                        shape = RoundedCornerShape(JilnTokens.PillPercent)
-                    )
-                }
-                items(Profile.entries.toList()) { profile ->
-                    val scopeCount = scope.count { it.hasProfile(profile) }
-                    FilterChip(
-                        selected = profileFilter == profile,
-                        onClick = { profileFilter = if (profileFilter == profile) null else profile },
-                        label = { Text("${profile.code} · $scopeCount") },
-                        shape = RoundedCornerShape(JilnTokens.PillPercent)
-                    )
-                }
-                // Scope toggles live in the same strip so the filter area is
-                // always one horizontally scrollable row.
-                item {
-                    FilterChip(
-                        selected = showGuests,
-                        onClick = { showGuests = !showGuests },
-                        label = { Text("Guests · $guestCount") },
-                        shape = RoundedCornerShape(JilnTokens.PillPercent)
-                    )
-                }
-                item {
-                    FilterChip(
-                        selected = showArchived,
-                        onClick = { showArchived = !showArchived },
-                        label = { Text("Archived · ${members.count { it.isArchived }}") },
-                        shape = RoundedCornerShape(JilnTokens.PillPercent)
+            // Scope row: fixed, nothing to scroll to. Everyone is the default,
+            // so first-timers and guests are part of the normal list.
+            SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                MemberListScope.entries.forEachIndexed { index, option ->
+                    SegmentedButton(
+                        selected = scope == option,
+                        onClick = { scopeName = option.name },
+                        shape = SegmentedButtonDefaults.itemShape(
+                            index = index,
+                            count = MemberListScope.entries.size
+                        ),
+                        colors = SegmentedButtonDefaults.colors(
+                            activeContainerColor = MaterialTheme.colorScheme.primary,
+                            activeContentColor = MaterialTheme.colorScheme.onPrimary,
+                            inactiveContainerColor = MaterialTheme.colorScheme.surface,
+                            inactiveContentColor = MaterialTheme.colorScheme.primary
+                        ),
+                        icon = {},
+                        label = {
+                            Text(
+                                option.label,
+                                style = MaterialTheme.typography.labelLarge,
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
                     )
                 }
             }
             Spacer(Modifier.height(8.dp))
-            // Smart filters (1.4): one tap finds who the church needs to look after.
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                item {
-                    FilterChip(
-                        selected = smart == null,
-                        onClick = { smartName = null },
-                        label = { Text("Everyone") },
-                        shape = RoundedCornerShape(JilnTokens.PillPercent)
+            // One Filters button opens the filter sheet; every active filter
+            // shows here as a chip you can tap to remove. FlowRow wraps, so
+            // nothing hides off the right edge of the screen.
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                FilterChip(
+                    selected = filterSelection.activeCount > 0,
+                    onClick = { filtersOpen = true },
+                    label = {
+                        Text(
+                            if (filterSelection.activeCount > 0) "Filters · ${filterSelection.activeCount}"
+                            else "Filters"
+                        )
+                    },
+                    leadingIcon = {
+                        Icon(Icons.Filled.Tune, contentDescription = null, modifier = Modifier.size(18.dp))
+                    },
+                    shape = RoundedCornerShape(JilnTokens.PillPercent)
+                )
+                FilterChip(
+                    selected = false,
+                    onClick = onOpenTrash,
+                    label = { Text("Trash · ${trashed.size}") },
+                    leadingIcon = { Icon(Icons.Filled.Delete, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                    shape = RoundedCornerShape(JilnTokens.PillPercent)
+                )
+                if (showArchived) {
+                    ActiveFilterChip(
+                        label = "Archived · $archivedCount",
+                        onRemove = { showArchived = false }
                     )
                 }
-                items(MemberSmartFilter.entries.toList()) { option ->
-                    val count = scope.count { member ->
-                        val filter = profileFilter
-                        (filter == null || member.hasProfile(filter)) &&
-                            MemberDirectory.matchesSmart(member, option, directoryContext)
-                    }
-                    FilterChip(
-                        selected = smart == option,
-                        onClick = { smartName = if (smart == option) null else option.name },
-                        label = { Text(if (count > 0) "${option.label} · $count" else option.label) },
-                        shape = RoundedCornerShape(JilnTokens.PillPercent)
+                profileFilter?.let { profile ->
+                    val count = MemberListFilters.countForProfile(
+                        members, directoryContext, filterSelection, profile, query
+                    )
+                    ActiveFilterChip(
+                        label = "${MemberListFilters.profileLabel(profile)} · $count",
+                        onRemove = { profileFilter = null }
                     )
                 }
-                item {
-                    FilterChip(
-                        selected = false,
-                        onClick = onOpenTrash,
-                        label = { Text("Trash · ${trashed.size}") },
-                        leadingIcon = { Icon(Icons.Filled.Delete, contentDescription = null, modifier = Modifier.size(16.dp)) },
-                        shape = RoundedCornerShape(JilnTokens.PillPercent)
+                for (filter in smartSelected) {
+                    val count = MemberListFilters.countForQuick(
+                        members, directoryContext, filterSelection, filter, query
+                    )
+                    ActiveFilterChip(
+                        label = "${filter.label} · $count",
+                        onRemove = { toggleQuick(filter) }
                     )
                 }
             }
@@ -353,32 +438,470 @@ fun MembersScreen(
             } else {
                 LazyColumn(
                     state = rememberScreenLazyListState("members.list"),
-                    verticalArrangement = Arrangement.spacedBy(if (compact) 6.dp else 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
                     modifier = Modifier.weight(1f)
                 ) {
                     items(visible, key = { it.uuid }) { member ->
                         MemberCard(
                             member = member,
                             today = today,
-                            compact = compact,
-                            privacy = privacyMode
-                        ) { onOpenMember(member.uuid) }
+                            privacy = privacyMode,
+                            selectMode = selectMode,
+                            selected = member.uuid in selectedUuids,
+                            onClick = { onOpenMember(member.uuid) },
+                            onLongClick = {
+                                if (!selectMode) {
+                                    selectMode = true
+                                    selectedUuids = setOf(member.uuid)
+                                }
+                            },
+                            onToggleSelect = {
+                                selectedUuids = if (member.uuid in selectedUuids) selectedUuids - member.uuid
+                                else selectedUuids + member.uuid
+                            }
+                        )
                     }
                     item { Spacer(Modifier.height(84.dp)) }
                 }
             }
         }
 
-        ExtendedFloatingActionButton(
-            onClick = onAddMember,
-            modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp),
-            containerColor = MaterialTheme.colorScheme.primary,
-            contentColor = MaterialTheme.colorScheme.onPrimary,
-            shape = RoundedCornerShape(JilnTokens.PillPercent)
+        if (!selectMode) {
+            ExtendedFloatingActionButton(
+                onClick = onAddMember,
+                modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp),
+                containerColor = MaterialTheme.colorScheme.primary,
+                contentColor = MaterialTheme.colorScheme.onPrimary,
+                shape = RoundedCornerShape(JilnTokens.PillPercent)
+            ) {
+                Icon(Icons.Filled.Add, contentDescription = null)
+                Spacer(Modifier.width(8.dp))
+                Text("Add member", style = MaterialTheme.typography.labelLarge)
+            }
+        }
+        if (selectMode) {
+            JilnCard(
+                tonal = true,
+                padding = 10.dp,
+                modifier = Modifier.align(Alignment.BottomCenter).padding(12.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        "${selectedUuids.size} selected",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.weight(1f)
+                    )
+                    TextButton(
+                        onClick = { selectedUuids = visible.map { it.uuid }.toSet() },
+                        enabled = visible.isNotEmpty(),
+                        modifier = Modifier.heightIn(min = JilnTokens.Size.touchTarget)
+                    ) { Text("All visible") }
+                    TextButton(
+                        onClick = {
+                            selectMode = false
+                            selectedUuids = emptySet()
+                        },
+                        modifier = Modifier.heightIn(min = JilnTokens.Size.touchTarget)
+                    ) { Text("Done") }
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        "Moves to Trash · keeps attendance history",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.weight(1f)
+                    )
+                    TextButton(
+                        onClick = { showDeleteSelected = true },
+                        enabled = selectedUuids.isNotEmpty(),
+                        colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                        modifier = Modifier.heightIn(min = JilnTokens.Size.touchTarget)
+                    ) { Text("Delete", fontWeight = FontWeight.Bold) }
+                }
+            }
+        }
+        SnackbarHost(
+            hostState = snackbarHostState,
+            modifier = Modifier.align(Alignment.BottomCenter).padding(12.dp)
+        )
+    }
+
+    if (showExportCsvDialog) {
+        AlertDialog(
+            onDismissRequest = { showExportCsvDialog = false },
+            title = { Text("Export members (CSV)", color = MaterialTheme.colorScheme.primary) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        "Saves one CSV file to the export folder: name, nickname, phone, birthdate, age, gender, profile, status, notes and archived.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Checkbox(
+                            checked = exportCsvIncludeRemoved,
+                            onCheckedChange = { exportCsvIncludeRemoved = it }
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text("Include removed members", style = MaterialTheme.typography.bodyMedium)
+                            Text(
+                                "People in the Trash are written too, with the date they were removed in the Removed column.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    showExportCsvDialog = false
+                    viewModel.exportMembersCsv(exportCsvIncludeRemoved)
+                }) { Text("Export", fontWeight = FontWeight.Bold) }
+            },
+            dismissButton = {
+                TextButton(onClick = { showExportCsvDialog = false }) { Text("Cancel") }
+            }
+        )
+    }
+
+    if (showDeleteSelected) {
+        val count = selectedUuids.size
+        ConfirmDialog(
+            title = if (count == 1) "Delete 1 member?" else "Delete $count members?",
+            message = "They move to Trash: removed from the directory, but their past attendance stays in history (marked Removed). You can restore them from Trash any time.",
+            confirmLabel = if (count == 1) "Delete" else "Delete $count",
+            destructive = true,
+            onConfirm = {
+                val uuids = selectedUuids.toList()
+                showDeleteSelected = false
+                selectMode = false
+                selectedUuids = emptySet()
+                viewModel.deleteMembers(uuids) { moved ->
+                    if (moved.isNotEmpty()) {
+                        uiScope.launch {
+                            snackbarHostState.currentSnackbarData?.dismiss()
+                            val result = snackbarHostState.showSnackbar(
+                                message = if (moved.size == 1) "1 member moved to Trash"
+                                else "${moved.size} members moved to Trash",
+                                actionLabel = "Undo",
+                                duration = SnackbarDuration.Long
+                            )
+                            if (result == SnackbarResult.ActionPerformed) viewModel.restoreMembers(moved)
+                        }
+                    }
+                }
+            },
+            onDismiss = { showDeleteSelected = false }
+        )
+    }
+
+    if (filtersOpen) {
+        MemberFiltersSheet(
+            members = members,
+            context = directoryContext,
+            selection = filterSelection,
+            query = query,
+            onProfile = { profileFilter = it },
+            onToggleQuick = toggleQuick,
+            onArchived = { showArchived = it },
+            onClearAll = {
+                profileFilter = null
+                smartNames = ""
+                showArchived = false
+                scopeName = MemberListScope.EVERYONE.name
+            },
+            onDismiss = { filtersOpen = false }
+        )
+    }
+
+    importPlan?.let { plan ->
+        MemberImportDialog(
+            plan = plan,
+            onDismiss = { importPlan = null },
+            onConfirm = { people ->
+                importPlan = null
+                viewModel.importMembers(people) { count ->
+                    if (count > 0) {
+                        query = ""
+                        showArchived = false
+                        scopeName = MemberListScope.EVERYONE.name
+                    }
+                }
+            }
+        )
+    }
+}
+
+/**
+ * Preview of a picked Members CSV: every row is listed as "Add", "Skip"
+ * (duplicate) or "Fix" (needs a correction) before anything is saved.
+ */
+@Composable
+private fun MemberImportDialog(
+    plan: MemberCsv.Plan,
+    onDismiss: () -> Unit,
+    onConfirm: (List<Person>) -> Unit
+) {
+    val errorColor = MaterialTheme.colorScheme.error
+    val mutedColor = MaterialTheme.colorScheme.onSurfaceVariant
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Import members", color = MaterialTheme.colorScheme.primary) },
+        text = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                if (plan.fatal != null) {
+                    Text(plan.fatal, style = MaterialTheme.typography.bodyMedium, color = errorColor)
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        "Format: ${MemberCsv.formatHint}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = mutedColor
+                    )
+                } else {
+                    Text(
+                        "${plan.newCount} new · ${plan.duplicateCount} duplicate" +
+                            "${if (plan.duplicateCount == 1) "" else "s"} skipped · " +
+                            "${plan.invalidCount} need${if (plan.invalidCount == 1) "s" else ""} fixing" +
+                            (if (plan.skippedCount > 0) " · ${plan.skippedCount} marked removed skipped" else ""),
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    Text(
+                        "New rows are added to the list. Duplicates already in the app are skipped, never overwritten.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = mutedColor
+                    )
+                    HorizontalDivider()
+                    for (row in plan.rows) {
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(
+                                    row.name,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                val label = when (row.status) {
+                                    MemberCsv.Status.NEW -> "Add"
+                                    MemberCsv.Status.DUPLICATE -> "Skip"
+                                    MemberCsv.Status.INVALID -> "Fix"
+                                    MemberCsv.Status.SKIPPED -> "Skip"
+                                }
+                                Text(
+                                    label,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = when (row.status) {
+                                        MemberCsv.Status.NEW -> MaterialTheme.colorScheme.primary
+                                        MemberCsv.Status.DUPLICATE -> mutedColor
+                                        MemberCsv.Status.INVALID -> errorColor
+                                        MemberCsv.Status.SKIPPED -> mutedColor
+                                    }
+                                )
+                            }
+                            if (row.summary.isNotBlank()) {
+                                Text(row.summary, style = MaterialTheme.typography.bodySmall, color = mutedColor)
+                            }
+                            if (row.reason.isNotBlank()) {
+                                Text(
+                                    row.reason,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = if (row.status == MemberCsv.Status.INVALID) errorColor else mutedColor
+                                )
+                            }
+                        }
+                    }
+                    HorizontalDivider()
+                    Text(
+                        "File format: ${MemberCsv.formatHint}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = mutedColor
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            if (plan.fatal == null) {
+                TextButton(
+                    onClick = { onConfirm(plan.people) },
+                    enabled = plan.canImport
+                ) {
+                    Text(
+                        if (plan.newCount == 1) "Add 1 member" else "Add ${plan.newCount} members",
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(if (plan.fatal == null) "Cancel" else "Close")
+            }
+        }
+    )
+}
+
+/** One applied filter as a chip: tap it to remove that filter. */
+@Composable
+private fun ActiveFilterChip(
+    label: String,
+    onRemove: () -> Unit
+) {
+    InputChip(
+        selected = true,
+        onClick = onRemove,
+        label = { Text(label) },
+        trailingIcon = {
+            Icon(
+                Icons.Filled.Close,
+                contentDescription = "Remove $label",
+                modifier = Modifier.size(16.dp)
+            )
+        },
+        shape = RoundedCornerShape(JilnTokens.PillPercent)
+    )
+}
+
+/** Section heading inside the filter sheet. */
+@Composable
+private fun FilterSectionHeading(text: String) {
+    Text(
+        text,
+        style = MaterialTheme.typography.labelLarge,
+        color = MaterialTheme.colorScheme.primary,
+        fontWeight = FontWeight.SemiBold,
+        modifier = Modifier.padding(top = 6.dp)
+    )
+}
+
+/**
+ * Members filter sheet: profile, quick filters (they combine) and the archived
+ * switch. Scope (Everyone / Members / Guests) stays visible on the screen.
+ */
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@Composable
+private fun MemberFiltersSheet(
+    members: List<Person>,
+    context: DirectoryContext,
+    selection: MemberFilterSelection,
+    query: String,
+    onProfile: (Profile?) -> Unit,
+    onToggleQuick: (MemberSmartFilter) -> Unit,
+    onArchived: (Boolean) -> Unit,
+    onClearAll: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val shownQuick = remember(selection.smart) {
+        (MemberListFilters.quickFilters + selection.smart.filter { it !in MemberListFilters.quickFilters }).distinct()
+    }
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Icon(Icons.Filled.Add, contentDescription = null)
-            Spacer(Modifier.width(8.dp))
-            Text("Add member", style = MaterialTheme.typography.labelLarge)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    "Filters",
+                    style = MaterialTheme.typography.titleLarge,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.weight(1f)
+                )
+                TextButton(
+                    onClick = onClearAll,
+                    enabled = selection.activeCount > 0 || selection.scope != MemberListScope.EVERYONE,
+                    modifier = Modifier.heightIn(min = JilnTokens.Size.touchTarget)
+                ) { Text("Clear all") }
+            }
+            Text(
+                "Everyone includes first-timers and guests. Quick filters combine.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+
+            FilterSectionHeading("Profile")
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                val allCount = MemberListFilters.countForProfile(members, context, selection, null, query)
+                FilterChip(
+                    selected = selection.profile == null,
+                    onClick = { onProfile(null) },
+                    label = { Text("All profiles · $allCount") },
+                    shape = RoundedCornerShape(JilnTokens.PillPercent)
+                )
+                for (profile in Profile.entries) {
+                    val count = MemberListFilters.countForProfile(members, context, selection, profile, query)
+                    FilterChip(
+                        selected = selection.profile == profile,
+                        onClick = {
+                            onProfile(if (selection.profile == profile) null else profile)
+                        },
+                        label = { Text("${MemberListFilters.profileLabel(profile)} · $count") },
+                        shape = RoundedCornerShape(JilnTokens.PillPercent)
+                    )
+                }
+            }
+
+            FilterSectionHeading("Quick filters")
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                for (filter in shownQuick) {
+                    val count = MemberListFilters.countForQuick(members, context, selection, filter, query)
+                    val on = filter in selection.smart
+                    FilterChip(
+                        selected = on,
+                        onClick = { onToggleQuick(filter) },
+                        label = { Text(if (count > 0 || on) "${filter.label} · $count" else filter.label) },
+                        shape = RoundedCornerShape(JilnTokens.PillPercent)
+                    )
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text("Show archived", style = MaterialTheme.typography.titleSmall)
+                    Text(
+                        "Look at archived people instead of active ones",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Switch(checked = selection.archived, onCheckedChange = onArchived)
+            }
+
+            Spacer(Modifier.height(4.dp))
+            Button(
+                onClick = onDismiss,
+                shape = RoundedCornerShape(16.dp),
+                modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)
+            ) { Text("Done", fontWeight = FontWeight.Bold) }
         }
     }
 }
@@ -387,9 +910,12 @@ fun MembersScreen(
 private fun MemberCard(
     member: Person,
     today: LocalDate,
-    compact: Boolean = false,
     privacy: Boolean = false,
-    onClick: () -> Unit
+    selectMode: Boolean = false,
+    selected: Boolean = false,
+    onClick: () -> Unit,
+    onLongClick: (() -> Unit)? = null,
+    onToggleSelect: (() -> Unit)? = null
 ) {
     val age = DateUtils.ageOf(member, today)
     val subtitle = buildList {
@@ -399,10 +925,19 @@ private fun MemberCard(
         }
     }.joinToString(" · ")
 
-    JilnCard(onClick = onClick, padding = if (compact) 10.dp else 14.dp) {
+    // Always dense rows: the Members list is for scanning many people. Bigger
+    // text and controls are Settings -> Appearance -> UI size's job.
+    JilnCard(
+        onClick = { if (selectMode) onToggleSelect?.invoke() else onClick() },
+        onLongClick = {
+            if (selectMode) onToggleSelect?.invoke() else onLongClick?.invoke()
+        },
+        tonal = selected,
+        padding = 10.dp
+    ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            MemberAvatar(member, sizeDp = if (compact) 40 else 52)
-            Spacer(Modifier.width(if (compact) 10.dp else 14.dp))
+            MemberAvatar(member, sizeDp = 40)
+            Spacer(Modifier.width(10.dp))
             Column(Modifier.weight(1f)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(
@@ -429,7 +964,7 @@ private fun MemberCard(
                         overflow = TextOverflow.Ellipsis
                     )
                 }
-                Spacer(Modifier.height(if (compact) 2.dp else 4.dp))
+                Spacer(Modifier.height(2.dp))
                 // Second line: profile badge(s) first, then "Age · phone".
                 // The text wraps instead of being cut off, so large text sizes
                 // stay readable.
@@ -449,12 +984,16 @@ private fun MemberCard(
                 }
             }
             Spacer(Modifier.width(4.dp))
-            Icon(
-                Icons.Filled.ChevronRight,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.align(Alignment.CenterVertically)
-            )
+            if (selectMode) {
+                Checkbox(checked = selected, onCheckedChange = null)
+            } else {
+                Icon(
+                    Icons.Filled.ChevronRight,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.align(Alignment.CenterVertically)
+                )
+            }
         }
     }
 }

@@ -12,9 +12,11 @@ object QrCheckIn {
         personFound: Boolean,
         personInactive: Boolean,
         alreadyMarkedActive: Boolean,
-        tokenExpired: Boolean = false
+        tokenExpired: Boolean = false,
+        gatheringLocked: Boolean = false
     ): QrScanStatus = when {
         !tokenFound || !personFound -> QrScanStatus.UNKNOWN
+        gatheringLocked -> QrScanStatus.LOCKED
         personInactive -> QrScanStatus.INACTIVE
         tokenExpired -> QrScanStatus.EXPIRED
         alreadyMarkedActive -> QrScanStatus.ALREADY_PRESENT

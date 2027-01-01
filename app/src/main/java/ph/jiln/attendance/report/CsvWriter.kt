@@ -10,9 +10,9 @@ object ReportCsv {
         val table = document.mainTable()
         val text = buildString {
             append('\uFEFF')
-            append(document.title)
-            append(" — ")
-            append(document.subtitle)
+            // One quoted cell: subtitles carry dates like "Sunday, January 3, 2027",
+            // and an unquoted comma splits the title across columns in Excel.
+            append(escape(document.title + " — " + document.subtitle))
             append("\r\n")
             if (table != null) {
                 append(csvLine(table.headers))

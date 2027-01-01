@@ -168,7 +168,10 @@ phones.
   and **Export**. Cards are **aggregate-only by
   default**: no member names, phones or birthdates. Settings -> Security &
   privacy -> **Names on the Pulse card** (default off) can let the Pulse card
-  list up to four regular attenders; never phone numbers or notes.
+  list up to four regular attenders; never phone numbers or notes. A month
+  with zero attendance keeps its slot in the chart (a flat bar) so the months
+  stay in calendar order, long names in the highlights are shortened to fit
+  the card, and the key numbers always show one decimal.
 - **Public copy** switch on every report setup page: hides personal-detail
   columns (phone, mobile, birthday/birthdate, age, address, email, notes,
   next step, summary) from the preview, PDF, CSV and XLSX, labels the subtitle
@@ -199,12 +202,21 @@ phones.
 ### Sample data, language & What's new (new in 5.0)
 
 - **Sample data:** Settings -> Sample data & language -> **Add sample data**
-  adds clearly tagged DEMO people and gatherings with realistic profiles
-  (full names, phones, birthdays, gender, nicknames, home location and notes)
-  and varied attendance history so you can try the app; a banner on Home
-  reminds you while it is on and **Remove** deletes every DEMO record in one
-  tap without touching real records. Adding it again replaces rows created by
-  older sample data.
+  adds clearly tagged DEMO people and the past **3 months of weekly services**
+  (13 services, each with its own attendance pattern) so reports, Pulse,
+  trends and exports all have something real to show. **20 members** cover
+  every profile - adult men and women, young adults, young people, children,
+  two first-timers and a visitor on the latest services, and one lapsed
+  member so follow-up care has something to show - with realistic full names,
+  phones, birthdays, gender, nicknames, home location and notes. Join dates
+  are spread over recent weeks and years so newcomers only count from when
+  they joined, three members have birthdays in the next week, and each
+  service carries a door **walk-in headcount**. Sample attendance is written
+  directly, so the read-only past-attendance lock never blocks it. A banner
+  on Home reminds you while it is on and **Remove** deletes every DEMO record
+  in one tap without touching real records. Adding it again reuses the
+  existing demo people and gatherings and repairs attendance (sample data
+  that ended up with empty attendance is refilled).
 - **Language:** English only in 5.x. The language card lists the planned
   languages with "Coming later" and the English switch on, so translations
   can be added later without code changes. Exported files, backups and
@@ -222,10 +234,18 @@ phones.
 
 ### Members
 
-- Clean, **card-based** member list (never a table) with search, profile
-  filters with counts — **M, W, YA, KKB, KIDS, FT, VISIT** — and
-  independent **Guests** and **Archived** toggles (filters and search match
-  either check on dual-profile members).
+- Clean, **card-based** member list (never a table) with search and a fixed
+  **Everyone / Members / Guests** scope row. **Everyone is the default and
+  includes first-timers and guests** beside members (guest cards carry a
+  **Guest** badge); **Members** and **Guests** narrow the list to one side.
+  The header counts members, guests and archived people.
+- **Filters** opens a filter sheet: **Profile** (All profiles, Men, Women,
+  Young Adult, Young People, Children, First Timer, Visitor) with live
+  counts, **Quick filters** that combine (Returning guests, Birthdays this
+  month, No phone, Not in 3 weeks, Recently added) and a **Show archived**
+  switch. Active filters appear as removable chips under the scope row; the
+  sheet wraps, so nothing hides off the right edge of the screen. Filters and
+  search match either check on dual-profile members.
 - Each card shows the avatar, the name, then a second line with the
   **profile badge(s) first** followed by **Age · phone** (e.g.
   `[YA] Age 24 · 0917 …`). The chevron is centred vertically, and long names
@@ -249,13 +269,69 @@ phones.
   person's attendance (rate over the last 8 and 12 recorded gatherings,
   streaks, last attended).
 - **Directory upgrades (5.0):** a **Sort** menu (Name, Profile order, Age,
-  Recently attended, Longest absent) and smart filter chips with live counts
-  (First-timers, Visitors, Returning guests, Birthdays this month, No phone,
-  Not in 3 weeks, Recently added). Search also looks at phone numbers and
-  ignores spaces, dashes and the +63 / 0 prefix.
-- **Trash & restore (5.0):** deleted people move to **Trash** (Members
-  screen) where they can be restored or removed forever; attendance history
-  is kept until a person is removed forever.
+  Recently attended, Longest absent), the **Filters** sheet with live counts
+  (profile, Returning guests, Birthdays this month, No phone, Not in 3 weeks,
+  Recently added, Show archived) and the **Everyone / Members / Guests** scope
+  row. Search also looks at phone numbers and ignores spaces, dashes and the
+  +63 / 0 prefix.
+- **Members CSV export & import (5.0):** the **⋮** menu on the Members screen
+  has **Export members (CSV)** and **Import members (CSV).**. Export opens a
+  small dialog with an **Include removed members** checkbox (on by default)
+  and writes `JILN_Members_YYYY-MM-DD.csv` into `Exports/` in the chosen
+  folder: one header row and one person per row,
+  `Name, Nickname, Phone, Birthdate, Age, Gender, Profile, Second profile,
+  Status, Notes, Archived, Removed` (Age is only filled in when there is no
+  birthdate; `Removed` holds the date the person was moved to Trash and is
+  blank for everyone else; merged-away people are left out, archived people
+  are included; removed people are only written when the checkbox is ticked).
+  That same file is the import format, so a list written by
+  hand or with AI in this shape can be imported as is: headers are matched
+  by name in any order, extra columns are ignored, and dates
+  (`2000-05-14`, `05/14/2000`), gender (`Male`/`M`), profile (`YA` or
+  `Young Adult`) and status (`Member`/`Guest`) are read loosely. Import
+  always shows a **preview** first: every row is marked **Add**, **Skip**
+  (duplicate, or **Marked removed in file** when the row has a `Removed`
+  date) or **Fix** (with the reason), and the confirm button adds only
+  the new people. Someone already in the app with the same name and the
+  same phone digits or the same birthdate is skipped, never overwritten; a
+  row repeated inside the file is added once. A row with no age, gender or
+  profile at all still imports as Young Adult (YA) - the same default the
+  add-member form uses - and the preview shows the profile it picked.
+- **History-safe Trash & past attendance (5.0):** deleting a member moves
+  them to **Trash** (Members screen) and keeps their history. Past
+  gatherings, past reports and past exports still include removed members,
+  badged **Removed** (the Trash date), and archived members, badged
+  **Archived**, so old numbers do not change after a delete. On a past
+  gathering those rows are view-only and sit in the plain read-only list
+  (see Read-only past attendance below); long-press shows the member's
+  details and a hint to restore them from Trash; editing needs Restore.
+  Today's and future rosters are unchanged. **Remove forever** in Trash is a
+  true erase and its confirm dialog says how many attendance records go with
+  the person; **Empty trash** totals them for everyone in the bin.
+- **Read-only past attendance (5.0):** on by default. Any gathering dated
+  before today shows a **Read-only** banner, its member list becomes a
+  plain read-only list - no tap-to-mark circles, present members show a
+  small check and **Present**, names are muted, long-press still opens
+  details - and nothing can be marked by accident (taps, long-press sheet,
+  select mode, Mark all, Mark visible, Clear, quick-add, QR check-in and the
+  data layer all refuse; today stays editable). **Unlock** in the banner (or
+  **⋮** -> **Unlock past attendance…**) opens a sheet of scopes: **This
+  gathering**, **This week** (Mon-Sun, the same week the weekly reports
+  use), **This month**, or **All past gatherings** (asks to confirm, then
+  turns the device lock off until you turn it back on), plus **Cancel**. A
+  scoped unlock lasts until you leave the Attendance screen or close the app
+  - it re-locks by itself (rotating the phone keeps it) - and the banner
+  turns into **Unlocked: This week - locks again when you leave Attendance**
+  with a **Lock again** button. The lock is enforced in the data layer too,
+  so a scoped unlock also allows QR check-in, bulk marks, clear, walk-ins
+  and review notes inside that scope and nowhere else. The global switch
+  stays in the Attendance summary **⋮** menu and **Settings -> Attendance**
+  (turning it on shows a warning; turning it off asks to confirm).
+- **Members multi-select delete (5.0):** long-press a member card (or
+  Members **⋮** menu -> **Select members**) to tick several people, with
+  **All visible**, a **N selected - Delete** bar, a confirm dialog and an
+  **Undo** snackbar that restores them from Trash. Delete only; every moved
+  member goes to Trash with history kept.
 - **Merge 2.0 (5.0):** when two records look like the same person, pick each
   field from either record before merging; history moves to the kept record,
   phone numbers can be kept as a union, and every merge is recorded so it can
@@ -311,6 +387,17 @@ phones.
   first-timer or visitor** opens the quick guest form already set to this
   gathering. Camera permission is requested only when scanning is first used.
   The result banner is announced by TalkBack.
+- **Read-only past attendance:** a gathering dated before today shows a
+  **Read-only past attendance** banner and its rows are a plain read-only
+  list while the lock is on (the default; toggle in the summary **?** menu
+  or Settings -> Attendance): no tap-to-mark circle, a small check and
+  **Present** for present members, muted names, long-press for details.
+  **Unlock** offers **This gathering / This week / This month / All past
+  gatherings**; a scoped unlock re-locks when you leave Attendance or close
+  the app, and **Lock again** ends it at once. Removed and archived members
+  appear on past gatherings only, badged **Removed** / **Archived** and
+  view-only; long-press shows their history details and how to restore
+  them.
 - Search, and quick-add for first-timers and visitors. Other gatherings of
   the month are listed as a single scrolling row of chips.
 
@@ -352,10 +439,25 @@ phones.
   `JILN_Attendance_<Month>_<Year>_Week_<N>.docx`.
 - Only members with at least one attendance mark in the selected period are
   included. A weekly sheet includes every member marked present on that
-  Sunday, even members added to the app after that Sunday.
+  Sunday, even members added to the app after that Sunday. **Removed (Trash)
+  members** who attended in that period stay on the sheet, so a month
+  written before a delete keeps its rows; a removed member with no
+  attendance in the period is left off like any non-attendee.
+- **Sort rows** on the Export screen picks the order for preview, PDF/print
+  and DOCX alike (one sideways-scrolling row of chips): **Profile** (the
+  original **M → W → YA → KKB → KIDS → FT → VISIT**, then name), **Name
+  A–Z**, **Name Z–A**, **Age (oldest first)** and **Age (youngest first)**
+  (members without an age go last, then name), plus on monthly sheets **Most
+  attendance** and **Least attendance** (Sundays attended that month, ties
+  by name). A weekly sheet has one attendance column, so those two are
+  hidden there and the order falls back to Profile.
+- **"(removed)" label:** a removed member's name prints with a muted grey
+  `(removed)` right after it in the DOCX, the PDF/print output and the
+  preview, and the **Show the "(removed)" label** switch turns the mark off
+  so removed members read like everyone else. The Export screen also notes
+  how many removed members the sheet includes.
 - 24 members per page; additional members continue on page 2, 3, … with the
   logo and period line repeated and numbering continuing.
-- Sheet order: **M → W → YA → KKB → KIDS → FT → VISIT**, then alphabetical.
 - Wide NAME column (3.54 in), narrow PROFILE check boxes (0.55 in), and a
   centred "For the Month of:" or "For the Week of:" line. Preview, PDF/print
   and DOCX share one column layout so they can never drift apart.
@@ -376,6 +478,11 @@ phones.
   **Export PDF**, share, and print — saved to `Exports/` as
   `JILN_QR_ID_Cards_<date>.pdf`, `JILN_QR_ID_Cards_Compact_<date>.pdf` or
   `JILN_QR_Stickers_<date>.pdf`.
+- **Only working QR codes print:** a member whose stored token is missing,
+  expired or malformed gets no card (the app never invents a code it does
+  not know). The PDF and PNG previews say how many of the selected members
+  were skipped and name them, and the saved-file caption repeats the count,
+  so a short export never looks complete.
 - **Layouts** are full-width radio cards, each with a small shape icon, the
   name, and its size and cards per page:
   - **ID cards** — 3.5 × 2.25 in, **8 per page**: navy/gold band with the
@@ -477,19 +584,48 @@ phones.
 - **Accuracy rules**:
   - Counts and averages include only gatherings with attendance recorded
     ("Gatherings" and the average ignore a gathering nobody was marked at).
-  - Averages divide by Sundays with attendance recorded ("Sundays covered"
-    counts only Sundays with attendance); attendance rates use members active
-    on the relevant date. "Active" means created on or before that date *or*
+    **Walk-ins** follow the same rule: they are summed only from gatherings
+    that have attendance recorded, so the Walk-ins tile can never be above a
+    zero Total attendance.
+  - Attendance rates round the same way everywhere (half-up): Pulse, Member
+    360 and every report show the same whole percentage (2 of 3 is 67%
+    everywhere).
+  - The Overall Attendance Report lists its period buckets in date order
+    (by date, not by label), and the YEARLY range labels its rows as months.
+  - **Average per Sunday** divides by Sundays that actually have member
+    marks; Sundays with only guest marks are called out in a footnote
+    instead of diluting the average. The Trends **Avg / Sunday** uses the
+    same rule, so a guest-only month shows "—" and has no bar.
+  - The Data Quality Report keys each finding to the **person's record (or
+    the group)**, not to the name: two different people with the same name
+    stay two findings, **Entries needing review** counts people/groups, and
+    the **Findings** tile adds up to the **Found** column.
+  - The Birthday & Milestone Calendar's **In the next 7 days** counts from
+    today forward across every month, even when you open a past or future
+    month; leap-day birthdays (Feb 29) are aged correctly in non-leap years.
+  - Past-period reports that include removed members (and removed guests in
+    the totals) add a footnote with the counts, so the numbers explain
+    themselves, and the Overall Attendance Report adds a **Removed
+    members** note to "What the numbers mean".
+  - Averages divide by the days where at least one member was marked (a day
+    with only guest marks does not count); "Sundays covered" counts Sundays
+    with any attendance recorded; attendance rates use members active on the
+    relevant date. "Active" means created on or before that date *or*
     already having an attendance record then, so a restored member whose
     attendance predates their `createdAt` counts from their first attended
-    Sunday. A member archived before a date never counts for it.
+    Sunday. A member archived before a date never counts for it, and a
+    member removed (Trash) counts only for the days before they were
+    removed.
   - Monthly Summary: future Sundays show **Upcoming**, past unrecorded
     Sundays show **No record** — with no absences, rates or chart bars.
   - Follow-up: with fewer recorded Sundays than the threshold it shows
     **"Not enough records yet (1 of 3)"** using the real numbers and flags
     nobody.
-  - Trends: no chart bars for months with no attendance recorded; **Best**
+  - Trends: no chart bars for months where no member was marked; **Best**
     and **Lowest** show "—" until two months have records.
+  - The **Member Roster / Directory** lists active (and, when asked,
+    archived) people only — someone moved to Trash is left off the roster,
+    while past attendance totals keep the marks they had.
   - Dual checks: FT/VISIT figures count a member carrying that check as
     primary **or** secondary, while age-band breakdowns use the primary
     profile — so guest rows can overlap age rows (noted in the reports).
@@ -524,11 +660,13 @@ phones.
   & export** button — never repeated in the settings cards.
 - Export as **PDF** (built with Android's built-in renderer — what you see
   in preview is what prints), **CSV** (UTF-8 with BOM, opens cleanly in
-  Excel) or **XLSX** (a real Excel workbook: a Summary sheet plus one sheet
-  per table, written by a built-in OOXML writer with no extra library),
-  saved as `JILN_Report_*.pdf/csv/xlsx` in the same `Exports/` folder.
-  Reports can also be **shared** (system share sheet) or **printed**
-  directly from the preview.
+  Excel; the title line is written as one quoted cell, so a subtitle like
+  "Sunday, January 3, 2027" never splits across columns) or **XLSX** (a
+  real Excel workbook: a Summary sheet plus one sheet per table, written by
+  a built-in OOXML writer with no extra library), saved as
+  `JILN_Report_*.pdf/csv/xlsx` in the same `Exports/` folder. Reports can
+  also be **shared** (system share sheet) or **printed** directly from the
+  preview.
 - The setup is kept: pressing Back from a preview returns to the exact same
   setup (month, Sunday, options, format) on every report screen. The single
   **Preview & export** button stays pinned at the bottom without covering
@@ -566,8 +704,9 @@ phones.
  pressing Back from any preview (ID cards **Preview cards**,
   the sheet preview, a report preview, member detail, Settings pages) or
   switching bottom tabs returns to where the screen was scrolled and keeps
-  the Members search, profile filter and Guests/Archived toggles as you
-  left them. The Sheets section restores its full content immediately, so
+  the Members search, Everyone/Members/Guests scope, profile and quick
+  filters and the archived switch as you left them. The Sheets section
+  restores its full content immediately, so
   its scroll lands in the same place.
 
 ### Backup & restore
@@ -749,7 +888,7 @@ app/src/androidTest/   Compose UI + rendering checks on a device/emulator
 
 ## Tests
 
-`app/src/test` has **436 unit tests in 50 classes** covering Sunday/week
+`app/src/test` has **480 unit tests in 53 classes** covering Sunday/week
 mapping, age calculation, profile suggestions, profile derivation at every
 age-band boundary, QR token format/payload/uniqueness and restore-time token
 issuing, dual-check sheet ticking, QR selection/layout geometry and page
@@ -798,6 +937,18 @@ the report-preset gating rules (which reports show a preset card), the
 report share-card removal guard (no report screen calls the share-card
 dialog), the Pulse share-card layout plan, and a manifest check confirming
 only camera, biometrics and fingerprint are declared.
+
+The 5.0 history-safe suites add the **read-only past-attendance lock and its
+scoped unlocks** (`PastAttendanceTest`: gathering / week (Mon-Sun) / month /
+all boundaries, that a scoped unlock never reaches outside its range or into
+today, and the re-lock rules), **members CSV export and import**
+(`MemberCsvTest`: round trip, header matching, loose dates and gender,
+duplicate rules, the preview plan and profile handling), **member list
+scopes, filters and sorting** (`MemberListFiltersTest`), and the sheet
+extras (`AttendanceSheetTest`: all seven row orders, removed members kept on
+monthly and weekly sheets, the grey `(removed)` mark in the DOCX and the
+show/hide switch), plus report fixes for rounding, period ordering, walk-ins,
+the Data Quality findings total and the birthday window.
 
 The app has no on-device reminders or home-screen widget, so the manifest
 declares no notification or boot permissions.

@@ -1,8 +1,10 @@
 package ph.jiln.attendance.ui
 
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -77,10 +79,12 @@ import ph.jiln.attendance.data.Profile
  * whole card tappable; every list/card surface should use this instead of
  * hand-built clip/background/border chains.
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun JilnCard(
     modifier: Modifier = Modifier,
     onClick: (() -> Unit)? = null,
+    onLongClick: (() -> Unit)? = null,
     tonal: Boolean = false,
     padding: Dp = JilnTokens.CardPadding,
     verticalArrangement: Arrangement.Vertical = Arrangement.Top,
@@ -95,7 +99,13 @@ fun JilnCard(
         .clip(shape)
         .background(container)
         .border(1.dp, MaterialTheme.colorScheme.outlineVariant, shape)
-    if (onClick != null) surface = surface.clickable(onClick = onClick)
+    if (onClick != null && onLongClick != null) {
+        surface = surface.combinedClickable(onClick = onClick, onLongClick = onLongClick)
+    } else if (onClick != null) {
+        surface = surface.clickable(onClick = onClick)
+    } else if (onLongClick != null) {
+        surface = surface.combinedClickable(onClick = {}, onLongClick = onLongClick)
+    }
     surface = surface.padding(padding)
     Column(
         modifier = surface,

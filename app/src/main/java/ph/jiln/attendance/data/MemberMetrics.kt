@@ -3,6 +3,7 @@ package ph.jiln.attendance.data
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
+import kotlin.math.roundToInt
 
 /** One recorded gathering as a member saw it: present or absent. */
 data class MemberAttendanceMark(
@@ -143,7 +144,7 @@ object MemberMetrics {
         }
 
         val lastAttended = marks.lastOrNull { it.present }?.dateEpochDay
-        val rate = if (possible == 0) null else ((attended * 100.0) / possible).toInt()
+        val rate = if (possible == 0) null else ((attended * 100.0) / possible).roundToInt()
 
         return MemberAttendanceSummary(
             personUuid = person.uuid,
@@ -170,7 +171,7 @@ object MemberMetrics {
     fun windowRate(marks: List<MemberAttendanceMark>, window: Int): WindowRate {
         val expected = marks.takeLast(window)
         val attended = expected.count { it.present }
-        val rate = if (expected.isEmpty()) null else ((attended * 100.0) / expected.size).toInt()
+        val rate = if (expected.isEmpty()) null else ((attended * 100.0) / expected.size).roundToInt()
         return WindowRate(window = window, attended = attended, possible = expected.size, ratePercent = rate)
     }
 

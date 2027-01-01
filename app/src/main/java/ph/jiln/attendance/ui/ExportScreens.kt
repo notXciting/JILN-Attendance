@@ -38,8 +38,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
+
+
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -71,6 +71,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -117,6 +118,7 @@ import ph.jiln.attendance.export.QrCardLayout
 import ph.jiln.attendance.export.QrExportSpec
 import ph.jiln.attendance.export.SHEET_COLUMN_TWIPS
 import ph.jiln.attendance.export.SheetRow
+import ph.jiln.attendance.export.SheetSort
 import kotlinx.coroutines.launch
 import java.time.LocalDate
 import java.time.YearMonth
@@ -147,10 +149,14 @@ data class ExportSelection(
     val qrProfileFilter: Profile? = null,
     /** Explicitly chosen ID-card members; null means every active member. */
     val qrSelectedMemberUuids: Set<String>? = null,
-    val weeklyGatheringUuid: String? = null
+    val weeklyGatheringUuid: String? = null,
+    /** Row order for monthly and weekly sheets. */
+    val sheetSort: SheetSort = SheetSort.PROFILE,
+    /** Print the grey "(removed)" mark after removed members' names. */
+    val sheetShowRemovedLabel: Boolean = true
 )
 
-@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ExportScreen(
     viewModel: AppViewModel,
@@ -196,10 +202,21 @@ fun ExportScreen(
     }
     val selectedWeeklyGathering = selection.weeklyGatheringUuid
         ?.takeIf { id -> weeklyGatheringOptions.any { it.uuid == id } }
+    // A weekly sheet has one attendance column, so "Most/Least attendance" has
+    // no meaning there: switching to Weekly falls back to the profile order.
+    val weeklyAttendanceSorts = setOf(SheetSort.ATTENDANCE, SheetSort.ATTENDANCE_FEWEST)
+    val sheetSort = if (mode == ExportMode.MONTHLY) selection.sheetSort else
+        selection.sheetSort.takeIf { it !in weeklyAttendanceSorts } ?: SheetSort.PROFILE
     val period = if (mode == ExportMode.MONTHLY) {
-        ExportPeriod.Monthly(month, locationName)
+        ExportPeriod.Monthly(
+            month, locationName, sort = sheetSort,
+            showRemovedLabel = selection.sheetShowRemovedLabel
+        )
     } else {
-        ExportPeriod.Weekly(weekSunday, locationName, selectedWeeklyGathering)
+        ExportPeriod.Weekly(
+            weekSunday, locationName, selectedWeeklyGathering, sort = sheetSort,
+            showRemovedLabel = selection.sheetShowRemovedLabel
+        )
     }
     // Seeded from the last loaded rows so returning from Preview keeps the
     // scroll position while fresh rows load in the background.
@@ -220,6 +237,7 @@ fun ExportScreen(
 
     val pages = AttendanceSheetBuilder.pageCount(rows.size)
     val checkCount = rows.sumOf { it.attendedWeeks.size }
+    val removedCount = remember(rows) { rows.count { it.isRemoved } }
     val groupCounts = remember(rows) {
         Profile.entries.map { profile -> profile to rows.count { it.profile == profile } }
             .filter { it.second > 0 }
@@ -300,7 +318,13 @@ fun ExportScreen(
                 ExportMode.entries.forEachIndexed { index, option ->
                     SegmentedButton(
                         selected = option == mode,
-                        onClick = { onSelectionChange(selection.copy(mode = option)) },
+                        onClick = {
+                            val attendanceSorts = setOf(SheetSort.ATTENDANCE, SheetSort.ATTENDANCE_FEWEST)
+                            val nextSort = if (option == ExportMode.WEEKLY && selection.sheetSort in attendanceSorts) {
+                                SheetSort.PROFILE
+                            } else selection.sheetSort
+                            onSelectionChange(selection.copy(mode = option, sheetSort = nextSort))
+                        },
                         shape = SegmentedButtonDefaults.itemShape(index = index, count = ExportMode.entries.size),
                         colors = SegmentedButtonDefaults.colors(
                             activeContainerColor = MaterialTheme.colorScheme.primary,
@@ -361,6 +385,64 @@ fun ExportScreen(
                         }
                     }
                 }
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    SectionLabel("Sort rows")
+                    // One horizontal row that scrolls sideways, so the four
+                    // options never wrap onto a second line.
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        val attendanceSorts = setOf(SheetSort.ATTENDANCE, SheetSort.ATTENDANCE_FEWEST)
+                        val sortOptions = if (mode == ExportMode.MONTHLY) SheetSort.entries.toList()
+                        else SheetSort.entries.filter { it !in attendanceSorts }
+                        for (option in sortOptions) {
+                            SelectableChip(option.label, selected = sheetSort == option) {
+                                onSelectionChange(selection.copy(sheetSort = option))
+                            }
+                        }
+                    }
+                    Text(
+                        when (sheetSort) {
+                            SheetSort.PROFILE -> "M, W, YA, KKB, KIDS, FT, VISIT — then name."
+                            SheetSort.NAME -> "A to Z by name."
+                            SheetSort.NAME_DESC -> "Z to A by name."
+                            SheetSort.AGE -> "Oldest first; members without an age go last."
+                            SheetSort.AGE_YOUNGEST -> "Youngest first; members without an age go last."
+                            SheetSort.ATTENDANCE -> "Most ${weeklyDayName}s attended this month first, then name."
+                            SheetSort.ATTENDANCE_FEWEST -> "Fewest ${weeklyDayName}s attended this month first, then name."
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                "Show the \"(removed)\" label",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                if (selection.sheetShowRemovedLabel)
+                                    "Removed members are marked in grey after their name on the sheet."
+                                else
+                                    "Removed members are listed like everyone else, without a mark.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Switch(
+                            checked = selection.sheetShowRemovedLabel,
+                            onCheckedChange = { onSelectionChange(selection.copy(sheetShowRemovedLabel = it)) }
+                        )
+                    }
+                }
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     StatTile(
                         value = rows.size.toString(),
@@ -394,11 +476,20 @@ fun ExportScreen(
                     }
                 }
                 Text(
-                    if (mode == ExportMode.WEEKLY) "Lists members present on the selected $weeklyDayName."
-                    else "Lists members with at least one $weeklyDayName mark this month.",
+                    if (mode == ExportMode.WEEKLY)
+                        "Lists members present on the selected $weeklyDayName, including removed (Trash) members who were marked present and shown as \"(removed)\"."
+                    else
+                        "Lists members with at least one $weeklyDayName mark this month, including removed (Trash) members who attended and shown as \"(removed)\".",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
+                if (removedCount > 0) {
+                    Text(
+                        "Includes $removedCount removed ${if (removedCount == 1) "member" else "members"} kept from past attendance.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
             }
 
             if (!settings.hasFolder) {

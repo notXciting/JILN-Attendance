@@ -100,9 +100,7 @@ object ShareCardBuilder {
         )
     }
 
-    private fun oneDecimal(value: Double): String =
-        if (kotlin.math.abs(value - kotlin.math.round(value)) < 0.05) kotlin.math.round(value).toInt().toString()
-        else "%.1f".format(Locale.US, value)
+    private fun oneDecimal(value: Double): String = "%.1f".format(Locale.US, value)
 }
 
 /** What the renderer will draw below the tiles: chart height and name lines. */
@@ -275,8 +273,10 @@ object ShareCardRenderer {
             y += tileH + 40f
         }
 
-        // Bar chart, shrunk to leave room for opt-in names.
-        val bars = content.bars.filter { it.value.isFinite() && it.value > 0.0 }.takeLast(12)
+        // Bar chart, shrunk to leave room for opt-in names. A month with zero
+        // attendance keeps its slot (a zero-height bar) so the months stay in
+        // calendar order; only non-finite values are dropped.
+        val bars = content.bars.filter { it.value.isFinite() && it.value >= 0.0 }.takeLast(12)
         val highlights = content.highlights.take(ShareCardPlanner.MAX_HIGHLIGHTS)
         val plan = ShareCardPlanner.plan(
             top = y,
@@ -291,7 +291,7 @@ object ShareCardRenderer {
             val chartTop = y + ShareCardPlanner.CHART_TITLE_HEIGHT
             val chartH = plan.chartHeight
             val baseline = chartTop + chartH
-            val maxValue = bars.maxOf { it.value }
+            val maxValue = bars.maxOf { it.value }.let { if (it > 0.0) it else 1.0 }
             val slot = contentW / bars.size
             val barW = (slot * 0.56f).coerceAtLeast(14f)
             val valuePaint = text(24f, NAVY_TEXT, bold = true)
@@ -319,7 +319,8 @@ object ShareCardRenderer {
             }
             for (name in highlights.take(plan.highlightLines)) {
                 canvas.drawText("•", PAD, y + 30f, text(30f, GOLD, bold = true))
-                canvas.drawText(name.take(60), PAD + 30f, y + 30f, text(30f, BODY))
+                val namePaint = text(30f, BODY)
+                canvas.drawText(ellipsize(name, namePaint, contentW - 30f), PAD + 30f, y + 30f, namePaint)
                 y += ShareCardPlanner.HIGHLIGHT_LINE_HEIGHT
             }
         }
@@ -349,9 +350,7 @@ object ShareCardRenderer {
         canvas.drawText(ellipsize(left, leftPaint, leftRoom.coerceAtLeast(60f)), MARGIN, footerTop + 92f, leftPaint)
     }
 
-    private fun oneDecimal(value: Double): String =
-        if (kotlin.math.abs(value - kotlin.math.round(value)) < 0.05) kotlin.math.round(value).toInt().toString()
-        else "%.1f".format(Locale.US, value)
+    private fun oneDecimal(value: Double): String = "%.1f".format(Locale.US, value)
 
     private fun fill(color: Int): Paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         this.color = color

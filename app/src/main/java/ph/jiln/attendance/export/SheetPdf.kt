@@ -30,6 +30,8 @@ object SheetRenderer {
     private val ROW_PALE = 0xFFEEF2F8.toInt()
     private val INK = 0xFF1A1A1A.toInt()
     private val BLACK = 0xFF000000.toInt()
+    /** Grey for the muted "(removed)" mark after a removed member's name. */
+    private val MUTED = 0xFF808080.toInt()
     private val WHITE = 0xFFFFFFFF.toInt()
 
     /**
@@ -96,13 +98,24 @@ object SheetRenderer {
             width: Float,
             sizes: List<Float>,
             maxLines: Int,
-            color: Int
+            color: Int,
+            mutedSuffix: String? = null
         ) {
             val fitted = SheetTextFit.fit(text, width, cellHeight, sizes, maxLines, false, fitMeasure)
             val p = paint(fitted.size, false, color, Paint.Align.LEFT)
+            val mutedPaint = mutedSuffix?.let { paint(fitted.size, false, MUTED, Paint.Align.LEFT) }
             val startTop = cellTop + (cellHeight - fitted.height) / 2f
             fitted.lines.forEachIndexed { i, line ->
-                canvas.drawText(line, x, startTop + fitted.size * 0.86f + i * fitted.lineHeight, p)
+                val y = startTop + fitted.size * 0.86f + i * fitted.lineHeight
+                val markIndex = if (mutedPaint != null) line.indexOf(mutedSuffix!!) else -1
+                if (markIndex >= 0) {
+                    val prefix = line.substring(0, markIndex)
+                    val head = prefix.trimEnd()
+                    if (head.isNotEmpty()) canvas.drawText(head, x, y, p)
+                    canvas.drawText(mutedSuffix!!, x + p.measureText(prefix), y, mutedPaint!!)
+                } else {
+                    canvas.drawText(line, x, y, p)
+                }
             }
         }
 
@@ -236,14 +249,15 @@ object SheetRenderer {
             val row = rows.getOrNull(slot) ?: continue
             // Name: shrinks and wraps inside the NAME cell (never cut off).
             drawFittedLeft(
-                text = row.name,
+                text = sheetDisplayName(row, period.showRemovedLabel),
                 x = colX[1] + 5f,
                 cellTop = top,
                 cellHeight = dataRowH,
                 width = SHEET_COLUMN_TWIPS[1] / 20f - 10f,
                 sizes = listOf(11f, 10.5f, 10f, 9.5f, 9f, 8.5f, 8f, 7.5f, 7f, 6.5f),
                 maxLines = 2,
-                color = BLACK
+                color = BLACK,
+                mutedSuffix = if (row.isRemoved && period.showRemovedLabel) SHEET_REMOVED_MARK else null
             )
             if (isWeekly) {
                 drawTextCentered("✓", spanCenter(2, 6), baseline, 12f, true, NAVY)

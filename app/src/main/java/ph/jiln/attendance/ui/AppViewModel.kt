@@ -16,6 +16,7 @@ import ph.jiln.attendance.data.AppLockRules
 import ph.jiln.attendance.data.AppRepository
 import ph.jiln.attendance.data.AppSettings
 import ph.jiln.attendance.data.LockTimeout
+import ph.jiln.attendance.data.MemberCsv
 import ph.jiln.attendance.data.RecoveryCode
 import ph.jiln.attendance.data.BackupFrequency
 import ph.jiln.attendance.data.AttendanceRecord
@@ -433,6 +434,37 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     fun deleteMember(personUuid: String, onDone: (() -> Unit)? = null) =
         deletePerson(personUuid, onDone)
+
+    /**
+     * 5.0 multi-select delete: moves every UUID to the Trash as one action and
+     * reports which ones were moved, so the Undo snackbar can restore them.
+     */
+    fun deleteMembers(personUuids: List<String>, onDone: (List<String>) -> Unit = {}) {
+        viewModelScope.launch {
+            val moved = mutableListOf<String>()
+            for (uuid in personUuids.distinct()) {
+                val ok = runCatching { repository.deletePerson(uuid) }.isSuccess
+                if (ok) moved += uuid
+            }
+            showMessage(
+                if (moved.size == 1) "1 member moved to Trash."
+                else "${moved.size} members moved to Trash."
+            )
+            onDone(moved)
+        }
+    }
+
+    /** Restores members moved to the Trash by a multi-select delete (Undo). */
+    fun restoreMembers(personUuids: List<String>) {
+        viewModelScope.launch {
+            val restored = personUuids.count { uuid ->
+                runCatching { repository.restorePerson(uuid) }.getOrDefault(false)
+            }
+            showMessage(
+                if (restored == 1) "Member restored." else "$restored members restored."
+            )
+        }
+    }
 
     fun promoteGuest(personUuid: String) {
         viewModelScope.launch {
@@ -1029,6 +1061,73 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    // ---------- Members CSV (5.0) ----------
+
+    fun exportMembersCsv(includeRemoved: Boolean = true, onDone: ((String) -> Unit)? = null) {
+        viewModelScope.launch {
+            _busy.value = true
+            runCatching { withContext(Dispatchers.IO) { repository.exportMembersCsv(includeRemoved) } }
+                .onSuccess { fileName ->
+                    _busy.value = false
+                    showMessage("Members exported: $fileName")
+                    onDone?.invoke(fileName)
+                }
+                .onFailure { error ->
+                    _busy.value = false
+                    showMessage(error.message ?: "Members export failed.")
+                }
+        }
+    }
+
+    /** Reads the picked CSV and builds the import preview; callback runs on main. */
+    fun previewMembersImport(uri: Uri, onPlan: (MemberCsv.Plan) -> Unit) {
+        viewModelScope.launch {
+            _busy.value = true
+            val result = runCatching {
+                withContext(Dispatchers.IO) {
+                    val bytes = getApplication<Application>().contentResolver
+                        .openInputStream(uri)?.use { it.readBytes() }
+                        ?: throw IllegalStateException("Could not open the selected file.")
+                    if (bytes.size > 5 * 1024 * 1024) {
+                        throw IllegalStateException("That file is too big for a members list (over 5 MB).")
+                    }
+                    repository.planMembersImport(String(bytes, Charsets.UTF_8))
+                }
+            }
+            _busy.value = false
+            result
+                .onSuccess { onPlan(it) }
+                .onFailure { error ->
+                    onPlan(
+                        MemberCsv.Plan(
+                            rows = emptyList(),
+                            people = emptyList(),
+                            duplicateCount = 0,
+                            invalidCount = 0,
+                            fatal = error.message ?: "Could not read the file."
+                        )
+                    )
+                }
+        }
+    }
+
+    fun importMembers(people: List<Person>, onDone: (Int) -> Unit = {}) {
+        viewModelScope.launch {
+            _busy.value = true
+            runCatching { withContext(Dispatchers.IO) { repository.importMembers(people) } }
+                .onSuccess { count ->
+                    _busy.value = false
+                    showMessage(if (count == 1) "1 member imported." else "$count members imported.")
+                    onDone(count)
+                }
+                .onFailure { error ->
+                    _busy.value = false
+                    showMessage(error.message ?: "Members import failed.")
+                    onDone(0)
+                }
+        }
+    }
+
     /** Builds a temp report file for sharing; callback runs on main. */
     fun prepareReportShare(
         spec: ReportSpec,
@@ -1224,6 +1323,29 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch(Dispatchers.IO) {
             runCatching { repository.settingsRepository.setWeeklyServiceDay(day) }
         }
+    }
+
+    /** 5.0 read-only past attendance (on by default). */
+    fun setPastAttendanceLock(enabled: Boolean) {
+        // Turning the lock back on ends every temporary unlock straight away.
+        if (enabled) repository.clearPastAttendanceUnlocks()
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching { repository.settingsRepository.setPastAttendanceLock(enabled) }
+        }
+    }
+
+    /** 5.0 temporary unlocks from the Attendance Unlock sheet (in memory only). */
+    val attendanceUnlocks: StateFlow<List<ph.jiln.attendance.data.PastAttendance.ScopedUnlock>> =
+        repository.attendanceUnlocks
+
+    /** Unlocks past attendance for one scope until Attendance is left or the app closes. */
+    fun unlockPastAttendance(scope: ph.jiln.attendance.data.PastAttendance.UnlockScope, anchorEpochDay: Long) {
+        repository.unlockPastAttendance(scope, anchorEpochDay)
+    }
+
+    /** Ends every temporary unlock now ("Lock again"). */
+    fun clearPastAttendanceUnlocks() {
+        repository.clearPastAttendanceUnlocks()
     }
 
     private fun currentWeeklyServiceDay(): java.time.DayOfWeek =

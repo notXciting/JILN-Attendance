@@ -92,9 +92,9 @@ class ShareCardTest {
         assertEquals(data.headline, card.subtitle)
         assertEquals("Last 4 recorded services · ending Mar 22, 2026", card.period)
         assertEquals(listOf("Avg attendance", "Avg rate", "Active members"), card.kpis.map { it.label })
-        assertEquals("2", card.kpis[0].value)
-        // 3 active members: 100%, 66%, 33%, 66% -> average 66%.
-        assertEquals("66%", card.kpis[1].value)
+        assertEquals("2.0", card.kpis[0].value)
+        // 3 active members: 100%, 67%, 33%, 67% -> average 66.75 -> 67%.
+        assertEquals("67%", card.kpis[1].value)
         assertEquals("3", card.kpis[2].value)
         assertEquals("Average attendance by month", card.barsTitle)
         assertTrue(card.bars.isNotEmpty())

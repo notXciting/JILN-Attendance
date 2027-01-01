@@ -47,6 +47,7 @@ import java.time.ZoneId
 @Composable
 fun TrashScreen(viewModel: AppViewModel, onBack: () -> Unit) {
     val trashed by viewModel.trashedPeople.collectAsState()
+    val attendance by viewModel.attendance.collectAsState()
     var pendingRemove by remember { mutableStateOf<Person?>(null) }
     var showEmptyTrash by remember { mutableStateOf(false) }
 
@@ -150,9 +151,15 @@ fun TrashScreen(viewModel: AppViewModel, onBack: () -> Unit) {
     }
 
     pendingRemove?.let { person ->
+        val records = attendance.count { it.personUuid == person.uuid }
+        val recordsText = when (records) {
+            0 -> "They have no attendance records."
+            1 -> "This also deletes 1 attendance record."
+            else -> "This also deletes $records attendance records."
+        }
         ConfirmDialog(
             title = "Remove forever?",
-            message = "\"${person.name}\" and their attendance, QR codes and care records will be permanently deleted from this phone. This cannot be undone.",
+            message = "\"${person.name}\", their QR codes and care records will be permanently deleted from this phone. $recordsText This cannot be undone.",
             confirmLabel = "Remove forever",
             destructive = true,
             onConfirm = {
@@ -163,9 +170,10 @@ fun TrashScreen(viewModel: AppViewModel, onBack: () -> Unit) {
         )
     }
     if (showEmptyTrash) {
+        val trashRecords = attendance.count { record -> trashed.any { it.uuid == record.personUuid } }
         ConfirmDialog(
             title = "Empty trash?",
-            message = "All ${trashed.size} deleted member${if (trashed.size == 1) "" else "s"} and their attendance, QR codes and care records will be permanently deleted from this phone. This cannot be undone.",
+            message = "All ${trashed.size} deleted member${if (trashed.size == 1) "" else "s"} and their $trashRecords attendance record${if (trashRecords == 1) "" else "s"}, QR codes and care records will be permanently deleted from this phone. This cannot be undone.",
             confirmLabel = "Empty trash",
             destructive = true,
             onConfirm = {

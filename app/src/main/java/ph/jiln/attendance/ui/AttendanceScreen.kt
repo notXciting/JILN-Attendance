@@ -51,6 +51,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material.icons.filled.QrCodeScanner
@@ -68,6 +70,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -79,6 +82,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -89,6 +93,7 @@ import ph.jiln.attendance.data.AttendanceSession
 import ph.jiln.attendance.data.AttendanceStatus
 import ph.jiln.attendance.data.DateUtils
 import ph.jiln.attendance.data.Gathering
+import ph.jiln.attendance.data.PastAttendance
 import ph.jiln.attendance.data.Person
 import ph.jiln.attendance.data.Profile
 import ph.jiln.attendance.data.SyncIds
@@ -117,6 +122,7 @@ fun AttendanceScreen(
     onBack: (() -> Unit)? = null
 ) {
     val members by viewModel.members.collectAsState()
+    val trashed by viewModel.trashedPeople.collectAsState()
     val attendance by viewModel.attendance.collectAsState()
     val gatherings by viewModel.gatherings.collectAsState()
     val locations by viewModel.locations.collectAsState()
@@ -130,6 +136,9 @@ fun AttendanceScreen(
     val selectedGatheringUuid = selection.gatheringUuid
     var query by remember { mutableStateOf("") }
     var showClearConfirm by remember { mutableStateOf(false) }
+    var showLockPastWarn by remember { mutableStateOf(false) }
+    var showUnlockPastConfirm by remember { mutableStateOf(false) }
+    var showUnlockSheet by remember { mutableStateOf(false) }
     var summaryMenuOpen by remember { mutableStateOf(false) }
     var rowSheetPersonUuid by remember { mutableStateOf<String?>(null) }
     var reviewOpen by remember { mutableStateOf(false) }
@@ -185,6 +194,31 @@ fun AttendanceScreen(
     val selectedGathering = gatherings.firstOrNull { it.uuid == selectedGatheringUuid }
     val selectedDate: LocalDate? = selectedGathering?.let { DateUtils.fromEpochDay(it.dateEpochDay) }
         ?: selection.sunday
+    // 5.0 read-only past attendance: a gathering dated before today is locked
+    // while the phone's lock is on (default). Today stays editable.
+    val today = remember { LocalDate.now() }
+    val lockEnabled = settingsOrNull?.pastAttendanceLock ?: true
+    val gatheringEpochDay = selectedGathering?.dateEpochDay ?: selectedDate?.toEpochDay()
+    val gatheringPast = PastAttendance.isPast(gatheringEpochDay, today)
+    val scopedUnlocks by viewModel.attendanceUnlocks.collectAsState()
+    val pastLocked = PastAttendance.isLocked(lockEnabled, gatheringEpochDay, today, scopedUnlocks)
+    // The temporary unlock (gathering / week / month) covering the selected
+    // gathering, or null when the lock is off, the gathering is today/future,
+    // or it is still locked.
+    val activeUnlock = if (lockEnabled && gatheringPast) {
+        scopedUnlocks.firstOrNull { it.covers(gatheringEpochDay) }
+    } else null
+    // 5.0 scoped unlocks last only while this screen is open: leaving
+    // Attendance (or closing the app) re-locks every past gathering. A
+    // rotation is not leaving, so the unlock survives it.
+    val context = LocalContext.current
+    DisposableEffect(Unit) {
+        onDispose {
+            if (context.findActivity()?.isChangingConfigurations != true) {
+                viewModel.clearPastAttendanceUnlocks()
+            }
+        }
+    }
 
     // Make sure a canonical Sunday gathering actually exists before any
     // attendance mark is written (prevents a missing-gathering FK error).
@@ -199,6 +233,13 @@ fun AttendanceScreen(
         selectMode = false
         selectedIds = emptySet()
     }
+    // Locking a past gathering also leaves select mode, which only marks.
+    LaunchedEffect(pastLocked) {
+        if (pastLocked) {
+            selectMode = false
+            selectedIds = emptySet()
+        }
+    }
 
     val activeMembers = remember(members) {
         members.filter { !it.isArchived }
@@ -208,21 +249,38 @@ fun AttendanceScreen(
         val uuid = selectedGatheringUuid ?: return@remember emptyMap()
         attendance.filter { it.gatheringUuid == uuid }.associateBy { it.personUuid }
     }
+    // 5.0 history-safe roster: past gatherings keep removed (Trash) members who
+    // have a record there and archived members, badged and view-only; today's
+    // and future rosters are exactly as before.
+    val roster = remember(members, trashed, recordsByPerson, gatheringPast, pastLocked) {
+        PastAttendance.roster(
+            people = members,
+            trashed = trashed,
+            markedPersonUuids = recordsByPerson.keys,
+            past = gatheringPast,
+            locked = pastLocked
+        )
+    }
+    val rosterPeople = remember(roster) { roster.map { it.person } }
     val presentIds = remember(recordsByPerson) {
         recordsByPerson.values.filter { it.isPresent }.map { it.personUuid }.toSet()
     }
     // Headcount and progress are members only; guests are shown separately.
-    val peopleById = remember(activeMembers) { activeMembers.associateBy { it.uuid } }
+    // Past gatherings count the whole roster, so deleting a member never
+    // changes numbers that were already reported.
+    val countPeople = if (gatheringPast) rosterPeople else activeMembers
+    val peopleById = remember(countPeople) { countPeople.associateBy { it.uuid } }
     val memberPresentCount = presentIds.count { peopleById[it]?.isGuest == false }
     val guestPresentCount = presentIds.count { peopleById[it]?.isGuest == true }
-    val memberActiveCount = activeMembers.count { !it.isGuest }
-    val filtered = remember(activeMembers, query) {
-        if (query.isBlank()) activeMembers
-        else activeMembers.filter { it.name.contains(query.trim(), ignoreCase = true) }
+    val memberActiveCount = countPeople.count { !it.isGuest }
+    val filteredEntries = remember(roster, query) {
+        if (query.isBlank()) roster
+        else roster.filter { it.person.name.contains(query.trim(), ignoreCase = true) }
     }
-    val grouped = remember(filtered) {
+    val filtered = remember(filteredEntries) { filteredEntries.map { it.person } }
+    val grouped = remember(filteredEntries) {
         Profile.entries.mapNotNull { profile ->
-            val group = filtered.filter { it.profileEnum == profile }
+            val group = filteredEntries.filter { it.person.profileEnum == profile }
             if (group.isEmpty()) null else profile to group
         }
     }
@@ -255,7 +313,8 @@ fun AttendanceScreen(
                     Column(Modifier.weight(1f)) {
                         Text("Attendance", style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.onSurface)
                         Text(
-                            "Tap a member to mark them present.",
+                            if (pastLocked) "Past gathering — read-only. Unlock to edit."
+                            else "Tap a member to mark them present.",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -402,7 +461,7 @@ fun AttendanceScreen(
                         parts.joinToString(" · ")
                     } ?: selectedDate?.let { DateUtils.formatDisplay(it) } ?: "Gathering"
                     val hasMarks = recordsByPerson.values.any { it.deletedAt == null }
-                    val canMarkAll = activeMembers.any { !it.isGuest }
+                    val canMarkAll = activeMembers.any { !it.isGuest } && !pastLocked
                     JilnCard {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Column(Modifier.weight(1f)) {
@@ -445,8 +504,10 @@ fun AttendanceScreen(
                                             }
                                         }
                                     )
-                                    val visibleMemberIds = AttendanceBulk.memberIdsForMarkAll(filtered)
-                                    if (query.isNotBlank() && visibleMemberIds.isNotEmpty()) {
+                                    val visibleMemberIds = AttendanceBulk.memberIdsForMarkAll(
+                                        filteredEntries.filter { it.editable }.map { it.person }
+                                    )
+                                    if (!pastLocked && query.isNotBlank() && visibleMemberIds.isNotEmpty()) {
                                         DropdownMenuItem(
                                             text = { Text("Mark visible present (${visibleMemberIds.size})") },
                                             onClick = {
@@ -463,6 +524,7 @@ fun AttendanceScreen(
                                     }
                                     DropdownMenuItem(
                                         text = { Text(if (selectMode) "Leave select mode" else "Select members") },
+                                        enabled = !pastLocked,
                                         onClick = {
                                             summaryMenuOpen = false
                                             selectMode = !selectMode
@@ -480,16 +542,81 @@ fun AttendanceScreen(
                                         text = {
                                             Text(
                                                 "Clear attendance",
-                                                color = if (hasMarks) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
+                                                color = if (hasMarks && !pastLocked) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
                                             )
                                         },
-                                        enabled = hasMarks,
+                                        enabled = hasMarks && !pastLocked,
                                         onClick = {
                                             summaryMenuOpen = false
                                             showClearConfirm = true
                                         }
                                     )
+                                    if (lockEnabled && scopedUnlocks.isNotEmpty()) {
+                                        DropdownMenuItem(
+                                            text = { Text("Lock past attendance again") },
+                                            leadingIcon = { Icon(Icons.Filled.Lock, contentDescription = null) },
+                                            onClick = {
+                                                summaryMenuOpen = false
+                                                viewModel.clearPastAttendanceUnlocks()
+                                            }
+                                        )
+                                    } else if (lockEnabled) {
+                                        DropdownMenuItem(
+                                            text = { Text("Unlock past attendance…") },
+                                            leadingIcon = { Icon(Icons.Filled.LockOpen, contentDescription = null) },
+                                            onClick = {
+                                                summaryMenuOpen = false
+                                                showUnlockSheet = true
+                                            }
+                                        )
+                                    } else {
+                                        DropdownMenuItem(
+                                            text = { Text("Lock past attendance") },
+                                            leadingIcon = { Icon(Icons.Filled.Lock, contentDescription = null) },
+                                            onClick = {
+                                                summaryMenuOpen = false
+                                                showLockPastWarn = true
+                                            }
+                                        )
+                                    }
                                 }
+                            }
+                        }
+                        if (pastLocked || activeUnlock != null) {
+                            Spacer(Modifier.height(8.dp))
+                            val bannerColor = if (pastLocked) MaterialTheme.colorScheme.surfaceVariant
+                                else MaterialTheme.colorScheme.secondaryContainer
+                            val bannerTint = if (pastLocked) MaterialTheme.colorScheme.onSurfaceVariant
+                                else MaterialTheme.colorScheme.onSecondaryContainer
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(bannerColor)
+                                    .padding(start = 10.dp, end = 4.dp, top = 2.dp, bottom = 2.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    if (pastLocked) Icons.Filled.Lock else Icons.Filled.LockOpen,
+                                    contentDescription = null,
+                                    tint = bannerTint,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(Modifier.width(8.dp))
+                                Text(
+                                    if (pastLocked) "Read-only — past attendance locked"
+                                    else "Unlocked: ${unlockScopeTitle(activeUnlock?.scope)} — locks again when you leave Attendance",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = bannerTint,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                TextButton(
+                                    onClick = {
+                                        if (pastLocked) showUnlockSheet = true
+                                        else viewModel.clearPastAttendanceUnlocks()
+                                    },
+                                    modifier = Modifier.heightIn(min = JilnTokens.Size.touchTarget)
+                                ) { Text(if (pastLocked) "Unlock" else "Lock again") }
                             }
                         }
                         Spacer(Modifier.height(4.dp))
@@ -547,7 +674,7 @@ fun AttendanceScreen(
                 )
             }
 
-            if (selectedGatheringUuid != null) {
+            if (selectedGatheringUuid != null && !pastLocked) {
                 item(key = "quick-add") {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         AssistChip(
@@ -586,7 +713,7 @@ fun AttendanceScreen(
                 }
             }
 
-            if (selectMode && selectedGatheringUuid != null) {
+            if (selectMode && selectedGatheringUuid != null && !pastLocked) {
                 item(key = "select-bar") {
                     val barGathering = selectedGatheringUuid
                     val pairs = if (barGathering == null) emptyList() else selectedIds.map { it to barGathering }
@@ -602,7 +729,10 @@ fun AttendanceScreen(
                                 modifier = Modifier.weight(1f)
                             )
                             TextButton(
-                                onClick = { selectedIds = filtered.map { it.uuid }.toSet() },
+                                onClick = {
+                                    selectedIds = filteredEntries.filter { it.editable }
+                                        .map { it.person.uuid }.toSet()
+                                },
                                 modifier = Modifier.heightIn(min = JilnTokens.Size.touchTarget)
                             ) { Text("All visible") }
                             TextButton(
@@ -638,7 +768,7 @@ fun AttendanceScreen(
                 }
             }
 
-            if (activeMembers.isEmpty()) {
+            if (roster.isEmpty()) {
                 item(key = "empty-members") {
                     EmptyState(
                         title = "No active members yet",
@@ -666,7 +796,7 @@ fun AttendanceScreen(
                                 modifier = Modifier.weight(1f, fill = false)
                             )
                             Spacer(Modifier.width(8.dp))
-                            val groupPresent = group.count { it.uuid in presentIds }
+                            val groupPresent = group.count { it.person.uuid in presentIds }
                             Text(
                                 "$groupPresent/${group.size}",
                                 style = MaterialTheme.typography.bodySmall.tabular(),
@@ -674,7 +804,8 @@ fun AttendanceScreen(
                             )
                         }
                     }
-                    items(group, key = { it.uuid }) { member ->
+                    items(group, key = { it.person.uuid }) { entry ->
+                        val member = entry.person
                         val record = recordsByPerson[member.uuid]
                         val isPresent = record?.isPresent == true
                         val detailLabel = record?.takeIf { isPresent }?.let { r ->
@@ -690,13 +821,15 @@ fun AttendanceScreen(
                             member = member,
                             isPresent = isPresent,
                             detailLabel = detailLabel,
+                            badge = entry.badge,
+                            editable = entry.editable,
                             selectMode = selectMode,
                             selected = member.uuid in selectedIds,
-                            today = LocalDate.now(),
+                            today = today,
                             modifier = Modifier.animateItem(),
                             onTogglePresent = {
                                 val g = selectedGatheringUuid
-                                if (g != null) {
+                                if (g != null && entry.editable) {
                                     haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                     viewModel.setAttendance(member.uuid, g, !isPresent)
                                     scope.launch {
@@ -714,8 +847,10 @@ fun AttendanceScreen(
                             },
                             onLongPress = { rowSheetPersonUuid = member.uuid },
                             onToggleSelect = {
-                                selectedIds = if (member.uuid in selectedIds) selectedIds - member.uuid
-                                else selectedIds + member.uuid
+                                if (entry.editable) {
+                                    selectedIds = if (member.uuid in selectedIds) selectedIds - member.uuid
+                                    else selectedIds + member.uuid
+                                }
                             }
                         )
                     }
@@ -778,33 +913,91 @@ fun AttendanceScreen(
             onDismiss = { showClearConfirm = false }
         )
     }
+    if (showLockPastWarn) {
+        ConfirmDialog(
+            title = "Lock past attendance?",
+            message = "Gatherings dated before today become read-only: attendance, notes, walk-ins and QR check-in can't be changed on past dates. Today's gathering stays editable. You can turn the lock off any time, with a confirmation.",
+            confirmLabel = "Lock it",
+            destructive = false,
+            onConfirm = {
+                showLockPastWarn = false
+                viewModel.setPastAttendanceLock(true)
+            },
+            onDismiss = { showLockPastWarn = false }
+        )
+    }
+    if (showUnlockPastConfirm) {
+        ConfirmDialog(
+            title = "Unlock all past gatherings?",
+            message = "This turns the past-attendance lock off, so every past gathering can be edited again — in Attendance, QR check-in and the review sheet — until you turn the lock back on in ⋮ or Settings. Removed and archived members stay view-only; restore them from Trash to edit.",
+            confirmLabel = "Unlock all",
+            destructive = true,
+            onConfirm = {
+                showUnlockPastConfirm = false
+                viewModel.setPastAttendanceLock(false)
+            },
+            onDismiss = { showUnlockPastConfirm = false }
+        )
+    }
+    // 5.0 Unlock sheet: unscoped or this gathering / week / month. A scoped
+    // unlock re-locks by itself when Attendance closes; "All past gatherings"
+    // asks for confirmation and turns the device lock off until re-locked.
+    val unlockAnchor = selectedDate
+    if (showUnlockSheet && unlockAnchor != null) {
+        PastUnlockSheet(
+            anchorDate = unlockAnchor,
+            onSelectScope = { scope ->
+                showUnlockSheet = false
+                viewModel.unlockPastAttendance(scope, unlockAnchor.toEpochDay())
+            },
+            onAllPast = {
+                showUnlockSheet = false
+                showUnlockPastConfirm = true
+            },
+            onDismiss = { showUnlockSheet = false }
+        )
+    }
 
-    // Row quick sheet: long-press a member (Present / Not marked / Note).
-    val rowSheetPerson = rowSheetPersonUuid?.let { id -> activeMembers.firstOrNull { it.uuid == id } }
-    if (rowSheetPerson != null && selectedGatheringUuid != null) {
+    // Row sheet: long-press a member. Editable rows offer Present / Not
+    // marked / Note; removed, archived and locked past rows show details only.
+    val rowSheetEntry = rowSheetPersonUuid?.let { id -> roster.firstOrNull { it.person.uuid == id } }
+    if (rowSheetEntry != null && selectedGatheringUuid != null) {
         val g = selectedGatheringUuid
-        val record = recordsByPerson[rowSheetPerson.uuid]
+        val member = rowSheetEntry.person
+        val record = recordsByPerson[member.uuid]
         AttendanceRowSheet(
-            personName = rowSheetPerson.name,
+            personName = member.name,
             currentStatus = if (record?.isPresent == true) AttendanceStatus.PRESENT else null,
             currentNote = record?.note,
             checkedInAt = record?.checkedInAt,
             methodLabel = record?.takeIf { it.isPresent }?.methodEnum?.label,
             onSelect = { status, note ->
                 haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                viewModel.markAttendance(rowSheetPerson.uuid, g, status, note)
+                viewModel.markAttendance(member.uuid, g, status, note)
                 rowSheetPersonUuid = null
                 scope.launch {
                     snackbarHostState.currentSnackbarData?.dismiss()
                     val result = snackbarHostState.showSnackbar(
-                        message = "${rowSheetPerson.name}: ${AttendanceSession.actionLabel(status).lowercase()}",
+                        message = "${member.name}: ${AttendanceSession.actionLabel(status).lowercase()}",
                         actionLabel = "Undo",
                         duration = SnackbarDuration.Short
                     )
                     if (result == SnackbarResult.ActionPerformed) viewModel.undoAttendance()
                 }
             },
-            onDismiss = { rowSheetPersonUuid = null }
+            onDismiss = { rowSheetPersonUuid = null },
+            readOnly = rowSheetEntry.viewOnly,
+            readOnlyReason = when (rowSheetEntry.access) {
+                PastAttendance.Access.REMOVED -> "Removed member — restore them from Trash to edit attendance."
+                PastAttendance.Access.ARCHIVED -> "Archived member — restore them to the directory to edit attendance."
+                PastAttendance.Access.LOCKED -> "Past attendance is locked. Turn the lock off in ⋮ or Settings to edit."
+                PastAttendance.Access.EDITABLE -> null
+            },
+            readOnlyStatusLabel = when {
+                record?.isPresent == true -> "Present"
+                record != null -> "Absent"
+                else -> "Not marked"
+            }
         )
     }
 
@@ -812,13 +1005,13 @@ fun AttendanceScreen(
     if (reviewOpen && selectedGatheringUuid != null) {
         val g = selectedGatheringUuid
         val walkIns = selectedGathering?.walkInCount ?: 0
-        val summary = AttendanceSession.summarize(activeMembers, attendance, g, walkIns)
+        val summary = AttendanceSession.summarize(countPeople, attendance, g, walkIns)
         val marks = attendance.filter {
             it.gatheringUuid == g && it.deletedAt == null && peopleById.containsKey(it.personUuid)
         }
         val presentNames = marks.filter { it.statusEnum == AttendanceStatus.PRESENT }
             .mapNotNull { peopleById[it.personUuid]?.name }.sorted()
-        val absentNames = activeMembers
+        val absentNames = countPeople
             .filter { !it.isGuest && it.uuid !in presentIds }
             .map { it.name }.sorted()
         val timeLabel = selectedGathering?.let { formatGatheringTime(it.timeMinutes) }
@@ -830,6 +1023,7 @@ fun AttendanceScreen(
             presentNames = presentNames,
             absentNames = absentNames,
             notes = selectedGathering?.notes ?: "",
+            readOnly = pastLocked,
             onWalkInChange = { viewModel.setWalkInCount(g, it) },
             onSaveNotes = { viewModel.setGatheringNotes(g, it) },
             onBackupNow = { viewModel.backupNow() },
@@ -845,6 +1039,8 @@ private fun AttendanceGatheringRow(
     member: Person,
     isPresent: Boolean,
     detailLabel: String?,
+    badge: String?,
+    editable: Boolean,
     selectMode: Boolean,
     selected: Boolean,
     today: LocalDate,
@@ -857,8 +1053,8 @@ private fun AttendanceGatheringRow(
     val shape = RoundedCornerShape(JilnTokens.Radius.card)
     val animatedContainer by animateColorAsState(
         targetValue = when {
-            selected -> MaterialTheme.colorScheme.secondaryContainer
-            isPresent -> MaterialTheme.colorScheme.primaryContainer
+            selected && editable -> MaterialTheme.colorScheme.secondaryContainer
+            isPresent && editable -> MaterialTheme.colorScheme.primaryContainer
             else -> MaterialTheme.colorScheme.surface
         },
         label = "presentContainer"
@@ -876,21 +1072,29 @@ private fun AttendanceGatheringRow(
             .border(
                 1.dp,
                 when {
-                    selected -> MaterialTheme.colorScheme.primary
-                    isPresent -> MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)
+                    selected && editable -> MaterialTheme.colorScheme.primary
+                    isPresent && editable -> MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)
                     else -> MaterialTheme.colorScheme.outlineVariant
                 },
                 shape
             )
             .combinedClickable(
-                onClick = { if (selectMode) onToggleSelect() else onTogglePresent() },
-                onLongClick = { if (selectMode) onToggleSelect() else onLongPress() },
-                role = Role.Checkbox,
-                onClickLabel = if (selectMode) {
-                    if (selected) "Deselect ${member.name}" else "Select ${member.name}"
-                } else if (isPresent) "Mark ${member.name} not present"
-                else "Mark ${member.name} present",
-                onLongClickLabel = if (selectMode) null else "More options for ${member.name}"
+                onClick = {
+                    if (editable) {
+                        if (selectMode) onToggleSelect() else onTogglePresent()
+                    }
+                },
+                onLongClick = {
+                    if (selectMode && editable) onToggleSelect() else onLongPress()
+                },
+                role = if (editable) Role.Checkbox else null,
+                onClickLabel = when {
+                    !editable -> null
+                    selectMode -> if (selected) "Deselect ${member.name}" else "Select ${member.name}"
+                    isPresent -> "Mark ${member.name} not present"
+                    else -> "Mark ${member.name} present"
+                },
+                onLongClickLabel = if (selectMode && editable) null else "Details for ${member.name}"
             )
             .padding(12.dp),
         verticalAlignment = Alignment.CenterVertically
@@ -902,7 +1106,8 @@ private fun AttendanceGatheringRow(
                 Text(
                     member.name,
                     style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.onSurface,
+                    color = if (editable) MaterialTheme.colorScheme.onSurface
+                        else MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.weight(1f, fill = false)
                 )
                 if (member.isGuest) {
@@ -921,6 +1126,23 @@ private fun AttendanceGatheringRow(
                         )
                     }
                 }
+                if (badge != null) {
+                    Spacer(Modifier.width(6.dp))
+                    Box(
+                        Modifier
+                            .clip(RoundedCornerShape(JilnTokens.PillPercent))
+                            .background(MaterialTheme.colorScheme.surfaceVariant)
+                            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(JilnTokens.PillPercent))
+                            .padding(horizontal = 8.dp, vertical = 2.dp)
+                    ) {
+                        Text(
+                            badge,
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
             }
             val subtitle = listOfNotNull(
                 age?.let { "Age $it" },
@@ -933,47 +1155,83 @@ private fun AttendanceGatheringRow(
                     style = MaterialTheme.typography.bodyMedium,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    color = if (isPresent) MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f) else MaterialTheme.colorScheme.onSurfaceVariant
+                    color = when {
+                        !editable -> MaterialTheme.colorScheme.onSurfaceVariant
+                        isPresent -> MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f)
+                        else -> MaterialTheme.colorScheme.onSurfaceVariant
+                    }
                 )
             }
         }
         Spacer(Modifier.width(8.dp))
-        if (selectMode) {
-            Checkbox(checked = selected, onCheckedChange = null)
-        } else {
-            Box(
-                modifier = Modifier
-                    .size(40.dp)
-                    .graphicsLayer {
-                        scaleX = checkScale
-                        scaleY = checkScale
-                    }
-                    .clip(CircleShape)
-                    .background(
-                        when {
-                            isPresent -> MaterialTheme.colorScheme.primary
-                            else -> MaterialTheme.colorScheme.surfaceVariant
+        when {
+            selectMode && editable -> {
+                Checkbox(checked = selected, onCheckedChange = null)
+            }
+            editable -> {
+                Box(
+                    modifier = Modifier
+                        .size(40.dp)
+                        .graphicsLayer {
+                            scaleX = checkScale
+                            scaleY = checkScale
                         }
-                    )
-                    .border(
-                        2.dp,
-                        when {
-                            isPresent -> MaterialTheme.colorScheme.primary
-                            else -> MaterialTheme.colorScheme.outline
-                        },
-                        CircleShape
-                    ),
-                contentAlignment = Alignment.Center
-            ) {
-                if (isPresent) {
+                        .clip(CircleShape)
+                        .background(
+                            when {
+                                isPresent -> MaterialTheme.colorScheme.primary
+                                else -> MaterialTheme.colorScheme.surfaceVariant
+                            }
+                        )
+                        .border(
+                            2.dp,
+                            when {
+                                isPresent -> MaterialTheme.colorScheme.primary
+                                else -> MaterialTheme.colorScheme.outline
+                            },
+                            CircleShape
+                        ),
+                    contentAlignment = Alignment.Center
+                ) {
+                    if (isPresent) {
+                        Icon(
+                            Icons.Filled.Check,
+                            contentDescription = "Present",
+                            tint = MaterialTheme.colorScheme.onPrimary,
+                            modifier = Modifier.size(22.dp)
+                        )
+                    }
+                }
+            }
+            // 5.0 view-only rows (locked past gathering, archived, removed) read
+            // as a plain list: no tap-to-mark circle, just a small check and
+            // "Present" when they attended. Long-press still opens details.
+            isPresent -> {
+                Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(
                         Icons.Filled.Check,
-                        contentDescription = "Present",
-                        tint = MaterialTheme.colorScheme.onPrimary,
-                        modifier = Modifier.size(22.dp)
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(Modifier.width(4.dp))
+                    Text(
+                        "Present",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.primary
                     )
                 }
             }
         }
     }
 }
+
+/** "This gathering" / "This week" / "This month" for the unlock banner. */
+private fun unlockScopeTitle(scope: PastAttendance.UnlockScope?): String = when (scope) {
+    PastAttendance.UnlockScope.WEEK -> "This week"
+    PastAttendance.UnlockScope.MONTH -> "This month"
+    PastAttendance.UnlockScope.ALL -> "All past gatherings"
+    else -> "This gathering"
+}
+

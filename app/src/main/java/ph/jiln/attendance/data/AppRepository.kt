@@ -12,6 +12,9 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
@@ -47,6 +50,9 @@ enum class QrScanStatus {
 
     /** Token belongs to an archived person; not marked. */
     INACTIVE,
+
+    /** The gathering is dated before today and past attendance is locked; not marked. */
+    LOCKED,
 
     /** Token has passed its expiry time; not marked. */
     EXPIRED,
@@ -110,6 +116,25 @@ class AppRepository(private val context: Context) {
 
     val settingsRepository = SettingsRepository(context)
     val backupManager = BackupManager(context)
+
+    /**
+     * 5.0 temporary past-attendance unlocks granted from the Attendance Unlock
+     * sheet (this gathering / this week / this month). In memory only: leaving
+     * the Attendance screen or closing the app re-locks every past gathering.
+     */
+    private val _attendanceUnlocks = MutableStateFlow<List<PastAttendance.ScopedUnlock>>(emptyList())
+    val attendanceUnlocks: StateFlow<List<PastAttendance.ScopedUnlock>> = _attendanceUnlocks.asStateFlow()
+
+    /** Grants a temporary unlock for [scope] anchored at [anchorEpochDay]. */
+    fun unlockPastAttendance(scope: PastAttendance.UnlockScope, anchorEpochDay: Long) {
+        val unlock = PastAttendance.ScopedUnlock(scope, anchorEpochDay)
+        _attendanceUnlocks.value = _attendanceUnlocks.value.filterNot { it == unlock } + unlock
+    }
+
+    /** Re-locks every temporary unlock (leaving Attendance, or Lock again). */
+    fun clearPastAttendanceUnlocks() {
+        _attendanceUnlocks.value = emptyList()
+    }
 
     private val dirty = AtomicBoolean(false)
     private var backupJob: Job? = null
@@ -632,6 +657,35 @@ class AppRepository(private val context: Context) {
 
     // ---------- Attendance (Phase 1: canonical Main Sunday gathering) ----------
 
+    /**
+     * 5.0 read-only past attendance: a gathering dated before today is closed
+     * while the phone's lock is on (default). Today's gathering stays
+     * editable and locks by itself once its day has passed. Every attendance
+     * write asks this, so the rule holds even when the UI is bypassed.
+     */
+    private suspend fun isAttendanceLocked(gathering: Gathering?): Boolean {
+        if (gathering == null) return false
+        val lockEnabled = settingsRepository.settings.first().pastAttendanceLock
+        return PastAttendance.isLocked(
+            lockEnabled,
+            gathering.dateEpochDay,
+            LocalDate.now(),
+            _attendanceUnlocks.value
+        )
+    }
+
+    /** Drops person/gathering pairs that fall on a locked past gathering. */
+    private suspend fun withoutLockedGatherings(pairs: List<Pair<String, String>>): List<Pair<String, String>> {
+        if (pairs.isEmpty()) return pairs
+        val locked = mutableMapOf<String, Boolean>()
+        for ((_, gatheringUuid) in pairs) {
+            if (!locked.containsKey(gatheringUuid)) {
+                locked[gatheringUuid] = isAttendanceLocked(database.gatheringDao().getByUuid(gatheringUuid))
+            }
+        }
+        return pairs.filter { (_, gatheringUuid) -> locked[gatheringUuid] != true }
+    }
+
     suspend fun setPresent(personUuid: String, dateEpochDay: Long, present: Boolean) {
         val gathering = mainSundayGathering(dateEpochDay)
         setAttendanceInGathering(personUuid, gathering.uuid, present)
@@ -663,8 +717,27 @@ class AppRepository(private val context: Context) {
         checkedInAt: Long? =
             if (status == AttendanceStatus.PRESENT) System.currentTimeMillis() else null
     ) {
-        // Never write attendance for a gathering row that does not exist yet.
-        if (database.gatheringDao().getByUuid(gatheringUuid) == null) return
+        // Never write attendance for a gathering row that does not exist yet,
+        // and never change a locked past gathering (5.0).
+        if (isAttendanceLocked(database.gatheringDao().getByUuid(gatheringUuid) ?: return)) return
+        writeAttendanceStatus(personUuid, gatheringUuid, status, note, method, checkedInAt)
+    }
+
+    /**
+     * Writes an attendance row without asking the past-attendance lock. Only
+     * the demo seeder uses this: sample attendance for past Sundays is
+     * generated data, not an edit of history, and the lock would otherwise
+     * drop every demo mark and leave the demo with empty attendance.
+     */
+    private suspend fun writeAttendanceStatus(
+        personUuid: String,
+        gatheringUuid: String,
+        status: AttendanceStatus,
+        note: String? = null,
+        method: AttendanceMethod = AttendanceMethod.MANUAL,
+        checkedInAt: Long? =
+            if (status == AttendanceStatus.PRESENT) System.currentTimeMillis() else null
+    ) {
         val now = System.currentTimeMillis()
         val device = deviceId()
         val uuid = SyncIds.attendanceUuid(personUuid, gatheringUuid)
@@ -692,6 +765,7 @@ class AppRepository(private val context: Context) {
 
     /** Back to "not marked": tombstones the row while keeping its history. */
     suspend fun unmarkAttendance(personUuid: String, gatheringUuid: String) {
+        if (isAttendanceLocked(database.gatheringDao().getByUuid(gatheringUuid))) return
         val existing = database.attendanceDao().getByPersonAndGathering(personUuid, gatheringUuid) ?: return
         if (existing.deletedAt != null) return
         val now = System.currentTimeMillis()
@@ -719,7 +793,7 @@ class AppRepository(private val context: Context) {
         method: AttendanceMethod = AttendanceMethod.BULK,
         note: String? = null
     ) {
-        val distinct = pairs.distinct()
+        val distinct = withoutLockedGatherings(pairs.distinct())
         if (distinct.isEmpty()) return
         val now = System.currentTimeMillis()
         val device = deviceId()
@@ -764,7 +838,7 @@ class AppRepository(private val context: Context) {
 
     /** Tombstones many rows in one transaction (Select mode "Unmark"). */
     suspend fun unmarkAttendanceBulk(pairs: List<Pair<String, String>>) {
-        val distinct = pairs.distinct()
+        val distinct = withoutLockedGatherings(pairs.distinct())
         if (distinct.isEmpty()) return
         val now = System.currentTimeMillis()
         val device = deviceId()
@@ -790,6 +864,7 @@ class AppRepository(private val context: Context) {
     /** Stores the free-form notes on a gathering (shown in Review & finish). */
     suspend fun setGatheringNotes(gatheringUuid: String, notes: String) {
         val existing = database.gatheringDao().getByUuid(gatheringUuid) ?: return
+        if (isAttendanceLocked(existing)) return
         val clean = notes.trim()
         if (existing.notes == clean) return
         val now = System.currentTimeMillis()
@@ -809,6 +884,7 @@ class AppRepository(private val context: Context) {
     /** Stores the anonymous walk-in headcount for a gathering. */
     suspend fun setWalkInCount(gatheringUuid: String, count: Int) {
         val existing = database.gatheringDao().getByUuid(gatheringUuid) ?: return
+        if (isAttendanceLocked(existing)) return
         val safe = count.coerceAtLeast(0)
         if (existing.walkInCount == safe) return
         val now = System.currentTimeMillis()
@@ -852,10 +928,13 @@ class AppRepository(private val context: Context) {
      */
     suspend fun restoreAttendance(snapshots: List<AttendanceSnapshot>) {
         if (snapshots.isEmpty()) return
+        val allowed = withoutLockedGatherings(snapshots.map { it.personUuid to it.gatheringUuid }).toSet()
+        val effective = snapshots.filter { (it.personUuid to it.gatheringUuid) in allowed }
+        if (effective.isEmpty()) return
         val now = System.currentTimeMillis()
         val device = deviceId()
         database.withTransaction {
-            for (snap in snapshots) {
+            for (snap in effective) {
                 val existing = database.attendanceDao()
                     .getByPersonAndGathering(snap.personUuid, snap.gatheringUuid)
                 val before = snap.before
@@ -890,6 +969,8 @@ class AppRepository(private val context: Context) {
     }
 
     suspend fun markAllPresentInGathering(personUuids: List<String>, gatheringUuid: String) {
+        val gathering = database.gatheringDao().getByUuid(gatheringUuid) ?: return
+        if (isAttendanceLocked(gathering)) return
         val now = System.currentTimeMillis()
         val device = deviceId()
         // One counter bump for the whole batch instead of one DataStore write
@@ -939,6 +1020,8 @@ class AppRepository(private val context: Context) {
 
     suspend fun scanQrTokenInGathering(token: String, gatheringUuid: String): QrScanResult {
         awaitStartupNormalization()
+        // 5.0: a locked past gathering refuses every card before anything is written.
+        val gatheringLocked = isAttendanceLocked(database.gatheringDao().getByUuid(gatheringUuid))
         return database.withTransaction {
             val tokenRow = database.personQrTokenDao().findActiveByToken(token)
             val person = tokenRow?.let { database.personDao().getByUuid(it.personUuid) }
@@ -952,7 +1035,8 @@ class AppRepository(private val context: Context) {
                 personInactive = person != null && (person.isArchived || person.deletedAt != null),
                 // Anyone who shows up at the door is present now.
                 alreadyMarkedActive = existing?.isPresent == true,
-                tokenExpired = QrCheckIn.isExpired(tokenRow?.expiresAt, now)
+                tokenExpired = QrCheckIn.isExpired(tokenRow?.expiresAt, now),
+                gatheringLocked = gatheringLocked
             )
             val checkedInAt = when (status) {
                 QrScanStatus.PRESENT -> now
@@ -1078,6 +1162,7 @@ class AppRepository(private val context: Context) {
 
     /** Tombstones every active attendance row in this gathering. */
     suspend fun clearGathering(gatheringUuid: String) {
+        if (isAttendanceLocked(database.gatheringDao().getByUuid(gatheringUuid))) return
         val now = System.currentTimeMillis()
         val device = deviceId()
         database.withTransaction {
@@ -1383,6 +1468,10 @@ class AppRepository(private val context: Context) {
         markDirtyAndScheduleBackup()
         return true
     }
+
+    /** How many attendance records a person still has; the Remove forever warning says so. */
+    suspend fun attendanceRecordCount(personUuid: String): Int =
+        database.attendanceDao().getActiveForPerson(personUuid).size
 
     /**
      * Permanently removes a trashed person together with their own attendance,
@@ -1757,7 +1846,8 @@ class AppRepository(private val context: Context) {
     private suspend fun legacyData(
         sundayOnly: Boolean = true,
         gatheringUuid: String? = null,
-        includeGuests: Boolean = true
+        includeGuests: Boolean = true,
+        includeRemoved: Boolean = false
     ): Pair<List<Person>, List<LegacyAttendance>> {
         seedDefaultsIfNeeded()
         val loc = database.locationDao().getAllOnce().firstOrNull()?.uuid ?: SyncIds.mainChurchUuid
@@ -1772,8 +1862,21 @@ class AppRepository(private val context: Context) {
                     (!sundayOnly || gatheringUuid != null || it.typeUuid in sundayTypeUuids)
             }
             .associateBy { it.uuid }
+        // 5.0 history-safe: past-period reports also receive removed (Trash)
+        // members who have attendance history, so the marks they had while a
+        // member stay in the totals; merged aliases are never counted twice.
+        val presentUuids = if (includeRemoved) {
+            database.attendanceDao().getActiveOnce()
+                .filter { it.isPresent }
+                .map { it.personUuid }
+                .toSet()
+        } else {
+            emptySet()
+        }
         val people = database.personDao().getAllOnce().filter { person ->
-            person.deletedAt == null && (includeGuests || !person.isGuest)
+            person.mergedIntoUuid == null &&
+                (includeGuests || !person.isGuest) &&
+                (person.deletedAt == null || person.uuid in presentUuids)
         }
         // Only PRESENT marks count as attendance: absent rows are active but
         // never present, so every existing report keeps its old meaning.
@@ -1793,7 +1896,11 @@ class AppRepository(private val context: Context) {
         legacyData(
             sundayOnly = true,
             gatheringUuid = period.gatheringUuid,
-            includeGuests = true
+            includeGuests = true,
+            // 5.0 history-safe: a past sheet keeps members who were later moved
+            // to Trash when they still have attendance marks in the period, so
+            // the printed sheet matches past attendance history.
+            includeRemoved = true
         )
 
     suspend fun exportDocx(period: ExportPeriod): String {
@@ -1869,7 +1976,8 @@ class AppRepository(private val context: Context) {
                 locations = database.locationDao().getAllOnce(),
                 types = database.gatheringTypeDao().getAllOnce(),
                 attendance = database.attendanceDao().getAllOnce(),
-                generatedAtMillis = System.currentTimeMillis()
+                generatedAtMillis = System.currentTimeMillis(),
+                includeRemoved = true
             )
         } else if (resolvedSpec.kind in ph.jiln.attendance.report.InsightReports.KINDS) {
             seedDefaultsIfNeeded()
@@ -1893,15 +2001,36 @@ class AppRepository(private val context: Context) {
         } else {
             val (people, legacyAttendance) = legacyData(
                 sundayOnly = true,
-                includeGuests = true
+                includeGuests = true,
+                includeRemoved = true
             )
-            ReportBuilder.build(
+            val built = ReportBuilder.build(
                 spec = resolvedSpec,
                 members = people,
                 attendance = legacyAttendance,
                 today = today,
                 extras = reportExtras()
             )
+            // 5.0 history-safe: say how many removed members are still counted.
+            val removedKinds = setOf(
+                ph.jiln.attendance.report.ReportKind.MONTHLY_SUMMARY,
+                ph.jiln.attendance.report.ReportKind.SUNDAY_SERVICE,
+                ph.jiln.attendance.report.ReportKind.TRENDS
+            )
+            val removedCount = if (resolvedSpec.kind in removedKinds) {
+                people.count { it.deletedAt != null && !it.isGuest }
+            } else 0
+            if (removedCount > 0) {
+                built.copy(
+                    footnotes = built.footnotes + ReportBuilder.removedMembersNote(removedCount),
+                    glossary = built.glossary + ph.jiln.attendance.report.GlossaryEntry(
+                        "Removed members",
+                        "Members deleted from the directory (moved to Trash) are kept in history: " +
+                            "the times they were marked present before removal still count in totals, " +
+                            "averages, unique people and rates for the period, as they did when they were members."
+                    )
+                )
+            } else built
         }
         return if (resolvedSpec.audience == ph.jiln.attendance.report.ReportAudience.PUBLIC &&
             ph.jiln.attendance.report.PublicCopy.hidesDetails(resolvedSpec.kind)
@@ -1952,20 +2081,26 @@ class AppRepository(private val context: Context) {
             ?: throw BackupException("Gathering not found.")
         val location = database.locationDao().getByUuid(gathering.locationUuid)
         val type = database.gatheringTypeDao().getByUuid(gathering.typeUuid)
-        val people = database.personDao().getAllOnce().filter { it.deletedAt == null }.associateBy { it.uuid }
+        // 5.0 history-safe: removed (Trash) members keep their place on the
+        // list, marked Removed; merged aliases are never listed.
+        val people = database.personDao().getAllOnce()
+            .filter { it.mergedIntoUuid == null }
+            .associateBy { it.uuid }
         // Only PRESENT marks are listed; absent rows are active but not attendees.
         val records = database.attendanceDao().getActiveOnce()
             .filter { it.isPresent && it.gatheringUuid == gatheringUuid }
             .mapNotNull { record -> people[record.personUuid]?.let { it to record } }
-            .sortedWith(compareBy({ it.first.name.lowercase() }))
+            .sortedWith(compareBy({ it.first.deletedAt != null }, { it.first.name.lowercase() }))
         val rows = records.mapIndexed { index, (person, _) ->
             listOf(
                 (index + 1).toString(),
                 person.name,
                 if (person.isGuest) "Guest" else "Member",
-                person.phone.ifBlank { "—" }
+                person.phone.ifBlank { "\u2014" },
+                if (person.deletedAt != null) "Removed" else "Active"
             )
         }
+        val removedListed = records.count { it.first.deletedAt != null }
         val membersCount = records.count { !it.first.isGuest }
         val guestsCount = records.count { it.first.isGuest }
         val date = DateUtils.fromEpochDay(gathering.dateEpochDay)
@@ -1991,24 +2126,29 @@ class AppRepository(private val context: Context) {
                 } else {
                     ph.jiln.attendance.report.TableSection(
                         title = "Name list",
-                        headers = listOf("No.", "Name", "Member/Guest", "Cellphone"),
+                        headers = listOf("No.", "Name", "Member/Guest", "Cellphone", "Status"),
                         rows = rows,
-                        columnWeights = listOf(0.5f, 2.2f, 1.1f, 1.2f),
+                        columnWeights = listOf(0.5f, 2.2f, 1.1f, 1.2f, 0.9f),
                         aligns = listOf(
                             ph.jiln.attendance.report.CellAlign.CENTER,
                             ph.jiln.attendance.report.CellAlign.LEFT,
                             ph.jiln.attendance.report.CellAlign.CENTER,
-                            ph.jiln.attendance.report.CellAlign.LEFT
+                            ph.jiln.attendance.report.CellAlign.LEFT,
+                            ph.jiln.attendance.report.CellAlign.CENTER
                         )
                     )
                 }
             ),
-            footnotes = listOf("Guests are marked Guest and included on event lists."),
+            footnotes = listOf(
+                "Guests are marked Guest and included on event lists.",
+                if (removedListed > 0) "Includes $removedListed removed member${if (removedListed == 1) "" else "s"} (in the Trash), marked Removed." else "Removed members keep their place on the list, marked Removed."
+            ),
             glossary = listOf(
-                ph.jiln.attendance.report.GlossaryEntry("Total listed", "Everyone marked present for this gathering."),
                 ph.jiln.attendance.report.GlossaryEntry("Members", "Non-guest people marked present for this gathering."),
                 ph.jiln.attendance.report.GlossaryEntry("Guests", "Guest-status people marked present for this gathering."),
                 ph.jiln.attendance.report.GlossaryEntry("Member/Guest", "Whether the person is a member or a guest in the app."),
+                ph.jiln.attendance.report.GlossaryEntry("Status", "Removed means the member was deleted from the directory (moved to Trash) after attending; they stay on the list so the history is complete."),
+                ph.jiln.attendance.report.GlossaryEntry("Total listed", "Everyone marked present for this gathering, including members since removed."),
                 ph.jiln.attendance.report.GlossaryEntry("Cellphone", "The person's phone number on file; “—” means none recorded.")
             ),
             locationLabel = location?.name
@@ -2117,6 +2257,46 @@ class AppRepository(private val context: Context) {
         val uri = FolderAccess.createOrReplaceFile(context, exportsDir, format.mimeType, fileName)
         FolderAccess.writeBytes(context, uri, bytes)
         return fileName
+    }
+
+    // ---------- Members CSV (5.0) ----------
+
+    /**
+     * Writes the member list (archived people included, merged ones left out)
+     * as one CSV file in the export folder. With [includeRemoved] the people
+     * in the Trash are written too, with the date they were removed. The same
+     * file can be edited, extended or written by AI and imported back; rows
+     * flagged Removed are skipped on import.
+     */
+    suspend fun exportMembersCsv(includeRemoved: Boolean = true): String {
+        val current = settingsRepository.settings.first()
+        val folderUri = current.folderUriString
+            ?: throw BackupException("No export folder selected yet. Choose a folder in Settings.")
+        val tree = FolderAccess.tree(context, folderUri)
+            ?: throw BackupException("The selected folder is no longer available. Please choose it again in Settings.")
+        val people = database.personDao().getAllOnce()
+        val bytes = MemberCsv.export(people, includeRemoved = includeRemoved).toByteArray(Charsets.UTF_8)
+        val exportsDir = FolderAccess.childDirectory(context, tree, BackupManager.EXPORTS_DIR)
+        val fileName = MemberCsv.fileName()
+        val uri = FolderAccess.createOrReplaceFile(context, exportsDir, MemberCsv.MIME, fileName)
+        FolderAccess.writeBytes(context, uri, bytes)
+        return fileName
+    }
+
+    /** Dry run for a Members CSV: preview rows, duplicates and new people before anything is saved. */
+    suspend fun planMembersImport(csvText: String): MemberCsv.Plan {
+        val existing = database.personDao().getActiveOnce()
+        return MemberCsv.plan(csvText, existing)
+    }
+
+    /** Adds the reviewed new people; existing members are never touched. */
+    suspend fun importMembers(people: List<Person>): Int {
+        var saved = 0
+        for (person in people) {
+            addPerson(person.copy(uuid = ""))
+            saved++
+        }
+        return saved
     }
 
     suspend fun writeReportTempFile(spec: ReportSpec, format: ReportFormat): File {
@@ -2301,10 +2481,9 @@ class AppRepository(private val context: Context) {
     }
 
     suspend fun qrCardBytes(spec: QrExportSpec): ByteArray {
-        val members = loadQrMembers(spec)
-        val cards = members.mapNotNull { person ->
-            primaryTokenFor(person.uuid)?.let { person to it }
-        }
+        // Same selection the preview uses: only active, unexpired, well-formed
+        // tokens become cards, so the export and the scanner always agree.
+        val cards = loadQrCards(spec)
         return QrCardPdfWriter.write(cards, spec.layout, loadLogoBitmap(), cardLocationName())
     }
 
@@ -2335,8 +2514,9 @@ class AppRepository(private val context: Context) {
         val exportsDir = FolderAccess.childDirectory(context, tree, BackupManager.EXPORTS_DIR)
         val baseDir = FolderAccess.childDirectory(context, exportsDir, QrCardImageFiles.folderName(spec))
         val logo = loadLogoBitmap()
-        val cards = members.mapNotNull { person ->
-            primaryTokenFor(person.uuid)?.let { person to it }
+        val cards = loadQrCards(spec)
+        if (cards.isEmpty()) {
+            throw BackupException("None of the selected members has a usable QR code. Regenerate the QR code in Member detail first.")
         }
         cards.forEachIndexed { index, (person, token) ->
             val bytes = QrCardImageWriter.writeCard(person, token, spec.layout, logo, cardLocationName())
@@ -2538,8 +2718,24 @@ class AppRepository(private val context: Context) {
         }
         val memberUuids = mutableListOf<String>()
         for (member in membersNow) {
+            val joinedMillis = today.minusDays(member.joinedDaysAgo.toLong())
+                .atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
             val existing = peopleNow.firstOrNull { DemoData.isDemoPerson(it) && it.name == member.name }
             if (existing != null) {
+                // Earlier builds stamped every demo member as joined today;
+                // give the existing row its realistic join date.
+                if (existing.createdAt != joinedMillis) {
+                    val device = deviceId()
+                    val (vector, _) = bumpedVector(existing.versionMap)
+                    database.personDao().update(
+                        existing.copy(
+                            createdAt = joinedMillis,
+                            updatedAt = now,
+                            updatedByDevice = device,
+                            versionVector = vector
+                        )
+                    )
+                }
                 memberUuids += existing.uuid
                 continue
             }
@@ -2557,7 +2753,7 @@ class AppRepository(private val context: Context) {
                     homeLocationUuid = locUuid,
                     preferredName = member.nickname.takeIf { it.isNotBlank() },
                     notes = DemoData.NOTE_TAG + " " + member.note,
-                    createdAt = now,
+                    createdAt = joinedMillis,
                     updatedAt = now
                 )
             )
@@ -2570,34 +2766,80 @@ class AppRepository(private val context: Context) {
             if (cursor.dayOfWeek == serviceDay) dates += cursor
             cursor = cursor.minusDays(1)
         }
-        val existingDemoDates = database.gatheringDao().getAllOnce()
+        val wantedDates = dates.map { it.toEpochDay() }.toSet()
+        val existingDemo = database.gatheringDao().getAllOnce()
             .filter { it.deletedAt == null && DemoData.isDemoGathering(it) }
-            .map { it.dateEpochDay }
-            .toSet()
+        val existingByDate = existingDemo.associateBy { it.dateEpochDay }
+        // Demo services outside today's window (the weekly day changed, or the
+        // demo was seeded on an older build) are removed so every demo row
+        // belongs to the current three-month sample.
+        for (gathering in existingDemo) {
+            if (gathering.dateEpochDay !in wantedDates) deleteGathering(gathering.uuid)
+        }
         dates.reversed().forEachIndexed { index, date ->
-            if (date.toEpochDay() in existingDemoDates) return@forEachIndexed
+            val existing = existingByDate[date.toEpochDay()]
             val gatheringUuid = saveGathering(
                 Gathering(
-                    uuid = "",
+                    uuid = existing?.uuid ?: "",
                     typeUuid = SyncIds.sundayServiceTypeUuid,
                     locationUuid = locUuid,
                     dateEpochDay = date.toEpochDay(),
                     timeMinutes = DemoData.SERVICE_TIME_MINUTES,
+                    walkInCount = DemoData.WALK_INS.getOrElse(index) { 0 },
                     title = DemoData.TITLE_PREFIX + DateUtils.weeklyServiceTitle(date),
                     notes = DemoData.NOTE_TAG,
-                    createdAt = now,
+                    createdAt = existing?.createdAt ?: now,
                     updatedAt = now
                 )
             )
-            membersNow.forEachIndexed { memberIndex, member ->
-                if (index in member.attended) {
-                    val personUuid = memberUuids.getOrNull(memberIndex) ?: return@forEachIndexed
-                    setAttendanceInGathering(personUuid, gatheringUuid, true)
-                }
-            }
+            seedDemoAttendance(gatheringUuid, index, memberUuids, membersNow)
         }
         settingsRepository.setDemoActive(true)
         markDirtyAndScheduleBackup()
+    }
+
+    /**
+     * Brings the demo attendance of one service in line with [DemoData.MEMBERS]:
+     * every demo member whose pattern includes [serviceIndex] is PRESENT, the
+     * rest have no active row. Rows are written directly because past
+     * attendance is locked by default and generated sample history must not
+     * be blocked by that lock. Only demo people are touched.
+     */
+    private suspend fun seedDemoAttendance(
+        gatheringUuid: String,
+        serviceIndex: Int,
+        memberUuids: List<String>,
+        members: List<DemoMember>
+    ) {
+        val expected = members.indices
+            .filter { serviceIndex in members[it].attended }
+            .mapNotNull { memberUuids.getOrNull(it) }
+            .toSet()
+        val demoUuids = memberUuids.toSet()
+        val activeRows = database.attendanceDao().getActiveForGathering(gatheringUuid)
+            .filter { it.personUuid in demoUuids }
+        val present = activeRows
+            .filter { it.status == AttendanceStatus.PRESENT.name }
+            .map { it.personUuid }
+            .toSet()
+        val now = System.currentTimeMillis()
+        val device = deviceId()
+        for (row in activeRows) {
+            if (row.personUuid in expected) continue
+            val (vector, _) = bumpedVector(row.versionMap)
+            database.attendanceDao().upsert(
+                row.copy(
+                    updatedAt = now,
+                    updatedByDevice = device,
+                    versionVector = vector,
+                    deletedAt = now
+                )
+            )
+        }
+        for (personUuid in expected) {
+            if (personUuid in present) continue
+            writeAttendanceStatus(personUuid, gatheringUuid, AttendanceStatus.PRESENT)
+        }
     }
     /** Removes every DEMO record; real members and gatherings are untouched. */
     suspend fun clearDemoData() {

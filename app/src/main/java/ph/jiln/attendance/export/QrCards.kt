@@ -3,6 +3,7 @@ package ph.jiln.attendance.export
 import ph.jiln.attendance.data.Person
 import ph.jiln.attendance.data.PersonQrToken
 import ph.jiln.attendance.data.Profile
+import ph.jiln.attendance.data.QrTokens
 import java.time.LocalDate
 
 /**
@@ -76,23 +77,34 @@ object QrCardSelection {
             .sortedBy { it.name.lowercase() }
 
     /**
-     * Selects people and pairs each with its primary active token.
-     * Existing token strings are used verbatim.
+     * Selects people and pairs each with its primary usable token.
+     * Existing token strings are used verbatim. A token that is deleted,
+     * expired or malformed is not usable: the scanner would reject the card,
+     * so it never becomes a printed card and the person is reported by
+     * [withoutToken].
      */
     fun selectWithTokens(
         people: List<Person>,
         tokens: List<PersonQrToken>,
-        spec: QrExportSpec
+        spec: QrExportSpec,
+        now: Long = System.currentTimeMillis()
     ): List<Pair<Person, String>> {
         val primaryByPerson = tokens
-            .filter { it.deletedAt == null }
-            .groupBy { it.personUuid }
+            .filter { it.deletedAt == null && (it.expiresAt == null || it.expiresAt > now) }
+            .mapNotNull { row -> QrTokens.validTokenOrNull(row.token)?.let { row to it } }
+            .groupBy { it.first.personUuid }
             .mapValues { (_, rows) ->
-                (rows.firstOrNull { it.isPrimary } ?: rows.firstOrNull())?.token
+                (rows.firstOrNull { it.first.isPrimary } ?: rows.firstOrNull())?.second
             }
         return select(people, spec).mapNotNull { person ->
             primaryByPerson[person.uuid]?.let { person to it }
         }
+    }
+
+    /** Selected people who ended up with no usable token, so no card is printed for them. */
+    fun withoutToken(selected: List<Person>, cards: List<Pair<Person, String>>): List<Person> {
+        val printed = cards.mapTo(HashSet()) { it.first.uuid }
+        return selected.filter { it.uuid !in printed }
     }
 }
 

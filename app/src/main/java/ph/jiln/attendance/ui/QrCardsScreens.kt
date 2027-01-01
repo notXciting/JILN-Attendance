@@ -668,14 +668,23 @@ fun QrCardsPreviewScreen(
     val busy by viewModel.busy.collectAsState()
 
     var members by remember(spec) { mutableStateOf<List<Pair<Person, String>>>(emptyList()) }
+    var selected by remember(spec) { mutableStateOf<List<Person>>(emptyList()) }
     var loaded by remember(spec) { mutableStateOf(false) }
     var shareDraft by remember(spec) { mutableStateOf<ShareDraft?>(null) }
     var savedName by remember(spec) { mutableStateOf<String?>(null) }
     LaunchedEffect(spec) {
         savedName = null
         members = viewModel.loadQrCards(spec)
+        selected = viewModel.loadQrMembers(spec)
         loaded = true
     }
+    // Selected people with no usable QR code (expired, malformed or missing
+    // token): they get no card, and the preview says so instead of silently
+    // printing fewer cards.
+    val missing = remember(members, selected) { QrCardSelection.withoutToken(selected, members) }
+    val missingLabel = if (missing.isEmpty()) "" else
+        missing.take(4).joinToString(", ") { it.name } +
+            (if (missing.size > 4) " +${missing.size - 4} more" else "")
     val logoBitmap = remember {
         runCatching {
             context.assets.open("logo_embedded.png").use { BitmapFactory.decodeStream(it) }
@@ -699,8 +708,15 @@ fun QrCardsPreviewScreen(
         pageWidth = QrCardPainter.PAGE_WIDTH,
         pageHeight = QrCardPainter.PAGE_HEIGHT,
         showLoading = !loaded,
-        emptyMessage = if (loaded && members.isEmpty()) "No active members to print." else null,
-        caption = savedName?.let { "Saved: $it" } ?: "File: ${spec.fileName}",
+        emptyMessage = if (loaded && members.isEmpty()) {
+            if (selected.isNotEmpty()) "None of the selected members has a usable QR code."
+            else "No active members to print."
+        } else null,
+        caption = savedName?.let { "Saved: $it" } ?: if (missing.isEmpty()) {
+            "File: ${spec.fileName}"
+        } else {
+            "File: ${spec.fileName} · ${members.size} of ${selected.size} cards — no working QR: $missingLabel"
+        },
         topActions = {
             IconButton(
                 onClick = {
@@ -747,7 +763,12 @@ fun QrCardsPreviewScreen(
         },
         footerAction = {
             Button(
-                onClick = { viewModel.exportQrCards(spec) { fileName -> savedName = fileName } },
+                onClick = {
+                    viewModel.exportQrCards(spec) { fileName ->
+                        savedName = if (missing.isEmpty()) fileName
+                        else "$fileName (${members.size} cards, ${missing.size} skipped — no working QR)"
+                    }
+                },
                 enabled = !busy && hasCards,
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(JilnTokens.Radius.lg),

@@ -552,11 +552,24 @@ object InsightReports {
             val birth = LocalDate.ofEpochDay(birthDay)
             if (birth.monthValue != month.monthValue) return@mapNotNull null
             val day = month.atDay(birth.dayOfMonth.coerceAtMost(month.lengthOfMonth()))
-            Birthday(person, day, DateUtils.ageOn(birth, day))
+            // The age they turn on that birthday: a Feb 29 birthday turns
+            // year - birth.year even when the day is shown on Feb 28.
+            Birthday(person, day, (month.year - birth.year).coerceAtLeast(0))
         }.sortedWith(compareBy({ it.day.dayOfMonth }, { it.person.name.lowercase() }))
 
+        // "In the next 7 days" looks at every scoped birthday's next
+        // occurrence from today, not only the report month's list, so a
+        // birthday in the following month still counts inside the window.
         val weekEnd = today.plusDays(6)
-        val inNextWeek = birthdays.count { d -> !d.day.isBefore(today) && !d.day.isAfter(weekEnd) }
+        fun birthdayIn(year: Int, birth: LocalDate): LocalDate =
+            LocalDate.of(year, birth.monthValue, birth.dayOfMonth.coerceAtMost(YearMonth.of(year, birth.monthValue).lengthOfMonth()))
+        val inNextWeek = scoped.count { person ->
+            val birthDay = person.birthdateEpochDay ?: return@count false
+            val birth = LocalDate.ofEpochDay(birthDay)
+            val thisYear = birthdayIn(today.year, birth)
+            val occurrence = if (thisYear.isBefore(today)) birthdayIn(today.year + 1, birth) else thisYear
+            !occurrence.isBefore(today) && !occurrence.isAfter(weekEnd)
+        }
 
         data class Anniversary(val person: Person, val joined: LocalDate, val years: Int)
         val anniversaries = scoped.mapNotNull { person ->
@@ -659,20 +672,23 @@ object InsightReports {
             .map { it.personUuid }
             .toSet()
 
-        data class Finding(val check: String, val name: String, val detail: String)
+        // [key] identifies who the finding is about (a person's uuid, or a
+        // group's phone/name), so two people with the same name stay two
+        // findings and the totals below always add up.
+        data class Finding(val check: String, val name: String, val detail: String, val key: String)
 
         val findings = mutableListOf<Finding>()
 
         for (p in activeMembers) {
-            if (p.phone.isBlank()) findings += Finding("Missing phone", p.name, p.profileDisplayCode)
+            if (p.phone.isBlank()) findings += Finding("Missing phone", p.name, p.profileDisplayCode, "person:${p.uuid}")
         }
         for (p in activeMembers) {
             if (p.birthdateEpochDay == null && p.manualAge == null) {
-                findings += Finding("Missing birthdate", p.name, p.profileDisplayCode)
+                findings += Finding("Missing birthdate", p.name, p.profileDisplayCode, "person:${p.uuid}")
             }
         }
         for (p in activeMembers) {
-            if (p.uuid !in activeQrOwners) findings += Finding("Active member without QR", p.name, p.profileDisplayCode)
+            if (p.uuid !in activeQrOwners) findings += Finding("Active member without QR", p.name, p.profileDisplayCode, "person:${p.uuid}")
         }
 
         // The same phone on more than one person often means a duplicate record.
@@ -682,7 +698,7 @@ object InsightReports {
             .values.filter { it.size > 1 }
         for (group in byPhone.sortedBy { it.first().name.lowercase() }) {
             val names = group.joinToString(", ") { it.name }
-            findings += Finding("Same phone on several people", names, group.first().phone)
+            findings += Finding("Same phone on several people", names, group.first().phone, "phone:${group.first().phone.filter(Char::isDigit)}")
         }
 
         // The same name (ignoring case and spacing) on more than one person.
@@ -691,7 +707,7 @@ object InsightReports {
             .values.filter { it.size > 1 }
         for (group in byName.sortedBy { it.first().name.lowercase() }) {
             val names = group.joinToString(", ") { it.name }
-            findings += Finding("Same name on several people", names, "${group.size} records")
+            findings += Finding("Same name on several people", names, "${group.size} records", "name:" + group.first().name.trim().lowercase().replace(Regex("\\s+"), " "))
         }
 
         // Guests who keep coming back are candidates to become members.
@@ -699,7 +715,7 @@ object InsightReports {
         for (g in inputs.recorded) for (uuid in g.presentPersonUuids) guestVisits[uuid] = (guestVisits[uuid] ?: 0) + 1
         for (p in all.filter { it.isGuest && !it.isArchived }) {
             val visits = guestVisits[p.uuid] ?: 0
-            if (visits >= 3) findings += Finding("Guest with 3+ visits", p.name, "$visits visits")
+            if (visits >= 3) findings += Finding("Guest with 3+ visits", p.name, "$visits visits", "person:${p.uuid}")
         }
 
         val checks = listOf(
@@ -714,9 +730,10 @@ object InsightReports {
             listOf(check, findings.count { it.check == check }.toString(), action)
         }
 
-        val peopleAffected = findings.map { it.name.lowercase() }.distinct().size
-        val combined = findings.groupBy { it.check + "|" + it.name.lowercase() + "|" + it.detail }
+        // One entry per check and person (or group), never per name.
+        val combined = findings.groupBy { it.check + "|" + it.key }
             .values.map { it.first() }
+        val peopleAffected = findings.map { it.key }.distinct().size
         val limit = 80
         val reviewRows = combined.take(limit).map { f ->
             listOf(f.check, f.name, f.detail)

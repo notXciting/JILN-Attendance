@@ -80,7 +80,13 @@ class Wave5PlatformTest {
 
         assertTrue(DemoData.MEMBERS.isNotEmpty())
         assertTrue(DemoData.MEMBERS.any { it.profileCode == Profile.FT.code })
-        assertTrue(DemoData.PAST_SERVICES in 1..6)
+        assertTrue(DemoData.MEMBERS.any { it.profileCode == Profile.VISIT.code })
+        assertEquals(
+            Profile.entries.map { it.code }.toSet(),
+            DemoData.MEMBERS.map { it.profileCode }.toSet()
+        )
+        assertEquals(DemoData.PAST_SERVICES, DemoData.WALK_INS.size)
+        assertTrue(DemoData.PAST_SERVICES in 10..14)
         assertTrue(DemoData.LOCATION_NAME.startsWith("DEMO"))
     }
 
@@ -92,11 +98,47 @@ class Wave5PlatformTest {
         assertTrue(DemoData.MEMBERS.all { it.nickname.isNotBlank() })
         assertTrue(DemoData.MEMBERS.all { it.note.isNotBlank() })
         assertTrue(DemoData.MEMBERS.all { it.attended.isNotEmpty() })
+        assertTrue(DemoData.MEMBERS.map { it.name }.toSet().size == DemoData.MEMBERS.size)
         for (member in DemoData.MEMBERS) {
             val birth = LocalDate.ofEpochDay(DemoData.birthdateEpochDay(member, today))
             assertEquals(member.name, member.age, java.time.Period.between(birth, today).years)
             assertTrue(member.name, member.attended.all { it in 0 until DemoData.PAST_SERVICES })
+            assertEquals(member.name, member.attended.distinct(), member.attended)
             assertTrue(member.name, member.attended.size < DemoData.PAST_SERVICES || member.profileCode == Profile.M.code)
+        }
+    }
+
+    @Test
+    fun `demo attendance is realistic over the past three months`() {
+        val today = LocalDate.of(2026, 12, 27)
+        // Two birthdays always fall inside the next 7 days, relative to today.
+        val upcoming = DemoData.MEMBERS.filter { DemoData.daysUntilBirthday(it, today) in 1..7 }
+        assertTrue(upcoming.size >= 2)
+        // Every demo service still has a congregation, and nobody attends all of them
+        // except the regulars the test above allows.
+        for (index in 0 until DemoData.PAST_SERVICES) {
+            assertTrue("service $index", DemoData.MEMBERS.count { index in it.attended } >= 8)
+        }
+        // A mix of regulars, occasional attendees, newcomers and a lapsed member.
+        assertTrue(DemoData.MEMBERS.count { it.attended.size == DemoData.PAST_SERVICES } >= 1)
+        assertTrue(DemoData.MEMBERS.count { it.attended.size in 4..8 } >= 4)
+        assertTrue(DemoData.MEMBERS.any { it.attended == listOf(DemoData.PAST_SERVICES - 1) })
+        assertTrue(DemoData.MEMBERS.any { member ->
+            val last = member.attended.max()
+            last <= DemoData.PAST_SERVICES - 7
+        })
+        // Joined dates are old enough: no member attended a service before joining.
+        val weeks = DemoData.PAST_SERVICES
+        val serviceDates = (0 until weeks).map { index ->
+            today.minusWeeks((weeks - index).toLong())
+        }
+        for (member in DemoData.MEMBERS) {
+            val joined = today.minusDays(member.joinedDaysAgo.toLong())
+            val firstAttended = serviceDates[member.attended.min()]
+            assertTrue(
+                "${member.name} joined after their first attended service",
+                !firstAttended.isBefore(joined)
+            )
         }
     }
 

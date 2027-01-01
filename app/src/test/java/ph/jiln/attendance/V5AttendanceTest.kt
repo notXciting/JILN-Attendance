@@ -339,7 +339,9 @@ class V5AttendanceTest {
         val doc = build(dec, listOf(person("p-1", "Ana")), listOf(g1), emptyList())
         val k = kpis(doc)
         assertEquals("0", k["Total attendance"])
-        assertEquals("4", k["Walk-ins"])
+        // The gathering has no marks, so it is not a recorded gathering and its
+        // walk-ins are not counted (same set of gatherings as every other KPI).
+        assertFalse(k.containsKey("Walk-ins"))
     }
 
     // ------------------------------------------------------------ classic reports

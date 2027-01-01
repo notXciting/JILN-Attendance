@@ -12,6 +12,8 @@ import ph.jiln.attendance.export.AttendanceSheetBuilder
 import ph.jiln.attendance.export.DocxWriter
 import ph.jiln.attendance.export.ExportPeriod
 import ph.jiln.attendance.export.SHEET_COLUMN_TWIPS
+import ph.jiln.attendance.export.SheetSort
+import ph.jiln.attendance.export.sheetDisplayName
 import java.io.File
 import java.time.LocalDate
 import java.time.YearMonth
@@ -28,7 +30,8 @@ class AttendanceSheetTest {
         createdAt: Long = 0L,
         archivedAt: Long? = null,
         isArchived: Boolean = false,
-        manualAge: Int? = null
+        manualAge: Int? = null,
+        deletedAt: Long? = null
     ) = Person(
         uuid = "person-$id",
         name = name,
@@ -39,7 +42,8 @@ class AttendanceSheetTest {
         createdAt = createdAt,
         updatedAt = createdAt,
         archivedAt = archivedAt,
-        isArchived = isArchived
+        isArchived = isArchived,
+        deletedAt = deletedAt
     )
 
     @Test
@@ -60,6 +64,204 @@ class AttendanceSheetTest {
             listOf("Alpha Man", "Beta Man", "Young One", "Kid One", "Zeta Visitor"),
             rows.map { it.name }
         )
+    }
+
+    @Test
+    fun monthlySheetSortOrdersKeepTheSamePeopleInTheChosenOrder() {
+        val members = listOf(
+            member(1, "Zeta Visitor", Profile.VISIT),
+            member(6, "Aaron Visitor", Profile.VISIT),
+            member(2, "Beta Man", Profile.M, manualAge = 45),
+            member(3, "Alpha Man", Profile.M, manualAge = 52),
+            member(4, "Young One", Profile.YA, manualAge = 47),
+            member(5, "Kid One", Profile.KIDS, manualAge = 9)
+        )
+        val week1 = LocalDate.of(2026, 12, 6).toEpochDay()
+        val week2 = LocalDate.of(2026, 12, 13).toEpochDay()
+        val week3 = LocalDate.of(2026, 12, 20).toEpochDay()
+        val attendance = listOf(
+            // Beta 3 weeks, Alpha 2, Aaron 2, Young 1, Kid 1, Zeta 1.
+            LegacyAttendance(personUuid = "person-2", dateEpochDay = week1),
+            LegacyAttendance(personUuid = "person-2", dateEpochDay = week2),
+            LegacyAttendance(personUuid = "person-2", dateEpochDay = week3),
+            LegacyAttendance(personUuid = "person-3", dateEpochDay = week1),
+            LegacyAttendance(personUuid = "person-3", dateEpochDay = week3),
+            LegacyAttendance(personUuid = "person-6", dateEpochDay = week2),
+            LegacyAttendance(personUuid = "person-6", dateEpochDay = week3),
+            LegacyAttendance(personUuid = "person-4", dateEpochDay = week1),
+            LegacyAttendance(personUuid = "person-5", dateEpochDay = week1),
+            LegacyAttendance(personUuid = "person-1", dateEpochDay = week2)
+        )
+        val month = YearMonth.of(2026, 12)
+        fun names(sort: SheetSort) = AttendanceSheetBuilder.buildRows(
+            members, attendance, ExportPeriod.Monthly(month, sort = sort)
+        ).map { it.name }
+
+        // Profile order (the default and the original sheet layout).
+        assertEquals(
+            listOf("Alpha Man", "Beta Man", "Young One", "Kid One", "Aaron Visitor", "Zeta Visitor"),
+            names(SheetSort.PROFILE)
+        )
+        // Name A–Z.
+        assertEquals(
+            listOf("Aaron Visitor", "Alpha Man", "Beta Man", "Kid One", "Young One", "Zeta Visitor"),
+            names(SheetSort.NAME)
+        )
+        // Oldest first; members without an age last (then name).
+        assertEquals(
+            listOf("Alpha Man", "Young One", "Beta Man", "Kid One", "Aaron Visitor", "Zeta Visitor"),
+            names(SheetSort.AGE)
+        )
+        // Most attendance first, ties by name.
+        assertEquals(
+            listOf("Beta Man", "Aaron Visitor", "Alpha Man", "Kid One", "Young One", "Zeta Visitor"),
+            names(SheetSort.ATTENDANCE)
+        )
+        // Name Z–A.
+        assertEquals(
+            listOf("Zeta Visitor", "Young One", "Kid One", "Beta Man", "Alpha Man", "Aaron Visitor"),
+            names(SheetSort.NAME_DESC)
+        )
+        // Youngest first; members without an age last (then name).
+        assertEquals(
+            listOf("Kid One", "Beta Man", "Young One", "Alpha Man", "Aaron Visitor", "Zeta Visitor"),
+            names(SheetSort.AGE_YOUNGEST)
+        )
+        // Fewest attendance first, ties by name.
+        assertEquals(
+            listOf("Kid One", "Young One", "Zeta Visitor", "Aaron Visitor", "Alpha Man", "Beta Man"),
+            names(SheetSort.ATTENDANCE_FEWEST)
+        )
+        // Every sort lists exactly the same people.
+        for (sort in SheetSort.entries) assertEquals(6, names(sort).size)
+    }
+
+    @Test
+    fun weeklySheetFollowsTheChosenSortAndAttendanceDegradesToName() {
+        val members = listOf(
+            member(1, "Zeta Visitor", Profile.VISIT),
+            member(2, "Aaron Visitor", Profile.VISIT),
+            member(3, "Beta Man", Profile.M),
+            member(4, "Alpha Man", Profile.M)
+        )
+        val sunday = LocalDate.of(2026, 12, 6)
+        val attendance = members.map {
+            LegacyAttendance(personUuid = it.uuid, dateEpochDay = sunday.toEpochDay())
+        }
+        fun names(sort: SheetSort) = AttendanceSheetBuilder.buildRows(
+            members, attendance, ExportPeriod.Weekly(sunday, sort = sort)
+        ).map { it.name }
+
+        assertEquals(
+            listOf("Alpha Man", "Beta Man", "Aaron Visitor", "Zeta Visitor"),
+            names(SheetSort.PROFILE)
+        )
+        assertEquals(
+            listOf("Aaron Visitor", "Alpha Man", "Beta Man", "Zeta Visitor"),
+            names(SheetSort.NAME)
+        )
+        // One attendance column: everyone ties, so the order falls back to name.
+        assertEquals(
+            listOf("Aaron Visitor", "Alpha Man", "Beta Man", "Zeta Visitor"),
+            names(SheetSort.ATTENDANCE)
+        )
+    }
+
+    @Test
+    fun removedMembersWithAttendanceStayOnMonthlyAndWeeklySheetsMarkedRemoved() {
+        val deletedAt = 1_800_000_000_000L
+        val members = listOf(
+            member(1, "Active Member", Profile.M),
+            member(2, "Removed Attender", Profile.W, deletedAt = deletedAt),
+            member(3, "Removed Absentee", Profile.YA, deletedAt = deletedAt)
+        )
+        val sunday = LocalDate.of(2026, 12, 6)
+        val attendance = listOf(
+            LegacyAttendance(personUuid = "person-1", dateEpochDay = sunday.toEpochDay()),
+            LegacyAttendance(personUuid = "person-2", dateEpochDay = sunday.toEpochDay())
+        )
+
+        val monthly = AttendanceSheetBuilder.buildRows(
+            members, attendance, ExportPeriod.Monthly(YearMonth.of(2026, 12))
+        )
+        // The removed member keeps their row; a removed member with no mark in the period stays out.
+        assertEquals(listOf("Active Member", "Removed Attender"), monthly.map { it.name })
+        val removedRow = monthly.first { it.name == "Removed Attender" }
+        val activeRow = monthly.first { it.name == "Active Member" }
+        assertTrue(removedRow.isRemoved)
+        assertFalse(activeRow.isRemoved)
+        assertEquals(setOf(1), removedRow.attendedWeeks)
+        assertEquals("Removed Attender (removed)", sheetDisplayName(removedRow))
+        assertEquals("Active Member", sheetDisplayName(activeRow))
+        // With the mark turned off the name prints plain.
+        assertEquals("Removed Attender", sheetDisplayName(removedRow, showRemovedLabel = false))
+        assertEquals("Active Member", sheetDisplayName(activeRow, showRemovedLabel = false))
+
+        // The DOCX carries the "(removed)" marker after the name in its own
+        // grey run, so the mark reads as low-emphasis.
+        val period = ExportPeriod.Monthly(YearMonth.of(2026, 12))
+        val pages = AttendanceSheetBuilder.chunkPages(monthly)
+        val docx = DocxWriter.write(templateBytes(), period, pages)
+        val xml = readDocumentXml(docx)
+        assertTrue(xml.contains("Removed Attender "))
+        assertTrue(xml.contains("(removed)"))
+        assertTrue(xml.contains("w:val=\"808080\""))
+        assertTrue(xml.contains("Active Member"))
+        // The active member's name run stays black; only the removed mark is grey.
+        val greyMarkRun = Regex("<w:r><w:rPr><w:color w:val=\"808080\"/>.*?\\(removed\\)</w:t></w:r>")
+        assertTrue(greyMarkRun.containsMatchIn(xml))
+
+        // With the label switched off the DOCX lists the removed member
+        // without the "(removed)" mark (no grey run at all).
+        val docxNoLabel = DocxWriter.write(
+            templateBytes(),
+            ExportPeriod.Monthly(YearMonth.of(2026, 12), showRemovedLabel = false),
+            pages
+        )
+        val xmlNoLabel = readDocumentXml(docxNoLabel)
+        assertTrue(xmlNoLabel.contains("Removed Attender"))
+        assertFalse(xmlNoLabel.contains("(removed)"))
+        assertFalse(xmlNoLabel.contains("w:val=\"808080\""))
+
+        // A weekly sheet honours the same switch.
+        val weeklyNoLabel = AttendanceSheetBuilder.buildRows(
+            members, attendance, ExportPeriod.Weekly(sunday, showRemovedLabel = false)
+        )
+        assertEquals("Removed Attender", sheetDisplayName(weeklyNoLabel.first { it.name == "Removed Attender" }, false))
+
+        // Weekly sheet: removed member marked present that Sunday stays, with their check.
+        val weekly = AttendanceSheetBuilder.buildRows(
+            members, attendance, ExportPeriod.Weekly(sunday)
+        )
+        assertEquals(listOf("Active Member", "Removed Attender"), weekly.map { it.name })
+        assertTrue(weekly.first { it.name == "Removed Attender" }.isRemoved)
+        assertFalse(weekly.first { it.name == "Active Member" }.isRemoved)
+    }
+
+    @Test
+    fun removedMembersStillSortByProfileNameAndAttendance() {
+        val deletedAt = 1_800_000_000_000L
+        val members = listOf(
+            member(1, "Zoe Active", Profile.W),
+            member(2, "Aaron Removed", Profile.VISIT, deletedAt = deletedAt),
+            member(3, "Mia Removed", Profile.VISIT, deletedAt = deletedAt)
+        )
+        val week1 = LocalDate.of(2026, 12, 6).toEpochDay()
+        val week2 = LocalDate.of(2026, 12, 13).toEpochDay()
+        val attendance = listOf(
+            LegacyAttendance(personUuid = "person-1", dateEpochDay = week1),
+            LegacyAttendance(personUuid = "person-2", dateEpochDay = week1),
+            LegacyAttendance(personUuid = "person-2", dateEpochDay = week2),
+            LegacyAttendance(personUuid = "person-3", dateEpochDay = week1)
+        )
+        val month = YearMonth.of(2026, 12)
+        fun names(sort: SheetSort) = AttendanceSheetBuilder.buildRows(
+            members, attendance, ExportPeriod.Monthly(month, sort = sort)
+        ).map { it.name }
+
+        assertEquals(listOf("Zoe Active", "Aaron Removed", "Mia Removed"), names(SheetSort.PROFILE))
+        assertEquals(listOf("Aaron Removed", "Mia Removed", "Zoe Active"), names(SheetSort.NAME))
+        assertEquals(listOf("Aaron Removed", "Mia Removed", "Zoe Active"), names(SheetSort.ATTENDANCE))
     }
 
     @Test

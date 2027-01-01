@@ -333,8 +333,8 @@ class Wave1DirectoryMergeTest {
         assertEquals(58, summary.last12.ratePercent)
         assertEquals(7, summary.last8.attended)
         assertEquals(8, summary.last8.possible)
-        assertEquals(87, summary.last8.ratePercent)
-        assertEquals("last 8: 7 of 8 (87%)", MemberMetrics.windowLabel(summary.last8))
+        assertEquals(88, summary.last8.ratePercent)
+        assertEquals("last 8: 7 of 8 (88%)", MemberMetrics.windowLabel(summary.last8))
     }
 
     @Test
@@ -350,8 +350,8 @@ class Wave1DirectoryMergeTest {
         val summary = MemberMetrics.forPerson(member, MemberMetrics.recordedGatherings(g, att))
         val text = MemberMetrics.shareText(member, summary, today)
         assertTrue(text.contains("Maria Santos (Mar)"))
-        assertTrue(text.contains("Attendance: 2 of 3 recorded gatherings (66%)"))
-        assertTrue(text.contains("Last 8: 2 of 3 (66%)"))
+        assertTrue(text.contains("Attendance: 2 of 3 recorded gatherings (67%)"))
+        assertTrue(text.contains("Last 8: 2 of 3 (67%)"))
         assertTrue(text.contains("Current streak: 2 in a row"))
         assertTrue(text.contains("Longest streak: 2"))
         assertTrue(text.contains("Last attended: "))

@@ -212,7 +212,7 @@ fun ScanQrScreen(
                 QrScanStatus.ALREADY_PRESENT -> {
                     toneGenerator.startTone(ToneGenerator.TONE_PROP_BEEP, 90)
                 }
-                QrScanStatus.INACTIVE, QrScanStatus.EXPIRED, QrScanStatus.UNKNOWN -> {
+                QrScanStatus.INACTIVE, QrScanStatus.EXPIRED, QrScanStatus.LOCKED, QrScanStatus.UNKNOWN -> {
                     toneGenerator.startTone(ToneGenerator.TONE_PROP_NACK, 180)
                 }
             }
@@ -225,7 +225,7 @@ fun ScanQrScreen(
                 QrScanStatus.ALREADY_PRESENT -> {
                     view.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
                 }
-                QrScanStatus.INACTIVE, QrScanStatus.EXPIRED, QrScanStatus.UNKNOWN -> {
+                QrScanStatus.INACTIVE, QrScanStatus.EXPIRED, QrScanStatus.LOCKED, QrScanStatus.UNKNOWN -> {
                     view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
                 }
             }
@@ -538,7 +538,7 @@ fun ScanQrScreen(
                         when (currentBanner?.status) {
                             QrScanStatus.PRESENT -> Color(0xFF14532D)
                             QrScanStatus.ALREADY_PRESENT -> Color(0xFFF4EBC4)
-                            QrScanStatus.INACTIVE, QrScanStatus.EXPIRED, QrScanStatus.UNKNOWN ->
+                            QrScanStatus.INACTIVE, QrScanStatus.EXPIRED, QrScanStatus.LOCKED, QrScanStatus.UNKNOWN ->
                                 MaterialTheme.colorScheme.errorContainer
                             null -> Color.Black.copy(alpha = 0.65f)
                         }
@@ -552,7 +552,7 @@ fun ScanQrScreen(
                         color = when (currentBanner?.status) {
                             QrScanStatus.PRESENT -> Color.White
                             QrScanStatus.ALREADY_PRESENT -> Color(0xFF6B5B00)
-                            QrScanStatus.INACTIVE, QrScanStatus.EXPIRED, QrScanStatus.UNKNOWN ->
+                            QrScanStatus.INACTIVE, QrScanStatus.EXPIRED, QrScanStatus.LOCKED, QrScanStatus.UNKNOWN ->
                                 MaterialTheme.colorScheme.onErrorContainer
                             null -> Color.White
                         },
@@ -566,7 +566,7 @@ fun ScanQrScreen(
                         color = when (currentBanner?.status) {
                             QrScanStatus.PRESENT -> Color(0xFFD1FAE5)
                             QrScanStatus.ALREADY_PRESENT -> Color(0xFF6B5B00)
-                            QrScanStatus.INACTIVE, QrScanStatus.EXPIRED, QrScanStatus.UNKNOWN ->
+                            QrScanStatus.INACTIVE, QrScanStatus.EXPIRED, QrScanStatus.LOCKED, QrScanStatus.UNKNOWN ->
                                 MaterialTheme.colorScheme.onErrorContainer.copy(alpha = 0.85f)
                             null -> Color(0xFFB8C4D6)
                         },

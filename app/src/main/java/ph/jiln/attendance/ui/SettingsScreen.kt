@@ -121,6 +121,8 @@ fun SettingsScreen(
     var renameError by remember { mutableStateOf<String?>(null) }
     var showWeeklyDay by remember { mutableStateOf(false) }
     var showGoals by remember { mutableStateOf(false) }
+    var showLockPastWarn by remember { mutableStateOf(false) }
+    var showUnlockPastConfirm by remember { mutableStateOf(false) }
     var weeklyGoalText by remember { mutableStateOf("") }
     var monthlyGoalText by remember { mutableStateOf("") }
     var rateGoalText by remember { mutableStateOf("") }
@@ -217,6 +219,40 @@ fun SettingsScreen(
                     showGoals = true
                 }
             )
+            SettingsRowDivider()
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(14.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                IconTile(
+                    icon = Icons.Filled.Lock,
+                    container = MaterialTheme.colorScheme.surfaceVariant,
+                    tint = MaterialTheme.colorScheme.primary
+                )
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    Text("Read-only past attendance", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
+                    Text(
+                        if (settings.pastAttendanceLock)
+                            "Past gatherings are locked. In Attendance you can unlock one gathering, week or month — or turn the lock off here."
+                        else "Past gatherings can be edited in Attendance.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Switch(
+                    checked = settings.pastAttendanceLock,
+                    onCheckedChange = { on ->
+                        if (on) showLockPastWarn = true else showUnlockPastConfirm = true
+                    },
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
+                        checkedTrackColor = MaterialTheme.colorScheme.primary
+                    )
+                )
+            }
             SettingsRowDivider()
             SettingsRow(
                 icon = Icons.Filled.CalendarMonth,
@@ -790,6 +826,32 @@ fun SettingsScreen(
         )
     }
 
+    if (showLockPastWarn) {
+        ConfirmDialog(
+            title = "Lock past attendance?",
+            message = "Gatherings dated before today become read-only: attendance, notes, walk-ins and QR check-in can't be changed on past dates. Today's gathering stays editable. You can turn the lock off any time, with a confirmation.",
+            confirmLabel = "Lock it",
+            destructive = false,
+            onConfirm = {
+                showLockPastWarn = false
+                viewModel.setPastAttendanceLock(true)
+            },
+            onDismiss = { showLockPastWarn = false }
+        )
+    }
+    if (showUnlockPastConfirm) {
+        ConfirmDialog(
+            title = "Unlock past attendance?",
+            message = "Past gatherings can be edited again until you lock them. Removed and archived members stay view-only; restore them from Trash to edit.",
+            confirmLabel = "Unlock",
+            destructive = true,
+            onConfirm = {
+                showUnlockPastConfirm = false
+                viewModel.setPastAttendanceLock(false)
+            },
+            onDismiss = { showUnlockPastConfirm = false }
+        )
+    }
     if (showWeeklyDay) {
         androidx.compose.material3.AlertDialog(
             onDismissRequest = { showWeeklyDay = false },

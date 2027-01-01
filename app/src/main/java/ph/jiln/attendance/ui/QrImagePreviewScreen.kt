@@ -56,6 +56,7 @@ import ph.jiln.attendance.data.AppSettings
 import ph.jiln.attendance.data.Person
 import ph.jiln.attendance.export.QrCardImageWriter
 import ph.jiln.attendance.export.QrCardLayout
+import ph.jiln.attendance.export.QrCardSelection
 import ph.jiln.attendance.export.QrExportSpec
 
 /**
@@ -79,14 +80,22 @@ fun QrImagePreviewScreen(
         ?: locations.firstOrNull())?.name ?: ""
 
     var cards by remember(spec) { mutableStateOf<List<Pair<Person, String>>>(emptyList()) }
+    var selected by remember(spec) { mutableStateOf<List<Person>>(emptyList()) }
     var loaded by remember(spec) { mutableStateOf(false) }
     var savedMessage by remember(spec) { mutableStateOf<String?>(null) }
 
     LaunchedEffect(spec) {
         cards = runCatching { viewModel.loadQrCards(spec) }.getOrDefault(emptyList())
+        selected = runCatching { viewModel.loadQrMembers(spec) }.getOrDefault(emptyList())
         savedMessage = null
         loaded = true
     }
+    // Selected people with no usable QR code: the export skips them and the
+    // screen says who, so it never looks like a full export.
+    val missing = remember(cards, selected) { QrCardSelection.withoutToken(selected, cards) }
+    val missingLabel = if (missing.isEmpty()) "" else
+        missing.take(4).joinToString(", ") { it.name } +
+            (if (missing.size > 4) " +${missing.size - 4} more" else "")
     val logoBitmap = remember {
         runCatching {
             context.assets.open("logo_embedded.png").use { BitmapFactory.decodeStream(it) }
@@ -149,7 +158,8 @@ fun QrImagePreviewScreen(
             when {
                 !loaded -> CircularProgressIndicator(color = Color.White)
                 pageCount == 0 -> Text(
-                    text = "No active members to print.",
+                    text = if (selected.isNotEmpty()) "None of the selected members has a usable QR code."
+                    else "No active members to print.",
                     style = MaterialTheme.typography.bodyLarge,
                     color = Color.White,
                     textAlign = TextAlign.Center,
@@ -226,6 +236,15 @@ fun QrImagePreviewScreen(
                     text = "Choose an export folder in Export first - the PNG images are saved in its Exports subfolder.",
                     style = MaterialTheme.typography.bodySmall,
                     color = JilnColors.ChromeMuted,
+                    textAlign = TextAlign.Center
+                )
+            }
+            if (missing.isNotEmpty()) {
+                Text(
+                    text = "No working QR for ${missing.size} member${if (missing.size == 1) "" else "s"}: " +
+                        "$missingLabel \u2014 regenerate their QR code in Member detail.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Color.White,
                     textAlign = TextAlign.Center
                 )
             }

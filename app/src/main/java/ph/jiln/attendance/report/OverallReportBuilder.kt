@@ -22,12 +22,18 @@ object OverallReportBuilder {
         locations: List<Location>,
         types: List<GatheringType>,
         attendance: List<AttendanceRecord>,
-        generatedAtMillis: Long = System.currentTimeMillis()
+        generatedAtMillis: Long = System.currentTimeMillis(),
+        includeRemoved: Boolean = false
     ): ReportDocument {
         val (start, end) = effectiveRange(spec)
         val locationByUuid = locations.associateBy { it.uuid }
         val typeByUuid = types.associateBy { it.uuid }
-        val personByUuid = people.filter { it.deletedAt == null }.associateBy { it.uuid }
+        // 5.0 history-safe: with [includeRemoved] people who were later removed
+        // (Trash) keep the attendance they had while members; merged aliases are
+        // never counted twice.
+        val personByUuid = people
+            .filter { it.mergedIntoUuid == null && (includeRemoved || it.deletedAt == null) }
+            .associateBy { it.uuid }
         val gatheringByUuid = gatherings.filter { it.deletedAt == null }.associateBy { it.uuid }
 
         val allowedTypes = spec.gatheringTypeUuids?.takeIf { it.isNotEmpty() }
@@ -50,19 +56,26 @@ object OverallReportBuilder {
         }
 
         val uniquePeople = marks.map { it.attendance.personUuid }.toSet().size
+        val removedMarks = marks.filter { it.person.deletedAt != null }
+        val removedIncluded = removedMarks.filter { !it.person.isGuest }.map { it.person.uuid }.distinct().size
+        val removedGuestsIncluded = removedMarks.filter { it.person.isGuest }.map { it.person.uuid }.distinct().size
         val totalAttendance = marks.size
         // Only gatherings with attendance recorded count toward the totals and
         // the average; a gathering nobody was marked at is not counted.
-        val recordedGatherings = marks.map { it.gathering.uuid }.toSet().size
+        val recordedGatheringUuids = marks.map { it.gathering.uuid }.toSet()
+        val recordedGatherings = recordedGatheringUuids.size
 
-        val walkInTotal = filteredGatherings.sumOf { it.walkInCount.coerceAtLeast(0) }
+        // Walk-ins come from the same gatherings the other KPIs count; a
+        // gathering with no person marks is not counted here either.
+        val walkInTotal = recordedGatheringUuids.sumOf { gatheringByUuid[it]?.walkInCount?.coerceAtLeast(0) ?: 0 }
 
-        data class Bucket(val label: String, val start: LocalDate)
+        val shortDay = DateTimeFormatter.ofPattern("MMM d")
+        data class Bucket(val label: String, val start: LocalDate, val chartLabel: String)
 
         fun bucketKey(date: LocalDate): Bucket = when (spec.overallPeriod) {
             OverallPeriod.WEEKLY, OverallPeriod.THIS_MONTH, OverallPeriod.LAST_MONTH -> {
                 val weekStart = date.minusDays(((date.dayOfWeek.value + 6) % 7).toLong())
-                Bucket("Week of ${DateUtils.formatShort(weekStart)}", weekStart)
+                Bucket("Week of ${DateUtils.formatShort(weekStart)}", weekStart, weekStart.format(shortDay))
             }
             OverallPeriod.MONTHLY, OverallPeriod.YEARLY, OverallPeriod.THIS_YEAR -> {
                 val ym = YearMonth.from(date)
@@ -73,15 +86,20 @@ object OverallReportBuilder {
                 } else {
                     DateUtils.formatMonthYear(ym)
                 }
-                Bucket(label, ym.atDay(1))
+                Bucket(label, ym.atDay(1), label)
             }
-            OverallPeriod.CUSTOM -> Bucket(DateUtils.formatShort(date), date)
+            OverallPeriod.CUSTOM -> {
+                val short = DateUtils.formatShort(date)
+                Bucket(short, date, date.format(shortDay))
+            }
         }
 
-        val buckets = TreeMap<String, MutableList<AttendanceMark>>()
+        // Ordered by the bucket's real start date, not by its label text, so
+        // monthly, weekly and daily rows stay chronological.
+        val buckets = TreeMap<Bucket, MutableList<AttendanceMark>>(compareBy { it.start })
         marks.forEach { mark ->
             val key = bucketKey(DateUtils.fromEpochDay(mark.gathering.dateEpochDay))
-            buckets.getOrPut(key.label) { mutableListOf() }.add(mark)
+            buckets.getOrPut(key) { mutableListOf() }.add(mark)
         }
         val orderedBuckets = buckets.entries.toList()
 
@@ -134,9 +152,9 @@ object OverallReportBuilder {
                     TableSection(
                         title = "By ${periodNoun(spec.overallPeriod)}",
                         headers = listOf("Period", "Attendance", "Unique people"),
-                        rows = orderedBuckets.map { (label, rows) ->
+                        rows = orderedBuckets.map { (bucket, rows) ->
                             listOf(
-                                label,
+                                bucket.label,
                                 rows.size.toString(),
                                 rows.map { it.attendance.personUuid }.toSet().size.toString()
                             )
@@ -148,7 +166,7 @@ object OverallReportBuilder {
                 add(
                     ChartSection(
                         title = "Attendance by ${periodNoun(spec.overallPeriod)}",
-                        labels = orderedBuckets.map { it.key.take(14) },
+                        labels = orderedBuckets.map { it.key.chartLabel },
                         values = orderedBuckets.map { it.value.size.toDouble() }
                     )
                 )
@@ -184,10 +202,16 @@ object OverallReportBuilder {
             subtitle = "${DateUtils.formatShort(start)} – ${DateUtils.formatShort(end)} · $filterParts",
             generatedAtMillis = generatedAtMillis,
             sections = sections,
-            footnotes = emptyList(),
+            footnotes = buildList {
+                if (removedIncluded > 0) add(ReportBuilder.removedMembersNote(removedIncluded))
+                if (removedGuestsIncluded > 0) add(ReportBuilder.removedGuestsNote(removedGuestsIncluded))
+            },
             glossary = ReportBuilder.overallGlossary(spec) + buildList {
                 if (walkInTotal > 0) add(
                     GlossaryEntry("Walk-ins", "Anonymous visitors and children counted at the door without a person record. Not included in Total attendance or Unique people.")
+                )
+                if (removedIncluded + removedGuestsIncluded > 0) add(
+                    GlossaryEntry("Removed members", "Members and guests deleted from the directory (moved to Trash) are kept in history: the times they were marked present before removal still count in totals, unique people and the average per gathering.")
                 )
             },
             includeGlossary = spec.includeGlossary,
@@ -198,8 +222,7 @@ object OverallReportBuilder {
     /** Bucket noun for table and chart titles: "By month", "By week", "By year", "By date". */
     private fun periodNoun(period: OverallPeriod): String = when (period) {
         OverallPeriod.WEEKLY, OverallPeriod.THIS_MONTH, OverallPeriod.LAST_MONTH -> "week"
-        OverallPeriod.MONTHLY, OverallPeriod.THIS_YEAR -> "month"
-        OverallPeriod.YEARLY -> "year"
+        OverallPeriod.MONTHLY, OverallPeriod.YEARLY, OverallPeriod.THIS_YEAR -> "month"
         OverallPeriod.CUSTOM -> "date"
     }
 

@@ -51,6 +51,13 @@ data class AppSettings(
      * gatherings (prayer meeting, events) stay extras.
      */
     val weeklyServiceDay: DayOfWeek = DayOfWeek.SUNDAY,
+    /**
+     * 5.0 read-only past attendance: while on (the default), a gathering dated
+     * before today cannot be marked, unmarked, cleared or scanned. Today's
+     * gathering stays editable and locks by itself once its day has passed.
+     * Device-local; never restored from a backup.
+     */
+    val pastAttendanceLock: Boolean = true,
     /** Door scanner: success beep, vibration, and whether the torch starts on. */
     val doorSound: Boolean = true,
     val doorHaptics: Boolean = true,
@@ -127,6 +134,8 @@ class SettingsRepository(private val context: Context) {
         val CARE_SNOOZED = stringSetPreferencesKey("care_snoozed")
         val CARE_ABSENT_THRESHOLD = intPreferencesKey("care_absent_threshold")
         val WEEKLY_SERVICE_DAY = stringPreferencesKey("weekly_service_day")
+        /** 5.0 read-only past attendance: gatherings dated before today lock (default on; device-local). */
+        val PAST_ATTENDANCE_LOCK = booleanPreferencesKey("past_attendance_lock")
         val DOOR_SOUND = booleanPreferencesKey("door_sound")
         val DOOR_HAPTICS = booleanPreferencesKey("door_haptics")
         val DOOR_TORCH = booleanPreferencesKey("door_torch")
@@ -177,6 +186,7 @@ class SettingsRepository(private val context: Context) {
             careAbsentThreshold = (prefs[Keys.CARE_ABSENT_THRESHOLD]
                 ?: CareSettings.DEFAULT_ABSENT_THRESHOLD).coerceIn(1, 12),
             weeklyServiceDay = parseDayOfWeek(prefs[Keys.WEEKLY_SERVICE_DAY]),
+            pastAttendanceLock = prefs[Keys.PAST_ATTENDANCE_LOCK] ?: true,
             doorSound = prefs[Keys.DOOR_SOUND] ?: true,
             doorHaptics = prefs[Keys.DOOR_HAPTICS] ?: true,
             doorTorch = prefs[Keys.DOOR_TORCH] ?: false,
@@ -332,6 +342,11 @@ class SettingsRepository(private val context: Context) {
     /** Sets the weekly service day; the weekly rhythm in the app follows it. */
     suspend fun setWeeklyServiceDay(day: DayOfWeek) {
         context.dataStore.edit { it[Keys.WEEKLY_SERVICE_DAY] = day.name }
+    }
+
+    /** 5.0 turns the read-only lock on or off for past gatherings. */
+    suspend fun setPastAttendanceLock(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.PAST_ATTENDANCE_LOCK] = enabled }
     }
 
     /** Sets the target number of members present per weekly service (0 clears it). */

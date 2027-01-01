@@ -112,6 +112,20 @@ object ReportBuilder {
             else "Guests are excluded; turn on “Include guests” in the report setup to count them."
         )
     )
+
+    /**
+     * 5.0 history-safe note: reports count members who were later removed
+     * (moved to Trash) for the period before they left, and say how many.
+     */
+    fun removedMembersNote(count: Int): String =
+        if (count == 1) "Includes 1 member since removed (in the Trash); the attendance they had while a member still counts."
+        else "Includes $count members since removed (in the Trash); the attendance they had while members still counts."
+
+    /** The same note for guests who were later removed (moved to Trash). */
+    fun removedGuestsNote(count: Int): String =
+        if (count == 1) "Includes 1 guest since removed (in the Trash); the attendance they had while a guest still counts."
+        else "Includes $count guests since removed (in the Trash); the attendance they had while guests still counts."
+
     // ---------- shared helpers ----------
 
     /** Location scope words for this spec (resolved by UI/repository; defaults otherwise). */
@@ -167,6 +181,10 @@ object ReportBuilder {
     ): Boolean {
         val archivedAt = member.archivedAt
         if (archivedAt != null && archivedAt < startOfDayMillis(date)) return false
+        // 5.0 history-safe: a removed member counts only for the days before
+        // they were moved to Trash; after that they are gone, not absent.
+        val deletedAt = member.deletedAt
+        if (deletedAt != null && deletedAt < startOfDayMillis(date)) return false
         if (member.createdAt <= endOfDayMillis(date)) return true
         val first = firstAttendanceDay[member.uuid] ?: return false
         return first <= date.toEpochDay()
@@ -311,7 +329,12 @@ object ReportBuilder {
         val uniqueAttendees = monthMarks.map { it.personUuid }.toSet().size
         val totalMarks = monthMarks.size
         val takenSundays = recordedSundays.size
-        val avgPerSunday = if (takenSundays == 0) 0.0 else totalMarks.toDouble() / takenSundays
+        // Total attendances counts members only, so the average divides by the
+        // days a member was actually marked; a guest-only day cannot dilute it.
+        val memberMarkedSundays = recordedSundays.count { sunday ->
+            idsOn(attendance, sunday).any { it in scopedIds }
+        }
+        val avgPerSunday = if (memberMarkedSundays == 0) 0.0 else totalMarks.toDouble() / memberMarkedSundays
 
         val profileRows = Profile.entries.map { profile ->
             val active = activeAtEnd.count { matchesProfile(it, profile) }
@@ -404,7 +427,8 @@ object ReportBuilder {
                 alsoPresent?.let { add(ParagraphSection(it)) }
             },
             footnotes = buildList {
-                add("Averages divide by ${w.plural} with attendance recorded ($takenSundays of ${sundays.size}).")
+                add("Averages divide by ${w.plural} with at least one member marked ($memberMarkedSundays of ${sundays.size}).")
+                if (takenSundays > memberMarkedSundays) add("${takenSundays - memberMarkedSundays} of the recorded ${w.plural} had only guest marks and are left out of Avg ${w.per}.")
                 add("Active members are counted as of ${DateUtils.formatShort(monthEnd)}; the rate uses each ${w.recorded}'s own active members.")
                 if (monthWalkIns > 0) add("Walk-ins are counted at the door without a person record and are not part of Present, Absent or the rate.")
             },
@@ -412,7 +436,7 @@ object ReportBuilder {
                 add(GlossaryEntry("Active members", "Non-guest members active as of the end of this month: created on or before month end (or already attending by then) and not archived before it. In the By profile table, age-band rows count the primary profile only; FT/VISIT rows count that check anywhere, so rows can overlap."))
                 add(GlossaryEntry("Unique attendees", "How many different members of this location were marked present at least once this month. Attending every ${w.name} still counts as one person here. In the By profile table, Attended counts the different people of that profile."))
                 add(GlossaryEntry("Total attendances", "Every time someone was marked present this month, counted ${w.per}: one person attending 4 ${w.plural} counts 4 times. In the By profile table, Attendances counts the times for that profile."))
-                add(GlossaryEntry("Avg ${w.per}", "Total attendances divided by the ${w.plural} that have attendance recorded. ${w.plural} with no one marked are left out entirely."))
+                add(GlossaryEntry("Avg ${w.per}", "Total attendances divided by the ${w.plural} where at least one member was marked present. ${w.plural} with no marks, or with only guest marks, are left out entirely."))
                 add(GlossaryEntry("${w.plural} recorded", "${w.plural} in this month with at least one time someone was marked present at this location, out of all ${w.plural} in the month."))
                 add(GlossaryEntry("Attendance rate", "Present divided by Active members, using the same members on the same ${w.recordedPlural}. Never more than 100%."))
                 add(GlossaryEntry("Present", "Members of this location marked present on that ${w.name}. “No record” means no attendance was taken that day (it is not counted as absences); “Upcoming” means the ${w.name} is still in the future."))
@@ -536,10 +560,7 @@ object ReportBuilder {
                         title = "Attendance by profile",
                         headers = profileHeaders,
                         rows = profileRows,
-                        columnWeights = buildList {
-                            add(2.1f); add(0.9f); add(0.9f)
-                            add(1f); add(0.9f); add(1.2f)
-                        },
+                        columnWeights = listOf(2.1f, 0.9f, 0.9f, 1f, 1.2f),
                         aligns = listOf(CellAlign.LEFT) + List(profileHeaders.size - 1) { CellAlign.CENTER }
                     )
                 )
@@ -596,7 +617,7 @@ object ReportBuilder {
         generatedAtMillis: Long
     ): ReportDocument {
         val listed = members
-            .filter { !it.isGuest }
+            .filter { !it.isGuest && it.deletedAt == null }
             .filter { spec.includeArchived || !it.isArchived }
             .filter { spec.profileFilter == null || it.hasProfile(spec.profileFilter) }
             .sortedWith(sheetOrder())
@@ -686,7 +707,9 @@ object ReportBuilder {
 
         data class MonthStat(
             val month: YearMonth, val recorded: Int, val marks: Int,
-            val avg: Double, val unique: Int, val rate: String
+            val avg: Double, val unique: Int, val rate: String,
+            /** Days a member was marked: the denominator of [avg]. */
+            val avgBasis: Int = recorded
         )
 
         val stats = months.map { month ->
@@ -697,21 +720,26 @@ object ReportBuilder {
             val recordedSundays = DateUtils.weeklyDaysOf(month, spec.weeklyServiceDay).filter { hasMarksOn(attendance, it) }
             var presentSum = 0
             var rateBaseSum = 0
+            var memberMarked = 0
             for (sunday in recordedSundays) {
+                val presentIds = idsOn(attendance, sunday)
+                if (presentIds.any { it in scopedIds }) memberMarked++
                 val scope = dayScope(
                     active = activeOn(scoped, sunday, firstDays),
-                    presentIds = idsOn(attendance, sunday)
+                    presentIds = presentIds
                 )
                 presentSum += scope.present.size
                 rateBaseSum += scope.rateBase
             }
             val recorded = recordedSundays.size
             val unique = marks.map { it.personUuid }.toSet().size
-            val avg = if (recorded == 0) 0.0 else marks.size.toDouble() / recorded
+            // Attendance counts members only, so the average divides by the
+            // days a member was marked; a guest-only day cannot dilute it.
+            val avg = if (memberMarked == 0) 0.0 else marks.size.toDouble() / memberMarked
             val rate = percent(presentSum, rateBaseSum)
-            MonthStat(month, recorded, marks.size, avg, unique, rate)
+            MonthStat(month, recorded, marks.size, avg, unique, rate, avgBasis = memberMarked)
         }
-        val withRecords = stats.filter { it.recorded > 0 }
+        val withRecords = stats.filter { it.avgBasis > 0 }
         val best = withRecords.maxByOrNull { it.avg }
         val lowest = withRecords.minByOrNull { it.avg }
         // Best and Lowest need at least two recorded months to mean anything.
@@ -727,7 +755,7 @@ object ReportBuilder {
                 KpiSection(
                     listOf(
                         Kpi("Months covered", stats.size.toString()),
-                        Kpi("Latest month avg", if (latest.recorded == 0) "—" else oneDecimal(latest.avg)),
+                        Kpi("Latest month avg", if (latest.avgBasis == 0) "—" else oneDecimal(latest.avg)),
                         Kpi(
                             "Best month",
                             if (enoughForCompare && best != null) "${shortMonth(best.month)} · ${oneDecimal(best.avg)}" else "—"
@@ -743,8 +771,8 @@ object ReportBuilder {
                     labels = stats.map {
                         it.month.format(java.time.format.DateTimeFormatter.ofPattern("MMM yy"))
                     },
-                    // Months with no recorded Sunday have no bar (NaN).
-                    values = stats.map { if (it.recorded == 0) Double.NaN else it.avg }
+                    // Months where no member was marked have no bar (NaN).
+                    values = stats.map { if (it.avgBasis == 0) Double.NaN else it.avg }
                 ),
                 TableSection(
                     title = "Month by month",
@@ -754,7 +782,7 @@ object ReportBuilder {
                             DateUtils.formatMonthYear(s.month),
                             s.recorded.toString(),
                             s.marks.toString(),
-                            if (s.recorded == 0) "—" else oneDecimal(s.avg),
+                            if (s.avgBasis == 0) "—" else oneDecimal(s.avg),
                             s.unique.toString(),
                             s.rate
                         )
@@ -767,16 +795,17 @@ object ReportBuilder {
                 )
             ),
             footnotes = listOf(
-                "Months with no ${w.recorded} show “—” for the average and have no bar in the chart."
+                "Months with no ${w.recorded} show “—” for the average and have no bar in the chart.",
+                "Averages divide by the ${w.plural} in that month where at least one member was marked; days with only guest marks are left out."
             ),
             glossary = listOf(
                 GlossaryEntry("Months covered", "How many months this trends report spans."),
                 GlossaryEntry("Latest month avg", "Average attendance ${w.perRecorded} in the most recent month of the range; “—” when that month has no ${w.recorded}."),
                 GlossaryEntry("Best month", "The month with the highest average attendance ${w.perRecorded}, with that average. Shows “—” until at least two months have attendance recorded."),
                 GlossaryEntry("Lowest recorded month", "The month with the lowest average among months that have at least one ${w.recorded}, with that average. Shows “—” until at least two months have attendance recorded."),
-                GlossaryEntry("${w.plural}", "${w.plural} in that month with at least one time someone was marked present at this location. Averages ignore ${w.plural} with no record."),
+                GlossaryEntry("${w.plural}", "${w.plural} in that month with at least one time someone was marked present at this location. Averages ignore ${w.plural} with no record, and days with only guest marks."),
                 GlossaryEntry("Attendance", "Every time someone was marked present that month by this location's members, counted ${w.per}: one person attending 4 ${w.plural} counts 4 times."),
-                GlossaryEntry("Avg / ${w.name}", "That month's attendance divided by its ${w.recordedPlural}; “—” when no ${w.recorded} was recorded."),
+                GlossaryEntry("Avg / ${w.name}", "That month's attendance divided by the days in it where at least one member was marked; “—” when no member was marked that month."),
                 GlossaryEntry("Unique people", "How many different members of this location were marked at least once that month."),
                 GlossaryEntry("Attendance rate", "Present divided by Active members, from the same members on the same ${w.recordedPlural}. Never more than 100%.")
             ),

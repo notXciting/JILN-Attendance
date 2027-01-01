@@ -23,6 +23,30 @@ val SHEET_COLUMN_TWIPS: List<Int> = listOf(
     800, 800, 800, 800, 800, 800, 800
 )
 
+/**
+ * Row order for a printed attendance sheet (monthly or weekly).
+ *
+ * Declaration order is the order of the chips on the Export screen, so
+ * related orders stay side by side: name A–Z / Z–A, then age oldest /
+ * youngest, then most / least attendance.
+ */
+enum class SheetSort(val label: String) {
+    /** M, W, YA, KKB, KIDS, FT, VISIT, then name — the original sheet order. */
+    PROFILE("Profile"),
+    /** Name A–Z. */
+    NAME("Name A–Z"),
+    /** Name Z–A. */
+    NAME_DESC("Name Z–A"),
+    /** Oldest first; members without an age go last, then name. */
+    AGE("Age (oldest first)"),
+    /** Youngest first; members without an age go last, then name. */
+    AGE_YOUNGEST("Age (youngest first)"),
+    /** Most attendance marks in the period first, then name (monthly sheets). */
+    ATTENDANCE("Most attendance"),
+    /** Fewest attendance marks in the period first, then name (monthly sheets). */
+    ATTENDANCE_FEWEST("Least attendance")
+}
+
 /** Export range shared by the picker, preview, repository and sheet builder. */
 sealed interface ExportPeriod {
     val yearMonth: YearMonth
@@ -31,11 +55,15 @@ sealed interface ExportPeriod {
     val isWeekly: Boolean
     val locationName: String?
     val gatheringUuid: String?
+    /** Print the grey "(removed)" mark after removed members' names. */
+    val showRemovedLabel: Boolean
 
     data class Monthly(
         override val yearMonth: YearMonth,
         override val locationName: String? = null,
-        override val gatheringUuid: String? = null
+        override val gatheringUuid: String? = null,
+        val sort: SheetSort = SheetSort.PROFILE,
+        override val showRemovedLabel: Boolean = true
     ) : ExportPeriod {
         private val locationSuffix: String
             get() = locationName?.takeIf { it.isNotBlank() }?.let {
@@ -55,7 +83,9 @@ sealed interface ExportPeriod {
     data class Weekly(
         val sunday: LocalDate,
         override val locationName: String? = null,
-        override val gatheringUuid: String? = null
+        override val gatheringUuid: String? = null,
+        val sort: SheetSort = SheetSort.PROFILE,
+        override val showRemovedLabel: Boolean = true
     ) : ExportPeriod {
         override val yearMonth: YearMonth get() = YearMonth.from(sunday)
         private val locationSuffix: String
@@ -83,8 +113,20 @@ data class SheetRow(
     val attendedWeeks: Set<Int>,
     val profile: Profile,
     /** Optional second check (FT/VISIT beside an age-band primary); null = single check. */
-    val secondaryProfile: Profile? = null
+    val secondaryProfile: Profile? = null,
+    /** Member moved to Trash (removed) who still had attendance in this period. */
+    val isRemoved: Boolean = false
 )
+
+/** Mark printed after a removed (Trash) member's name on the sheet. */
+const val SHEET_REMOVED_MARK = "(removed)"
+
+/**
+ * Name as printed on the sheet: removed (Trash) members carry the
+ * "(removed)" mark unless [showRemovedLabel] is turned off.
+ */
+fun sheetDisplayName(row: SheetRow, showRemovedLabel: Boolean = true): String =
+    if (row.isRemoved && showRemovedLabel) "${row.name} $SHEET_REMOVED_MARK" else row.name
 
 object AttendanceSheetBuilder {
 
@@ -92,22 +134,24 @@ object AttendanceSheetBuilder {
 
     /**
      * Builds ordered sheet rows for a month or Sunday:
-     * members with at least one attendance mark in that period, grouped
-     * M, W, YA, KKB, KIDS, FT, VISIT, alphabetical inside each group.
+     * members with at least one attendance mark in that period, ordered by
+     * [ExportPeriod.sort] (default: grouped M, W, YA, KKB, KIDS, FT, VISIT,
+     * alphabetical inside each group).
      */
     fun buildRows(
         members: List<Person>,
         attendance: List<LegacyAttendance>,
         period: ExportPeriod
     ): List<SheetRow> = when (period) {
-        is ExportPeriod.Monthly -> buildMonthlyRows(members, attendance, period.yearMonth)
-        is ExportPeriod.Weekly -> buildWeeklyRows(members, attendance, period.sunday)
+        is ExportPeriod.Monthly -> buildMonthlyRows(members, attendance, period.yearMonth, period.sort)
+        is ExportPeriod.Weekly -> buildWeeklyRows(members, attendance, period.sunday, period.sort)
     }
 
     private fun buildMonthlyRows(
         members: List<Person>,
         attendance: List<LegacyAttendance>,
-        yearMonth: YearMonth
+        yearMonth: YearMonth,
+        sort: SheetSort
     ): List<SheetRow> {
         val (monthStart, monthEnd) = DateUtils.monthRange(yearMonth)
         val zone = java.time.ZoneId.systemDefault()
@@ -132,7 +176,6 @@ object AttendanceSheetBuilder {
 
         return activeMembers
             .filter { member -> weeksByMember[member.uuid].orEmpty().isNotEmpty() }
-            .sortedWith(sheetOrder())
             .map { member ->
                 SheetRow(
                     memberId = member.uuid,
@@ -144,15 +187,18 @@ object AttendanceSheetBuilder {
                     age = DateUtils.ageOf(member, monthEnd),
                     attendedWeeks = weeksByMember[member.uuid].orEmpty().toSet(),
                     profile = member.profileEnum,
-                    secondaryProfile = member.secondaryProfileEnum
+                    secondaryProfile = member.secondaryProfileEnum,
+                    isRemoved = member.deletedAt != null
                 )
             }
+            .sortedWith(sheetOrder(sort))
     }
 
     private fun buildWeeklyRows(
         members: List<Person>,
         attendance: List<LegacyAttendance>,
-        sunday: LocalDate
+        sunday: LocalDate,
+        sort: SheetSort
     ): List<SheetRow> {
         val presentIds = attendance
             .asSequence()
@@ -163,7 +209,6 @@ object AttendanceSheetBuilder {
 
         return members
             .filter { member -> member.uuid in presentIds }
-            .sortedWith(sheetOrder())
             .map { member ->
                 SheetRow(
                     memberId = member.uuid,
@@ -175,14 +220,36 @@ object AttendanceSheetBuilder {
                     age = DateUtils.ageOf(member, sunday),
                     attendedWeeks = setOf(weekColumn),
                     profile = member.profileEnum,
-                    secondaryProfile = member.secondaryProfileEnum
+                    secondaryProfile = member.secondaryProfileEnum,
+                    isRemoved = member.deletedAt != null
                 )
             }
+            .sortedWith(sheetOrder(sort))
     }
 
-    private fun sheetOrder(): Comparator<Person> =
-        compareBy<Person> { it.profileEnum.ordinal }
+    /**
+     * Row order for a sheet. Every order falls back to name so the same
+     * people always land in the same order. A weekly sheet has one attendance
+     * column, so [SheetSort.ATTENDANCE] ties there and degrades to name.
+     */
+    fun sheetOrder(sort: SheetSort): Comparator<SheetRow> = when (sort) {
+        SheetSort.PROFILE -> compareBy<SheetRow> { it.profile.ordinal }
             .thenBy { it.name.lowercase() }
+        SheetSort.NAME -> compareBy<SheetRow> { it.name.lowercase() }
+            .thenBy { it.name }
+        SheetSort.NAME_DESC -> compareByDescending<SheetRow> { it.name.lowercase() }
+            .thenByDescending { it.name }
+        SheetSort.AGE -> compareBy<SheetRow> { it.age == null }
+            .thenByDescending { it.age ?: 0 }
+            .thenBy { it.name.lowercase() }
+        SheetSort.AGE_YOUNGEST -> compareBy<SheetRow> { it.age == null }
+            .thenBy { it.age ?: 0 }
+            .thenBy { it.name.lowercase() }
+        SheetSort.ATTENDANCE -> compareByDescending<SheetRow> { it.attendedWeeks.size }
+            .thenBy { it.name.lowercase() }
+        SheetSort.ATTENDANCE_FEWEST -> compareBy<SheetRow> { it.attendedWeeks.size }
+            .thenBy { it.name.lowercase() }
+    }
 
     fun pageCount(rowCount: Int): Int =
         if (rowCount <= 0) 1 else (rowCount + ROWS_PER_PAGE - 1) / ROWS_PER_PAGE
@@ -210,6 +277,9 @@ object DocxWriter {
     const val CHECK_FONT = "Segoe UI Symbol"
     const val CHECK_MARK = "✓"
     const val WEEKLY_ATTENDANCE_HEADER = "ATTENDANCE"
+
+    /** Word colour (grey) for the muted "(removed)" mark after a name. */
+    private const val MUTED_COLOR_HEX = "808080"
 
     fun write(
         templateBytes: ByteArray,
@@ -302,7 +372,9 @@ object DocxWriter {
             for (slot in 0 until AttendanceSheetBuilder.ROWS_PER_PAGE) {
                 val template = if (globalIndex % 2 == 0) dataTemplateOdd else dataTemplateEven
                 val row = pageRows.getOrNull(slot)
-                rowsXml.append(fillDataRow(template, row, globalIndex + 1, period.isWeekly))
+                rowsXml.append(
+                    fillDataRow(template, row, globalIndex + 1, period.isWeekly, period.showRemovedLabel)
+                )
                 globalIndex++
             }
             val header = if (pageIndex == 0) headingPart else headingInner
@@ -399,7 +471,8 @@ object DocxWriter {
         templateRow: String,
         row: SheetRow?,
         rowNumber: Int,
-        weekly: Boolean = false
+        weekly: Boolean = false,
+        showRemovedLabel: Boolean = true
     ): String {
         val cellRegex = Regex("<w:tc[\\s>].*?</w:tc>", RegexOption.DOT_MATCHES_ALL)
         val cells = cellRegex.findAll(templateRow).map { it.value }.toMutableList()
@@ -414,11 +487,12 @@ object DocxWriter {
             bold: Boolean = false,
             center: Boolean = false,
             halfPoints: Int = 22,
-            fontFamily: String? = null
+            fontFamily: String? = null,
+            mutedSuffix: String? = null
         ) {
             if (index !in cells.indices) return
             val original = cells[index]
-            val updated = setCellText(original, text, bold, center, halfPoints, fontFamily)
+            val updated = setCellText(original, text, bold, center, halfPoints, fontFamily, mutedSuffix)
             // Replace the i-th cell occurrence.
             filled[index] = true
             cells[index] = updated
@@ -428,8 +502,12 @@ object DocxWriter {
         setCell(0, rowNumber.toString(), bold = true, center = true)
 
         if (row != null) {
-            val (displayName, nameHalfPoints) = shrinkName(row.name)
-            setCell(1, displayName, halfPoints = nameHalfPoints)
+            val markRemoved = row.isRemoved && showRemovedLabel
+            val (displayName, nameHalfPoints) = shrinkName(sheetDisplayName(row, showRemovedLabel))
+            setCell(
+                1, displayName, halfPoints = nameHalfPoints,
+                mutedSuffix = if (markRemoved) SHEET_REMOVED_MARK else null
+            )
             if (weekly) {
                 // One merged ATTENDANCE column for the selected Sunday.
                 setCell(
@@ -520,7 +598,8 @@ object DocxWriter {
         bold: Boolean = false,
         center: Boolean = false,
         halfPoints: Int = 22,
-        fontFamily: String? = null
+        fontFamily: String? = null,
+        mutedSuffix: String? = null
     ): String {
         // Strip existing runs (keep paragraph properties).
         val runRegex = Regex("<w:r[\\s>].*?</w:r>", RegexOption.DOT_MATCHES_ALL)
@@ -540,9 +619,20 @@ object DocxWriter {
         } else {
             ""
         }
+        // A trailing muted mark (e.g. "(removed)") gets its own grey run so it
+        // reads as low-emphasis next to the black text.
+        val mutedTail = mutedSuffix != null && text.endsWith(mutedSuffix)
+        val mainText = if (mutedTail) text.removeSuffix(mutedSuffix!!) else text
         val run = "<w:r><w:rPr>$fontsXml$boldXml<w:color w:val=\"000000\"/>" +
             "<w:sz w:val=\"$halfPoints\"/><w:szCs w:val=\"$halfPoints\"/></w:rPr>" +
-            "<w:t xml:space=\"preserve\">${escapeXml(text)}</w:t></w:r>"
+            "<w:t xml:space=\"preserve\">${escapeXml(mainText)}</w:t></w:r>" +
+            if (mutedTail) {
+                "<w:r><w:rPr>$fontsXml<w:color w:val=\"$MUTED_COLOR_HEX\"/>" +
+                    "<w:sz w:val=\"$halfPoints\"/><w:szCs w:val=\"$halfPoints\"/></w:rPr>" +
+                    "<w:t xml:space=\"preserve\">${escapeXml(mutedSuffix!!)}</w:t></w:r>"
+            } else {
+                ""
+            }
 
         val closeIndex = result.lastIndexOf("</w:p>")
         return if (closeIndex >= 0) {

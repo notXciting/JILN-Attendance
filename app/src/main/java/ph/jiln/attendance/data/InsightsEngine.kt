@@ -8,6 +8,7 @@ import java.time.LocalDate
 import java.time.YearMonth
 import java.time.ZoneId
 import java.time.temporal.ChronoUnit
+import kotlin.math.roundToInt
 
 /**
  * Attendance goals set by the user (0 = not set). Kept device-local in
@@ -247,7 +248,7 @@ object InsightsEngine {
             active = active,
             guests = guests,
             walkIns = g.gathering.walkInCount.coerceAtLeast(0),
-            ratePercent = if (active == 0) null else ((presentMembers * 100.0) / active).toInt()
+            ratePercent = if (active == 0) null else ((presentMembers * 100.0) / active).roundToInt()
         )
     }
 
