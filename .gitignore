@@ -30,6 +30,11 @@ sample_export/
 /JILN LOGO_TBG_LS.png
 /JILN_Attendance_Sheet.docx
 
+# Local tooling state (never part of the source code)
+.commandcode/
+.cloud-attachments/
+.freebuff/
+
 # OS noise
 .DS_Store
 Thumbs.db
